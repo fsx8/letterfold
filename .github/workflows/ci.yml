@@ -131,3 +131,17 @@ jobs:
         # (follow-up: dedicated debug run with sw.js + fetch dumps).
         continue-on-error: true
         run: node scripts/offline-body-check.mjs
+      # Stale-PWA incident (2026-11-28 + 2026-12-07): the generated
+      # NavigationRoute used to serve the precached shell for EVERY
+      # navigation — behind Cloudflare Access that masked an expired
+      # session forever (login never rendered; fresh sw.js/precache
+      # answers 302'd to the login HTML and failed worker installs, so
+      # an installed PWA sat on a weeks-old bundle). push-sw.js now owns
+      # navigations (network-first, precache as offline-only fallback).
+      # This harness drives the REAL built worker against a mock origin:
+      # fresh-nonce reload, login redirect renders, offline deep link
+      # still boots. Runs its own origin on :5177.
+      - name: run SW navigation harness
+        working-directory: spa
+        timeout-minutes: 8
+        run: node scripts/sw-navigation-check.mjs

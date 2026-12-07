@@ -902,8 +902,14 @@ async function serveStatic(req, reply) {
   }
 
   let ext = path.extname(target).toLowerCase();
-  if (!ext || !statSyncSafe(target)) {
-    // Extension-less route (routing is the SPA's own ui-store model) -> SPA fallback
+  // SPA fallback is for ROUTES only: extension-less paths (routing is
+  // the SPA's own ui-store model) and /f/... deep links, whose encoded
+  // message id may itself contain a dot. A missing file-like path
+  // outside those (e.g. /pwa-999.png, /favicon.ico, a stale hashed
+  // asset) is an honest 404 — answering 200 text/html there masked
+  // missing assets as if the shell had been requested.
+  const looksLikeSpaRoute = !path.extname(pathname) || pathname.startsWith('/f/');
+  if (!statSyncSafe(target) && looksLikeSpaRoute) {
     const fallback = path.join(PUBLIC_DIR, 'index.html');
     if (statSyncSafe(fallback)) {
       target = fallback;
@@ -916,14 +922,19 @@ async function serveStatic(req, reply) {
   // updates by refetching the script, so a freshable cached copy delays
   // every update by its whole freshness window (Safari clamps rechecks to
   // the HTTP TTL). index.html is the precache fallback and gets no-cache
-  // too; hashed assets keep their max-age.
+  // too; hashed assets keep their max-age. push-sw.js joins them: it is
+  // importScripts'd by sw.js, and the SPA registers the worker with
+  // updateViaCache "none" — the HTTP cache must never stand between the
+  // worker and its scripts (stale-PWA incident 2026-12-07).
   const basename = path.basename(target).toLowerCase();
   return reply
     .code(200)
     .header('content-type', MIME[ext] ?? 'application/octet-stream')
     .header(
       'cache-control',
-      basename === 'sw.js' || ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+      ['sw.js', 'push-sw.js'].includes(basename) || ext === '.html'
+        ? 'no-cache'
+        : 'public, max-age=3600',
     )
     .send(createReadStream(target));
 }

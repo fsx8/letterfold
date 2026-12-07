@@ -41,6 +41,46 @@ const compose = useComposeStore();
 
 const appVersion = __APP_VERSION__;
 
+/* ---- Stale-shell escape hatch (2026-12-07 stale-PWA incident) ---- */
+
+/** True while the wipe is running (the button disables itself). */
+const resettingShell = ref(false);
+
+/**
+ * The one-button repair for a wedged installed PWA: unregister this
+ * origin's service workers, drop every CacheStorage entry, clear
+ * localStorage/sessionStorage, then hand the user to a fresh tab where
+ * the Access gate can actually show its login page (no worker is
+ * registered there yet) and the current version installs cleanly.
+ */
+async function resetAppShell() {
+  if (resettingShell.value) return;
+  resettingShell.value = true;
+  try {
+    if ("serviceWorker" in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.allSettled(regs.map((reg) => reg.unregister()));
+    }
+    if ("caches" in window) {
+      const names = await caches.keys();
+      await Promise.allSettled(names.map((name) => caches.delete(name)));
+    }
+    try {
+      localStorage.clear();
+      sessionStorage.clear();
+      toast.ok("App shell reset — the fresh tab signs in and installs current.");
+    } catch {
+      /* storage unavailable: the worker + caches wipe already happened */
+    }
+  } catch {
+    toast.err("Reset failed part-way — reloading anyway.");
+  }
+  // Best-effort fresh tab for re-auth (user gesture, so no popup block);
+  // then this tab reloads into its plain, worker-free state.
+  window.open(window.location.origin, "_blank", "noopener");
+  setTimeout(() => window.location.reload(), 600);
+}
+
 /* the sticky section nav (second edition): ids match the panel cards
  * below; jumpToSection scrolls the settings scroll container to them.
  * The rules entry rides its card's availability (review fix, Greptile P2
@@ -1295,6 +1335,35 @@ const appearanceSummary = computed(
                 Every write tool is disabled server-side. Reading, searching and
                 filing views only — compose, move and delete stay in Thunderbird.
               </span>
+            </div>
+
+            <hr class="border-base-300" />
+
+            <!-- Stale-shell escape hatch (2026-12-07 stale-PWA incident):
+                 a PWA whose update path wedged (e.g. the worker intercepted
+                 a login redirect era) can only be repaired from the inside.
+                 One button: unregister the worker, drop every cache +
+                 storage, hand the user to a fresh tab that re-authenticates
+                 and installs the current version cleanly. -->
+            <div class="space-y-1.5">
+              <h3 class="text-[13px] font-semibold">App shell</h3>
+              <p class="agate">
+                If the app ever renders a weeks-old version — or stays broken across
+                reloads — this wipes the installed copy: service worker, caches and
+                stored settings. The page reloads into a plain browser tab that signs
+                in and installs the current version fresh. Preferences (themes,
+                labels, searches) are reset too.
+              </p>
+              <button
+                type="button"
+                class="btn btn-outline btn-error btn-sm"
+                :disabled="resettingShell"
+                data-testid="reset-app-shell"
+                @click="resetAppShell"
+              >
+                <IconGlyph name="refresh" :size="13" />
+                Reset app shell
+              </button>
             </div>
           </div>
         </details>

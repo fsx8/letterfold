@@ -44,12 +44,15 @@ work) → regression harnesses in `spa/scripts/`:
   `tier2-mock-check.mjs`. These run **in CI** on every push inside the
   official Playwright image (no install step — the bare
   `npx playwright install --with-deps` stalled twice on the runner), and
-  locally while iterating. `settings-check.mjs` needs a production build +
-  a reachable sidecar. `offline-body-check.mjs` (production SW + preview
-  on :5176) also runs in CI **with `continue-on-error`**: its workbox
-  runtime-cache fixture never populates on the runner (timeline dumped on
-  failure — environment issue, under investigation; the same flow is
-  green locally and the step carries watchdogs + a 8min step cap).
+  locally while iterating. `sw-navigation-check.mjs` (the stale-PWA
+  incident's navigation contract: network-first reload, login redirect
+  renders, offline shell boots; own origin on :5177) runs in CI too.
+  `settings-check.mjs` needs a production build + a reachable sidecar.
+  `offline-body-check.mjs` (production SW + preview on :5176) also runs
+  in CI **with `continue-on-error`**: its workbox runtime-cache fixture
+  never populates on the runner (timeline dumped on failure —
+  environment issue, under investigation; the same flow is green locally
+  and the step carries watchdogs + a 8min step cap).
 - **Real (against the live sidecar):** `real-check.mjs` (read-only smoke),
   `settings-check.mjs`, `w1-check.mjs`, `stage2-check.mjs`,
   `stage3-check.mjs` (writes drafts — slow on rate-limiting providers),
@@ -206,6 +209,18 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   (`stores/connection.ts` + `ConnectionBanner.vue`, pinned by
   `spa/tests/session-expiry.spec.ts`); the register state survives and
   self-heals after re-auth (SSE reconnect + next successful call).
+  SHIPPED (2026-12-07, stale-PWA follow-up): navigations are NETWORK-FIRST
+  (`public/push-sw.js` owns the fetch handler; vite.config.ts sets no
+  workbox `navigateFallback`) — a reload after session death shows the
+  Access login page instead of the precached stale shell, which also
+  un-wedges the update path (302 HTML answers no longer fail worker
+  installs silently; the precache is an offline-only fallback, plus a
+  10 s stall bound — any resolved response incl. the login redirect
+  still wins verbatim, only rejection/timeout falls back). The old
+  "a reload serves the offline shell" behavior is gone; `push-sw.js` is
+  served `no-cache` like `sw.js`. Last-resort repair for a still-wedged
+  installed app: Settings → Diagnostics → Reset app shell (unregisters
+  workers, clears caches + storage, opens a fresh tab).
   The original spec is `docs/local/spa-spec-session-expiry.md`
   (local-only). Triage unchanged: LAN sidecar green + in-tab `/api/*`
   response is HTML → expired proxy session, remedy = re-auth in a new
@@ -214,6 +229,19 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   touch the same gate from opposite directions — credentials must ride
   the manifest request for install to work, and the app must NAME it when
   the session those cookies buy runs out. Both needed.
+- **Android install behind Access can degrade to a shortcut** (owner
+  report: "Installing…" hangs, only a home-screen shortcut appears,
+  even after clearing site data). Our side verified clean on an
+  ungated origin (CDP `Page.getAppManifest` errors `[]`,
+  `Page.getInstallabilityErrors` `[]` in a persistent profile,
+  `beforeinstallprompt` fires; icons/manifest/HEAD/MIME all correct —
+  see README "Installing behind an access proxy"). Likely cause,
+  NOT proven: WebAPK minting/icon fetching runs without the Access
+  cookie and gets the login page. Mitigation is proxy-side: an
+  unauthenticated Bypass for `/manifest.webmanifest`, `/pwa-*.png`,
+  `/apple-touch-icon.png`, `/favicon.svg` only (never `/`, never
+  `/api`) — likely, not guaranteed (mixed public reports). Verify on
+  device via `chrome://webapks` showing a manifest URL.
 - **Availability triage order for "Talaria is down" reports** (the
   2026-11-28 morning report was an expired Access session — the full
   timeline + evidence lives in `docs/local/outage-2026-11-28.md`): (1)

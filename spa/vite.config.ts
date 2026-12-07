@@ -104,8 +104,8 @@ export default defineConfig({
         scope: "/",
         display: "standalone",
         orientation: "any",
-        background_color: "#ecf3f8",
-        theme_color: "#ecf3f8",
+        background_color: "#f4f4f5",
+        theme_color: "#f4f4f5",
         icons: [
           { src: "pwa-192.png", sizes: "192x192", type: "image/png" },
           {
@@ -128,13 +128,15 @@ export default defineConfig({
         // stream — with ONE deliberate exception (WP 4.5): the offline
         // body cache's GET route below, opt-in via the settings flag.
         globPatterns: ["**/*.{js,css,html,svg,woff2}"],
-        navigateFallback: "index.html",
-        navigateFallbackDenylist: [
-          /^\/api\//,
-          /^\/events$/,
-          /^\/health$/,
-          /^\/push\//,
-        ],
+        // NO workbox navigateFallback (explicit null overrides the
+        // plugin's default "index.html" in its Object.assign merge):
+        // navigation is owned by public/push-sw.js (importScripts'd
+        // before the workbox routes) — network-first with the precache
+        // as an OFFLINE-ONLY fallback. The generated NavigationRoute
+        // served the precached shell unconditionally, which masked a
+        // Cloudflare Access login page behind reloads (stale-PWA
+        // incident, 2026-11-28 + 2026-12-07).
+        navigateFallback: null,
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         // Push + notification-click handlers live outside the generated
         // manifest (public/push-sw.js) so the workbox config stays plain.

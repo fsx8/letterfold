@@ -159,28 +159,74 @@ menu item — use **Share → Add to Home Screen**; the app then opens standalon
 
 Updates reach an installed app at its next open or when it returns to the
 foreground: the refreshed service worker activates in the background and the
-app swaps in the new build with a single automatic reload.
+app swaps in the new build with a single automatic reload. Update checks
+bypass the HTTP cache (`updateViaCache: "none"`, and the sidecar serves
+`sw.js` and `push-sw.js` with `Cache-Control: no-cache`), so no proxy or
+browser cache can pin an old worker. Navigations are network-first: a reload
+always fetches the current shell from the server, and the precached shell is
+an offline-only fallback (a resolved response — the login page included —
+always wins; only a network failure or a 10-second stall falls back) —
+behind a login-gated proxy, a reload after your session expired shows the
+proxy's login page instead of a stale register.
 
 The manifest link carries `crossorigin="use-credentials"` on purpose: Chrome
 fetches manifests without cookies by default, so behind a cookie-gating proxy
 such as Cloudflare Access the manifest request would otherwise be redirected
 to the login page and Chrome would never offer install at all.
 
+### Installing behind an access proxy
+
+On Android, the in-page manifest fetch is not the whole story: Chrome's
+WebAPK minting and its icon fetching can happen outside the browser
+session, without the proxy cookie. Behind Cloudflare Access those
+requests then answer `302` to the login page, the install can hang on
+"Installing…" and eventually degrade to a mere home-screen shortcut
+(not a real installed app) — even though the same files served without
+the proxy gate are perfectly installable. The `use-credentials` link
+above cannot cover that out-of-browser path.
+
+The likely fix is a proxy-side one: add an unauthenticated **Bypass**
+policy for just the static PWA files —
+
+- `/manifest.webmanifest`
+- `/pwa-*.png` (the 192/512 and maskable icons)
+- `/apple-touch-icon.png`
+- `/favicon.svg`
+
+— and nothing else. `/` and `/api/*` stay gated exactly as before.
+These files contain nothing private: the manifest is the app name,
+colors and icon paths, and the rest is the logo artwork. No accounts,
+tokens or mail ever ride along.
+
+Check it from outside the authenticated session (a shell with no proxy
+cookies, or a private window signed out):
+
+```sh
+curl -I https://<your-host>/manifest.webmanifest
+curl -I https://<your-host>/pwa-512.png
+```
+
+Both should answer `200` (`application/manifest+json` / `image/png`),
+not a `302` to the login page. Treat this as **likely, not guaranteed**:
+Chrome's minting path varies by version and platform, and public
+reports are mixed — at least one project saw a manifest-less install
+persist even with such a bypass in place. Verify on the device: remove
+the old shortcut, reinstall, and open `chrome://webapks` — a real
+installed app shows Talaria there **with a manifest URL**; a shortcut
+fallback does not.
+
 **Behind such a proxy, know how an expired proxy session presents.** When the
-proxy cookie runs out mid-session, the app does not crash — the precached PWA
-shell keeps rendering your last known register while every live request is
-redirected to the proxy's login page, so the app honestly reports "sidecar
-unreachable" even though the sidecar is fine. (Until the client-side
-session-expiry detection ships, this is indistinguishable from a real outage
-inside the app.) The diagnostic: probe the sidecar on your LAN — if it is
-green while the app says unreachable, the session expired. The remedy: open
-the app in a new tab, sign in through the proxy there, and return — the
-original tab recovers on its own (the live stream reconnects and the next
-request succeeds). A plain reload will not show the login page, because the
-offline shell serves it. The `use-credentials` fix above and this behavior
-are the same gate seen from both sides: credentials must ride the manifest
-request for install to work at all, and an expired session is the price those
-cookies pay for everything else working.
+proxy cookie runs out mid-session, the app does not crash — it keeps
+rendering your last known register while every live request is redirected to
+the proxy's login page, and a banner names the expiry ("Session expired",
+with an open-a-new-tab remedy). Opening a fresh tab and signing in there
+lets the original tab recover on its own (the live stream reconnects and the
+next request succeeds). Before the network-first navigation change, a reload
+served the stale offline shell instead of the login page — an installed app
+could sit on a weeks-old version; if that ever happens (the app renders a
+version that should be long gone), Settings → Diagnostics → **Reset app
+shell** wipes the installed worker, caches and stored settings, and hands
+you to a fresh tab that signs in and installs the current version cleanly.
 
 
 ## Security notes
