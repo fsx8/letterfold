@@ -9,6 +9,26 @@ dresses like one. Every surface answers "what does the record say?" with
 product-grade craft: an elevated panel on a canvas ground, room to breathe,
 natural motion, plain copy.
 
+**2026-12-10 overhaul (part 1 — tokens + shell; part 2 — the message
+list):** the surfaces went **neutral**. Color means something now: the
+blue primary/accent is the one working color (primary action, selection,
+unread, links, focus) and nothing else is tinted — canvas, panels and
+rules carry no hue. Talaria Night is flat graphite, not blue; the radial
+"paper drift" is retired; elevation flattened to hairlines + a
+barely-there shadow at a 16px panel radius. The chrome went quiet
+(conditional connection chip, no global unread pill, one search pill at
+every breakpoint, a solid Compose). Part 2 rebuilt the register head
+(select-all entry, one View menu, labelled filter chips) and the rows
+(one gutter unread dot, solid hover-action pill, badge copies, word
+Draft), and gave the rail a single primary selection. Part 3 rebuilt the
+reader (grouped sticky toolbar, one-line sender block with a Details
+disclosure for auth + raw headers, labelled Reply/Reply all/Forward under
+the body, ONE phone app bar + labelled bottom action bar), the composer
+(hairline field stack, primary action bottom-left), and Settings (the 30+
+palettes behind "More themes"; Appearance itself stays expanded); it also
+compacted the View menu to segmented controls capped to the viewport.
+This file and `style.css` carry the new contract.
+
 Tokens and rules live in `spa/src/style.css`; this file is the contract they
 implement. When touching UI, work *with* these rules, and update both
 together.
@@ -25,11 +45,26 @@ together.
   scope and count. Reads are optimistic (the opened row paints read
   instantly, rolls back if the open is abandoned) and can be turned off
   globally or per account (Settings → mark-as-read-on-open).
+  Rapid actions queue instead of dropping: every write applies its
+  optimistic change immediately and its backend round-trip runs on a FIFO
+  write queue (`mail.pendingWrites` counts the in-flight tail; 2026-12
+  polish, bug A1). After the open message moves away the selection
+  ADVANCES to the configured neighbour (Settings → Reading & mail →
+  "After moving or deleting", default next; bug A2). Flag/read writes
+  carry Undo slips too, and `z` replays the most recent one while it
+  lives. Delete in Trash/Junk names the honest remedy ("empty the folder")
+  instead of failing silently.
 - **Honesty over polish.** Loading, empty, error and truncation states say
   what is true ("Draft saved" = the addon accepted it, not IMAP-durable;
   the composer says so). A state that can't be verified is labeled as not
   verified. The copy is plain product voice: "Loading…", "No results",
-  "Select a message to read".
+  "Select a message to read". Stale reads NAME themselves: a bridge-down
+  window answers from the sidecar's last-good cache under a quiet
+  "Showing saved data from HH:MM" strip (below the session and degraded
+  banners). A failed page-append keeps `hasMore` and offers an inline
+  "Couldn't load more · Retry" footer row instead of ending the list. A
+  scope/query change scrolls the register to the top and never diffs
+  arrivals across different queries (same-key refreshes keep the banner).
 - **Pending states are earned, rhythmic, and quiet (loading vocabulary,
   2026-11-27).** One small vocabulary serves every fetch surface: skeleton
   blocks (`.skeleton`) cut to mirror the surface's REAL row rhythm —
@@ -43,9 +78,11 @@ together.
   waiting inline part (`data-cid-loading`) reads as arriving, never as the
   final "could not be recovered" look. `prefers-reduced-motion` collapses
   every pulse to a static block. Connection state surfaces in the header
-  chip (one shared probe, `composables/connectionHealth.ts`); an expired
-  access-gate session is named honestly — the "Session expired" banner
-  offers the open-a-new-tab remedy (`stores/connection.ts`).
+  chip ONLY when something is wrong or a probe is in flight (one shared
+  probe, `composables/connectionHealth.ts`) — a healthy backend shows no
+  chip at all; an expired access-gate session is named honestly — the
+  "Session expired" banner offers the open-a-new-tab remedy
+  (`stores/connection.ts`).
 - **Send & delete are probe-gated affordances (Tier 1, owner decision
   2026-11-24; gates flipped live 2026-11-25, Tier 3 WP 3.6/3.7).** The seam
   carries the methods, but every affordance renders only where the
@@ -97,10 +134,12 @@ together.
   single-message delete in those scopes). Layout: fixed header areas,
   the folder area scrolls on its own (`flex-1 min-h-0`), searches,
   agenda and footer stay pinned below — a long folder list never pushes
-  them into the page scroll. The rail's right column pair means ONE
-  thing per column everywhere (round 2 finding 6c): totals in meta
-  ink, then a "·", then the working unread number in primary — the same
-  format on account rows and folder rows.
+  them into the page scroll. The rail's right edge carries ONE number
+  everywhere (2026-12-10): the unread count in primary — on All-mail,
+  account and folder rows alike; Drafts rows show their total instead.
+  No "total · unread" pairs. The rail footer is quiet while healthy: the
+  feed line renders only when the poll is degraded, plus the mock-mode
+  note in demo data (the cadence lives in Settings → Diagnostics).
 - **Per-account preferences are local on this device (Settings →
   Accounts).** A display-name override, a hue pin, a provider-glyph
   choice and a per-account mark-as-read-on-open ride in the settings
@@ -110,23 +149,24 @@ together.
 
 ## Elevation & radius (second edition)
 
-- **The canvas ground.** The app sits on `--color-canvas` — near-white in
-  the light identity (`#f5f7fb`; dark `#0b1220`), just deep enough that
-  the white panels read as plates. The faint corner tints ("quiet drift")
-  breathe on the canvas, never on panels.
+- **The canvas ground.** The app sits on `--color-canvas` — a FLAT
+  neutral ground: `#f4f4f5` in Talaria Day, graphite `#0e0f10` in Talaria
+  Night, just deep enough that the panels read as plates. The radial
+  "quiet drift" tints are retired (2026-12-10) — the ground never tints.
 - **Panels are the working surfaces.** Rail, register, reader, composer,
   settings sections are `.talaria-panel`s (or the `TalariaPanel`
-  primitive): white plates with a 1px hairline border, radius
-  `--panel-radius` (1.25rem), and a soft ambient shadow (`--panel-shadow`).
+  primitive): plates with a 1px hairline border, radius
+  `--panel-radius` (1rem / 16px), and a barely-there shadow
+  (`--panel-shadow`: one soft 1px lift — flatter since 2026-12-10).
   Panels never nest more than one level — inside a panel, separation is
   spacing first: **register rows separate by whitespace, never by rules**;
   hairline rules survive only where data genuinely stacks (field stacks,
   the composer's footer, attachment inventories).
 - **The radius scale:** fields 0.5rem (`--radius-field`), menus and
   dropdowns 0.75rem (`--radius-box`), buttons 0.625rem
-  (`--radius-button`), panels 1.25rem (`--panel-radius`), pills full.
+  (`--radius-button`), panels 1rem (`--panel-radius`), pills full.
   The 0.25rem-everywhere rule is retired.
-- **Shadows lift, never decorate.** One soft ambient shadow per panel and
+- **Shadows lift, never decorate.** One barely-there shadow per panel and
   one stronger lift for floating surfaces (menus, composer); nothing else
   casts shadow.
 
@@ -139,8 +179,8 @@ together.
 | `.register-row` | One register row; rhythm via `--row-pad-y` (0.75rem comfortable / 0.25rem compact) |
 | `.agate` | Small tabular meta line — **12px floor** (11.5px retired), tabular-nums, 66% ink |
 | `.initial-avatar` | The hue-tinted identity disc (`InitialAvatar.vue`) — rows, thread cards, reader meta, contacts; consumes `--acct-*` |
-| `LogoMark.vue` | The identity mark (owner artwork, 2026-12-06): the geometric wing over the blue ground-shadow, inline SVG with theme-variable fills (`--mark-navy/sky/…` — dark overrides in the identity themes). Also favicon.svg + the rendered PWA/apple-touch set |
-| `.unread-dot` | The accent-colored mark — always paired with heavier ink, never color alone |
+| `LogoMark.vue` | The identity mark (owner artwork, 2026-12-06): the geometric wing over the blue ground-shadow, inline SVG with theme-variable fills (`--mark-navy/sky/…` — dark overrides are NEUTRAL since 2026-12-10: light wing on `#3a3d42`). Also favicon.svg + the rendered PWA/apple-touch set |
+| `.unread-dot` | The accent-colored mark in the row's left gutter (2026-12-10 part 2 — the avatar stays clean identity) — always paired with heavier ink, never color alone |
 | `.account-chip` | Per-account hue chip (6 stable hues mapped to semantic tokens) |
 | `.account-letter` | The account's letter avatar — initial on the hue tint. Provider marks (`provider-*` in IconGlyph) are drawn SVG in the same 24×24/1.6-stroke discipline: bundled, monochrome `currentColor`, never fetched favicons (zero external requests) |
 | `.register-prose` | Reading typography (Golos Text, 15.5px/1.65 default — scaleable S/M/L via the `--register-prose-size` setting; the register and meta never scale), measure `min(68ch, 34em)` — table-mail bodies escape the measure (`.prose-wide`) |
@@ -158,47 +198,91 @@ classes (`base-100/200/300`, `base-content`, `primary`, `accent`, …) so the
 37-theme system restyles everything with no component change. No raw hex in
 components, no `dark:` variants — theming is a token remap.
 
-- **Talaria Day / Talaria Night** are the identity themes: deep blue
-  `#0a6ce0` primary (white-on-primary ≥ 4.5:1), bright blue `#0a84ff`
-  accent (unread marks, the route bar), cool blue grounds.
-- **Blue is the working color.** Rulings between data rows (inside panels)
-  are `border-base-300`. Red survives only as `error` — reserved, never
-  decorative.
+- **Talaria Day / Talaria Night** are the identity themes, and both are
+  NEUTRAL (2026-12-10): Day — canvas `#f4f4f5`, base-100 `#ffffff`,
+  base-200 `#f6f6f7`, base-300 `#e4e4e7`, ink `#1b1c1f`, primary `#0a6ce0`
+  (white ink 5.0:1), accent `#0a84ff`. Night — graphite: canvas `#0e0f10`,
+  base-100 `#17181a`, base-200 `#1e1f22`, base-300 `#2e3034`, ink
+  `#e8e8ea`, neutral `#2a2c30`, primary `#4b97f7` with DARK ink `#06121f`
+  (6.4:1; white on it would be 3.0:1), accent `#5ea8ff`. No blue cast in
+  any surface or border — the other built-in dark themes keep their own
+  palettes (the user's choice), but the canvas under them stays theirs.
+- **Color means something; blue is the accent.** Surfaces are neutral;
+  the primary/accent blue appears only as primary action, selection,
+  unread, links and focus. Rulings between data rows (inside panels) are
+  `border-base-300` (neutral). Red survives only as `error` — reserved,
+  never decorative.
 - **Solid primary fills exactly ONE thing per surface (review
   2026-11-28).** In the app chrome that is the compose entry; inside a
   form or menu it is the one affirmative action (Send, Save draft, Keep,
   Create). Everything else that is merely *active* — filter toggles,
   active tag chips, chosen radio cards, selected rows and nav — speaks in
-  tint (`bg-primary/10`) plus heavier ink, and where the surface has room,
-  a quiet 2 px left rule (`.active-rule`, a 55% primary mix). Selection is
-  never a gray fill: **selection answers "where am I?" in color.** A solid
-  primary ring stays reserved for `:focus-visible` and the drop target.
+  tint (`bg-primary/10`) plus heavier ink. The quiet 2 px left rule
+  (`.active-rule`) retired from the rail and the register in the
+  2026-12-10 part-2 pass and everywhere else in part 3: on rounded rows
+  its shadow curved oddly, and
+  the rail now keeps exactly ONE primary selection — the scope row —
+  while the view switcher and the owning account speak in neutral
+  tints. Selection is never a gray fill: **selection answers "where am
+  I?" in color.** A solid primary ring stays reserved for
+  `:focus-visible` and the drop target.
 - **Ink floors (review 2026-11-28; re-pinned for the second edition).**
   Meta TEXT sits at ≥ `text-base-content/65` — from the 12px floor up,
   anything below fails AA on the light grounds (measured: /55 ≈ 3.6:1,
   /60 ≈ 4.2:1, /65 ≈ 4.8:1; pinned by `tests/contrast-floor.spec.ts`
   against the theme tokens AND the canvas). Icons may stay at /55 — the
   floor is for text.
-- The canvas is never flat: two faint corner tints ("quiet drift"),
-  colored by the active theme.
+- The canvas is flat (2026-12-10): no drift, no gradient — one neutral
+  ground the panels plate against. Browser chrome follows it
+  (`theme-color` metas `#f4f4f5` / `#0e0f10`).
 
 ## Type & space
 
 - **Archivo Variable** for UI, **Golos Text Variable** for reading.
-- **Base 15px UI** (14px retired), 15.5px reading, **meta floor 12px**
-  (11.5px agate retired). The hierarchy leads: a register row's SENDER is
-  14px medium (semibold when unread), SUBJECT 14px (semibold when unread),
-  preview 12.5px; screen titles ("All mail", "Contacts", "Agenda",
-  "Settings") 20px semibold; section headings 12px semibold caps at the
-  ink floor (visible, never whisper). The reader's subject is 24px.
-  (Sizes land per-surface as the phases rebuild them; the tokens lead.)
+- **Base 14px UI** (15px retired 2026-12-10), 15.5px reading, **meta
+  floor 12px** (11.5px agate retired; nothing renders below 12px). The
+  hierarchy leads: a register row's SENDER is 14px medium (semibold when
+  unread), SUBJECT 14px (semibold when unread), preview 12.5px; screen
+  titles ("All mail", "Contacts", "Agenda", "Settings") 20px semibold;
+  section headings 12px semibold caps at the ink floor (visible, never
+  whisper). The reader's subject is 22px (20px on phones, part 3); screen
+  titles land at 18px (Settings/Contacts/Agenda heads, part 3).
 - **The prose measure is `min(68ch, 34em)`** (composer: `min(72ch,
   36em)`). In Golos Text `ch` is the width of "0", so a bare `68ch`
   renders ~80-character lines — the em arm is the honest ~64–68
   characters.
-- Spacing rhythm: panels sit in a 12–16px gutter on the canvas; inside a
-  panel, more space above a heading than below it; tight groups, generous
-  separation.
+- **The spacing scale (2026-12-10 — parts 2 and 3 build on this):** a
+  4/8px rhythm everywhere. `--inset` (1rem / 16px) is THE shared
+  horizontal inset — top bar, rail, list head and reader head all pad
+  their headers with it, so headers line up across panes (use
+  `px-[var(--inset)]`, never a one-off px). `--shell-gap` (1rem) is the
+  canvas gutter between shell panels. `--rail-width` (264px) is the
+  desktop rail column; the top bar's wordmark block occupies exactly
+  that width at lg+ (`lg:w-[var(--rail-width)]`), so logo and rail share
+  one vertical rule. Top bar height 64px at md+, 56px on phones (one row:
+  menu + search pill + gear). Inside a panel, more space above a heading
+  than below it; tight groups, generous separation. The register head
+  (2026-12-10 part 2) follows the same inset: row 1 = select-all
+  checkbox + scope title/tally + one View menu; row 2 = labelled filter
+  chips (Unread, Flagged, Attachments). Rows pad with `--inset` too, and
+  the unread dot sits in the row's left gutter.
+- **The reader/composer/settings surfaces (2026-12-10 part 3):** the
+  reader toolbar is a sticky grouped row (archive, delete, move | read,
+  flag, tags | more; position + prev/next at the right) padded with
+  `--inset`; the sender block is avatar + name/address left and date
+  right on one line, "to …, cc …" muted on the next with a Details
+  disclosure (authentication + headers as received) and a **failed**
+  auth check always visible outside it. Reply / Reply all / Forward are
+  labelled outline buttons under the body (attachments first, then the
+  thread). On phones there is ONE app bar (back, prev/next, position,
+  archive, delete, more — no subject, printed once in the sheet) and a
+  labelled bottom bar (Reply / Reply all / Forward) below the scroller;
+  `PhoneNav` renders nothing while reading. The composer's fields are a
+  hairline stack (no boxed table) with the primary action bottom-left and
+  a quiet format bar. Settings keeps Appearance expanded; the 30+
+  palettes collapse behind "More themes" (`more-themes-toggle`).
+  The View menu is compact segmented controls with no per-option prose,
+  capped at `min(74dvh, 100dvh − 6rem)` so it never leaves the viewport.
 
 ## Motion
 
@@ -258,9 +342,30 @@ surfaces speak through these before reaching for one-off classes.
   item 5, 2026-11-26).** When a drawn glyph names the control, it
   renders icon-only (with `aria-label` + `title` — both, always).
   Visible text is reserved for controls whose icon alone would be
-  ambiguous or whose label carries required information: the compose
-  entry ("New"), Send and Save draft, the match-all control's
-  scope+count (WP 4.5's contract), search-operators help, active
-  values (date-range label, tag chips), and pure navigation rows.
+  ambiguous or whose label carries required information: the rail's
+  solid Compose button (the phone FAB is icon-only with its aria-label),
+  Send and Save draft, the match-all control's scope+count (WP 4.5's
+  contract), search-operators help (a trailing button INSIDE the search
+  pill at md+), active values (date-range label, tag chips), and pure
+  navigation rows — Mail / Contacts / Agenda in the rail are icon +
+  label rows (2026-12-10; the unlabelled segmented icons are retired).
+  2026-12 polish additions to the visible-text side: the body-search
+  toggle is a labelled list-head chip while a query is active ("Search
+  message bodies", `aria-pressed`), and the reader's empty state keeps
+  a bare header row (no ghost toolbar buttons — a skeleton that lies
+  about affordances is worse than empty space). Row hover actions pin
+  to the TOP line's right side on a solid row-colored pill, swapping
+  with the timestamp (160 ms fade on `--ease-product`) — never over
+  the subject. The register head's filters are labelled chips with
+  `aria-pressed` (2026-12-10 part 2); the one View-menu trigger is the
+  head's only icon+text overflow, its badge counted in its aria-label. The header stays
+  lean (2026-12-10): wordmark block = rail width, ONE search pill
+  (placeholder "Search mail", operator help trailing inside the field),
+  then theme + settings; the connection chip renders only when wrong or
+  being checked, there is no global unread pill (the rail counts), no
+  header Compose/New (rail solid button + phone FAB), and ⌘K/Ctrl K per
+  platform rides inside the field. On phones the header row is exactly
+  menu + search pill + gear. The register metaphor stays in code and
+  docs — never in UI copy (pinned by `tests/ui-copy.spec.ts`).
 - Print isolates the reader: chrome drops away (`print:hidden`,
   dedicated print rules).

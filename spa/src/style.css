@@ -8,34 +8,34 @@
  * "The Registrar, second edition" (2026-11-30, the Mailflare uplift): the
  * register discipline (honesty, pending vocabulary, probe gates, single
  * solid primary) keeps governing BEHAVIOR — the visual skin moves to an
- * elevation world. The app ground is a quiet blue-gray CANVAS
- * (`--color-canvas`); every working surface is an elevated rounded panel
- * (`.talaria-panel`: base-100, 1px hairline border, soft ambient shadow).
- * A documented radius scale replaces sharp corners: fields 0.5rem, menus
- * 0.75rem (`--radius-box`), buttons 0.625rem, panels 1.25rem, pills full.
+ * elevation world. The app ground is a flat CANVAS (`--color-canvas`);
+ * every working surface is an elevated rounded panel (`.talaria-panel`:
+ * base-100, 1px hairline border, barely-there shadow). A documented
+ * radius scale replaces sharp corners: fields 0.5rem, menus 0.75rem
+ * (`--radius-box`), buttons 0.625rem, panels 1rem (16px), pills full.
  * Hairline rules survive INSIDE panels only (between data rows).
+ *
+ * The 2026-12-10 overhaul made the surfaces NEUTRAL: color means
+ * something — the primary/accent blue is the one working color (primary
+ * action, selection, unread, links, focus); canvas, panels and rules
+ * carry no hue at all. Talaria Night is graphite (canvas #0e0f10,
+ * base-100 #17181a, base-200 #1e1f22, base-300 #2e3034), its primary
+ * #4b97f7 takes DARK ink (#06121f, 6.4:1 — white on it is 3.0:1);
+ * Talaria Day keeps deep blue #0a6ce0 on near-white neutrals (white ink
+ * 5.0:1). The old radial "paper drift" tints are gone — the canvas is
+ * flat. Meta text floor is 12px at ≥65% ink (AA-pinned by
+ * tests/contrast-floor.spec.ts).
  *
  * Motion is one vocabulary of natural eases (--ease-product): 160ms
  * hover/colors, 220ms sheets/menus, 260ms page entries, an indeterminate
  * route bar for slow navigations — all collapsed by prefers-reduced-motion.
  * The steps() page-turn language is retired (class names survive, eased).
- *
- * Round 2 moved the visual system onto daisyUI's semantic tokens
- * (base-100/200/300, base-content, primary/secondary/accent, neutral,
- * info/success/warning/error). Components speak only semantic classes, so
- * every theme — the two Talaria identities below plus daisyUI's built-ins —
- * restyles the whole app with no component change. Talaria Day / Night
- * carry the Thunderbird-adjacent blue identity: deep blue #0a6ce0 as the
- * working primary (white-on-primary ≥ 4.5:1), bright #0a84ff accent
- * (unread marks), cool blue grounds. The registrar red survives only as
- * `error`. Meta text floor is 12px at ≥65% ink (AA-pinned by
- * tests/contrast-floor.spec.ts).
  */
 
 /* Layer order (round 2 finding 6d): daisyUI 5 ships its classes INSIDE the
  * utilities layer (as the nested daisyui.l1.l2.l3), so overrides authored
  * in `components` lose to any daisyUI declaration. Our override classes
- * (tag-chip, active-rule) live in a layer declared AFTER utilities —
+ * (tag-chip, outline buttons) live in a layer declared AFTER utilities —
  * utilities may still refine them, and rules later in the layer beat
  * earlier ones (tag-chip-on after tag-chip). */
 @layer theme, base, components, utilities, talaria-overrides;
@@ -56,17 +56,17 @@
   prefersdark: false;
   color-scheme: light;
   --color-base-100: #ffffff;
-  --color-base-200: #f3f6fa;
-  --color-base-300: #e2e8f1;
-  --color-base-content: #16233a;
+  --color-base-200: #f6f6f7;
+  --color-base-300: #e4e4e7;
+  --color-base-content: #1b1c1f;
   --color-primary: #0a6ce0;
   --color-primary-content: #ffffff;
-  --color-secondary: #3e5c86;
-  --color-secondary-content: #f2f7fc;
+  --color-secondary: #5f646c;
+  --color-secondary-content: #ffffff;
   --color-accent: #0a84ff;
   --color-accent-content: #05121f;
-  --color-neutral: #1e2a3c;
-  --color-neutral-content: #e8f0f9;
+  --color-neutral: #232529;
+  --color-neutral-content: #f0f0f1;
   --color-info: #0f74d4;
   --color-info-content: #f0f7ff;
   --color-success: #1a7f4e;
@@ -90,18 +90,20 @@
   default: false;
   prefersdark: true;
   color-scheme: dark;
-  --color-base-100: #182230;
-  --color-base-200: #101825;
-  --color-base-300: #253244;
-  --color-base-content: #e6ecf5;
-  --color-primary: #2f8bff;
-  --color-primary-content: #05121f;
-  --color-secondary: #7d9ac4;
-  --color-secondary-content: #0d1826;
-  --color-accent: #5db2ff;
+  /* neutral graphite (2026-12-10 overhaul): no blue cast in any surface
+   * or border — blue appears only as the primary/accent working color */
+  --color-base-100: #17181a;
+  --color-base-200: #1e1f22;
+  --color-base-300: #2e3034;
+  --color-base-content: #e8e8ea;
+  --color-primary: #4b97f7;
+  --color-primary-content: #06121f;
+  --color-secondary: #a8adb5;
+  --color-secondary-content: #14161a;
+  --color-accent: #5ea8ff;
   --color-accent-content: #05121f;
-  --color-neutral: #202e42;
-  --color-neutral-content: #dbe6f3;
+  --color-neutral: #2a2c30;
+  --color-neutral-content: #dedfe2;
   --color-info: #3f9df0;
   --color-info-content: #0b1522;
   --color-success: #4fae7e;
@@ -132,11 +134,6 @@
   --acct-4: var(--color-error);
   --acct-5: var(--color-info);
 
-  /* the quiet drift behind the app ground: one blue, one error-tinted corner
-   * — faint enough that the canvas still reads white */
-  --paper-drift-1: color-mix(in oklab, var(--color-primary) 4%, transparent);
-  --paper-drift-2: color-mix(in oklab, var(--color-error) 3%, transparent);
-
   /* the Talaria mark (LogoMark): the owner artwork's brand hues as THEME
    * variables — the component carries no raw hex (DESIGN.md), and the navy
    * wing re-tunes per scheme so the mark stays visible on dark panels
@@ -146,20 +143,27 @@
   --mark-blue: #0186fd;
   --mark-blue-deep: #0066d9;
 
-  /* the record sheet's lift */
-  --sheet-shadow: rgba(20, 30, 48, 0.12);
+  /* the record sheet's lift (neutral ink, no blue cast) */
+  --sheet-shadow: rgba(24, 24, 27, 0.1);
 
-  /* second edition: the canvas ground + the panel elevation world. The app
-   * sits on `--color-canvas`; working surfaces are `.talaria-panel`s —
-   * white plates with a hairline border and a soft ambient shadow. The
-   * canvas stays NEAR-WHITE (the airy read) — the frame is depth, not
-   * color. */
-  --color-canvas: #f5f7fb;
-  --panel-radius: 1.25rem;
-  --panel-border: color-mix(in oklab, var(--color-base-content) 7%, transparent);
-  --panel-shadow:
-    0 1px 2px rgba(16, 24, 40, 0.04),
-    0 6px 20px rgba(16, 24, 40, 0.06);
+  /* second edition overhauled (2026-12-10): the canvas ground + the panel
+   * elevation world, flattened. The app sits on `--color-canvas` — a FLAT
+   * neutral ground (the radial drift tints are retired); working surfaces
+   * are `.talaria-panel`s — plates with a hairline border and a
+   * barely-there shadow. The frame is depth, not color. */
+  --color-canvas: #f4f4f5;
+  --panel-radius: 1rem;
+  --panel-border: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  --panel-shadow: 0 1px 3px rgba(24, 24, 27, 0.06);
+
+  /* the shared spacing scale (4/8px rhythm — DESIGN.md "Type & space"):
+   * one horizontal inset serves the top bar, the rail, the list head and
+   * the reader head, so headers line up across panes; one gutter serves
+   * the canvas between shell panels; the desktop rail column is 264px
+   * and the top bar's wordmark block occupies exactly that width. */
+  --inset: 1rem;
+  --shell-gap: 1rem;
+  --rail-width: 264px;
 
   /* the radius scale (second edition): fields 0.5rem + menus 0.75rem ride
    * daisyUI's --radius-field/--radius-box (set in the theme blocks); the
@@ -180,8 +184,10 @@
   --row-pad-y: 0.25rem;
 }
 
-/* dark color-schemes need a heavier shadow to lift the sheet, a deeper
- * canvas ground, and a stronger panel shadow to survive the dark */
+/* dark color-schemes need a heavier shadow to lift the sheet than the
+ * light identity; the canvas/panel remap for the OTHER built-in dark
+ * themes stays as it was (the user's chosen palette), while the Talaria
+ * identity itself is remapped to flat graphite below */
 [data-theme="talaria-dark"],
 [data-theme="dark"],
 [data-theme="black"],
@@ -202,10 +208,18 @@
   --panel-shadow:
     0 1px 2px rgba(0, 0, 0, 0.4),
     0 10px 28px rgba(0, 0, 0, 0.5);
-  /* the mark on dark ground: the navy wing swaps for a light tone, the
-   * sky ground recedes to a quiet deep-blue shadow (the brand blues stay) */
-  --mark-navy: #dbe6f3;
-  --mark-sky: #243448;
+  /* the mark on dark ground: the navy wing swaps for a light NEUTRAL tone
+   * and the sky ground recedes to a quiet neutral gray (2026-12-10 — the
+   * brand blues in the wing itself stay; nothing else on dark may tint) */
+  --mark-navy: #e8e8ea;
+  --mark-sky: #3a3d42;
+}
+
+/* Talaria Night's own ground: flat graphite canvas + barely-there panel
+ * lift (declared after the group above so it wins for the identity) */
+[data-theme="talaria-dark"] {
+  --color-canvas: #0e0f10;
+  --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 /* ---------- tailwind theme mapping (fonts only; color is daisyUI's job) ---------- */
@@ -227,7 +241,8 @@ body {
   background-color: var(--color-canvas);
   color: var(--color-base-content);
   font-family: var(--font-sans);
-  font-size: 15px;
+  /* 2026-12-10: body 14px (15px retired); meta never below 12px */
+  font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -241,18 +256,8 @@ body {
   isolation: isolate;
 }
 
-/* The quiet drift: the app ground is never flat — two large, faint tints
- * breathe into opposite corners, colored by the active theme. */
-#app::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background:
-    radial-gradient(52rem 36rem at 8% -6%, var(--paper-drift-1), transparent 68%),
-    radial-gradient(46rem 30rem at 96% 104%, var(--paper-drift-2), transparent 70%);
-  pointer-events: none;
-}
+/* the canvas is FLAT (2026-12-10): no drift tints behind the panels —
+ * the neutral ground is the frame, the panels carry the depth */
 
 /* ---------- browser surfaces (themed, not defaulted) ---------- */
 
@@ -270,6 +275,20 @@ textarea {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
   border-radius: 4px;
+}
+
+/* the search pill: focus is a calm lift (surface + hairline + soft
+ * shadow), never the global ring or daisyUI's inked outline. Unlayered on
+ * purpose: the global :focus-visible rule above is unlayered too. */
+.search-pill:focus-within {
+  outline: none;
+  background-color: var(--color-base-100);
+  border-color: var(--color-base-300);
+  box-shadow: 0 1px 6px var(--sheet-shadow);
+}
+.search-pill .search-input:focus,
+.search-pill .search-input:focus-visible {
+  outline: none;
 }
 
 * {
@@ -800,12 +819,12 @@ input[type="search"]::-webkit-search-cancel-button {
   .initial-avatar-xs {
     width: 22px;
     height: 22px;
-    font-size: 10px;
+    font-size: 11px;
   }
   .initial-avatar-sm {
     width: 26px;
     height: 26px;
-    font-size: 11.5px;
+    font-size: 12px;
   }
   .initial-avatar-md {
     width: 34px;
@@ -825,8 +844,22 @@ input[type="search"]::-webkit-search-cancel-button {
  * made changed settings rows read as validation flags). Lives in the
  * talaria-overrides layer (see the layer-order note at the top). */
 @layer talaria-overrides {
-  .active-rule {
-    box-shadow: inset 2px 0 0 color-mix(in oklab, var(--color-primary) 55%, transparent);
+  /* neutral outline buttons speak in the panel hairline, not full ink */
+  .btn.btn-outline:not(.btn-error),
+  .btn.btn-outline:not(.btn-error):hover {
+    border-color: var(--color-base-300);
+  }
+  .btn.btn-outline:not(.btn-error):hover {
+    background-color: var(--color-base-200);
+    color: var(--color-base-content);
+  }
+
+  /* closed details dropdowns never intercept clicks: the content stays in
+   * the tree for the open/close animation, but hit-testing is the
+   * trigger's alone until [open] (2026-12-10 part 2 — an invisible panel
+   * must never eat a click meant for what's beneath it) */
+  details.dropdown:not([open]) > .dropdown-content {
+    pointer-events: none;
   }
 
   /* the elevated panel (second edition): the app's working surfaces —
@@ -887,8 +920,10 @@ input[type="search"]::-webkit-search-cancel-button {
   touch-action: pan-y;
 }
 
-/* WP 2.20 (Tier 2): the swipe reveal hint — a quiet neutral disc on the
- * revealed edge; red stays reserved. */
+/* WP 2.20 (Tier 2) → P4 item 17 (2026-12): the swipe reveal — a coloured
+ * action background (archive = success, delete = error, read = primary;
+ * the component carries the tint classes) with icon + label. The old
+ * neutral disc class survives unused for one release. */
 .swipe-hint {
   position: absolute;
   top: 50%;
@@ -910,10 +945,11 @@ input[type="search"]::-webkit-search-cancel-button {
 
 /* W1 organize (Round 3): quick-action overlay on register rows — pinned
  * to the right edge, floats over the date slot, never shifts the grid
- * (the virtualizer's measurements stay valid). */
+ * (the virtualizer's measurements stay valid). 2026-12-10 part 2: the
+ * cluster carries its own solid row-colored ground (bg-base-100 pill in
+ * the component) — no drop-shadow halo, no bordered squares. */
 .row-actions {
-  /* one soft ground so the buttons read over any row ink */
-  filter: drop-shadow(0 1px 4px color-mix(in oklab, var(--color-base-300) 90%, transparent));
+  /* the solid ground lives on the element (bg-base-100); nothing to add */
 }
 
 /* WP 2.6 (Tier 2): the rail folder row under a dragged register row —
@@ -1060,20 +1096,20 @@ input[type="search"]::-webkit-search-cancel-button {
   align-items: center;
   gap: 0.375rem;
   max-width: 100%;
-  padding: 0.125rem 0.375rem 0.125rem 0.625rem;
+  padding: 0.2rem 0.375rem 0.2rem 0.625rem;
   border: 1px solid var(--color-base-300);
   border-radius: 999px;
   background: var(--color-base-200);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.35;
   flex: none;
 }
 
-/* the recipient field loses its own underline inside the composer's boxed
- * field stack — the stack's row borders are the only rules */
+/* the recipient field loses its own underline inside the composer's
+ * hairline field stack — the rows' hairlines are the only rules */
 .compose-fields .recipient-field > div {
   border-bottom: none;
-  min-height: 34px;
+  min-height: 38px;
 }
 
 /* the Tiptap surface: same reading metrics as the record sheet's prose,
@@ -1089,8 +1125,8 @@ input[type="search"]::-webkit-search-cancel-button {
   max-width: min(72ch, 36em);
   padding-block: 0.9rem 2rem;
   font-family: var(--font-reading);
-  font-size: 13.5px;
-  line-height: 1.6;
+  font-size: 14.5px;
+  line-height: 1.65;
   color: var(--color-base-content);
 }
 

@@ -65,7 +65,7 @@ await page.waitForSelector('[aria-label="Messages"] [role=option]', { timeout: 2
 await page.keyboard.press("c");
 await page.waitForSelector('[aria-label="Drafts composer"]', { timeout: 8_000 });
 result.steps.composerOpens = true;
-result.steps.draftOnlyNotice = await page.isVisible('text=Drafts save to your mailbox — sending happens in Thunderbird or on your phone.');
+result.steps.draftOnlyNotice = await page.isVisible('text=Saved to Drafts · sending happens in Thunderbird');
 // WP 7.1: pre-flip (the DEFAULT mock probe mirrors the live deployment),
 // no Send button exists. Post-flip the probe lists sendMail and the
 // button appears + works — asserted at the end of this file via the
@@ -481,7 +481,7 @@ await page.waitForTimeout(1_200);
 result.steps.unsubLine = await page.isVisible("article.record-sheet >> text=Unsubscribe:");
 result.steps.unsubLink = await page.isVisible('article.record-sheet button:has-text("Open list page")');
 result.steps.unsubMailto = await page.isVisible('article.record-sheet button:has-text("Draft a leave note")');
-result.steps.unsubOneClickNote = await page.isVisible("text=One-click unsubscribe needs a sending register");
+result.steps.unsubOneClickNote = await page.isVisible("text=One-click unsubscribe needs a sending account");
 // The mailto click prefills a DRAFT (subject "unsubscribe") — no send.
 await page.click('article.record-sheet button:has-text("Draft a leave note")');
 await page.waitForSelector('[aria-label="Drafts composer"]', { timeout: 10_000 });
@@ -493,7 +493,11 @@ result.steps.unsubDraftNoSend = (await page.$$eval(".compose-sheet button", (els
 await page.keyboard.press("Escape");
 await page.waitForSelector('[aria-label="Drafts composer"]', { state: "detached", timeout: 10_000 });
 
-// WP 2.3: "Headers as received" — expands, renders < literally, copy btn.
+// WP 2.3: "Headers as received" lives inside the reader's Details
+// disclosure (part 3) — open it first, then the sub-disclosure expands,
+// renders < literally, copy btn.
+await page.click('article.record-sheet button:has-text("Details")');
+await page.waitForTimeout(250);
 await page.click('article.record-sheet summary:has-text("Headers as received")');
 await page.waitForTimeout(400);
 result.steps.headersExpanded = await page.isVisible("article.record-sheet pre");

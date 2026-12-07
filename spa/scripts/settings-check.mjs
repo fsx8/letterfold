@@ -103,15 +103,11 @@ result.deepLink = {
 };
 await shot("settings-desktop-talaria-light.png");
 
-// ---- 1b. item 6: Appearance COLLAPSES by default; the summary names the
-// current theme + density, and expanding reveals the controls ----
+// ---- 1b. P5 item 19 (2026-12 polish): Appearance renders EXPANDED like
+// its siblings — the theme picker is visible with no toggle ----
 result.appearanceGroup = {
-  collapsedByDefault: !(await page.isVisible('[data-testid="appearance-group"] fieldset')),
-  summaryText: ((await page.$eval('[data-testid="appearance-summary"]', (el) => el.textContent)) ?? "").trim(),
+  expandedByDefault: await page.isVisible('[data-testid="appearance-group"] fieldset'),
 };
-await page.click('[data-testid="appearance-group"] summary');
-await page.waitForTimeout(200);
-result.appearanceGroup.expandsToThemePicker = await page.isVisible('[data-testid="appearance-group"] fieldset');
 
 // ---- 2. theme switching: data-theme + visibly different computed colors ----
 result.themeSwitch.before = await themeColors();
@@ -121,6 +117,9 @@ await page.waitForTimeout(250);
 result.themeSwitch.talariaDark = await themeColors();
 await shot("settings-talaria-dark.png");
 
+// part 3: the 30+ palettes hide behind "More themes" — open it first
+await page.locator('[data-testid="more-themes-toggle"]').first().click();
+await page.waitForTimeout(250);
 await page.locator('section[aria-label="Settings"] button', { hasText: 'Cupcake' }).first().click();
 await page.waitForTimeout(250);
 result.themeSwitch.builtinCupcake = await themeColors();
@@ -150,7 +149,6 @@ await shot("settings-labels-identity.png");
 await page.reload({ waitUntil: "domcontentloaded" });
 await page.waitForSelector('section[aria-label="Settings"] h2');
 await page.waitForTimeout(300);
-await page.click('[data-testid="appearance-group"] summary'); // item 6: expand after reload
 await page.waitForTimeout(200);
 result.persistence = {
   dataThemeAfterReload: await page.evaluate(() => document.documentElement.dataset.theme),
@@ -166,12 +164,14 @@ await page.click('header button[aria-label="Settings"]');
 await page.waitForTimeout(200);
 result.gearNavigation = { url: page.url(), heading: await page.textContent('section[aria-label="Settings"] h2') };
 
-// restore: Talaria Day + email labels, then check the sidebar switcher Settings tab works
+// restore: Talaria Day + email labels. The rail switcher holds only
+// Mail / Contacts / Agenda (no Settings tab — P3 item 11, kept by the
+// 2026-12-10 overhaul); Settings is reached via the header gear.
 await page.locator('section[aria-label="Settings"] button', { hasText: 'Talaria Day' }).first().click();
 await page.click('input[name="talaria-account-label-mode"][value="email"]', { force: true });
 const switcherSettings = page.locator('aside [role="tab"]', { hasText: "Settings" });
 result.gearNavigation.switcherTabVisible = (await switcherSettings.count()) > 0;
-await switcherSettings.click();
+await page.click('header button[aria-label="Settings"]');
 await page.waitForTimeout(200);
 result.gearNavigation.backToSettingsViaSwitcher = page.url().endsWith("/settings");
 
@@ -179,8 +179,12 @@ result.gearNavigation.backToSettingsViaSwitcher = page.url().endsWith("/settings
 await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
 await page.waitForSelector("[role=option]", { timeout: 60_000 });
 await page.waitForTimeout(800);
-result.sseFolio = await page.evaluate(() => {
-  const el = document.querySelector("header span.tabular");
+/* the rail All-mail tally (the header folio pill retired 2026-12-10) */
+result.railUnreadTally = await page.evaluate(() => {
+  const btn = [...document.querySelectorAll("aside button")].find((b) =>
+    (b.textContent ?? "").trim().startsWith("All mail"),
+  );
+  const el = btn?.querySelector("span.tabular");
   return el ? Number(el.textContent?.replace(/\D/g, "")) : null;
 });
 result.themeSwitch.inboxLight = await themeColors();
@@ -213,7 +217,8 @@ await shot("inbox-talaria-dark.png");
   result.opsStatus.cacheWidgetRenders = await p47.isVisible('[data-testid="cache-widget"]');
   result.opsStatus.cacheWidgetText = ((await p47.$eval('[data-testid="cache-widget"]', (el) => el.textContent)) ?? "").trim();
   result.opsStatus.sidecarVersionRow = ((await p47.evaluate(() => document.body.innerText)) ?? "").includes("Sidecar");
-  result.opsStatus.railFeedLine = await p47.isVisible('aside [data-testid="feed-line"]');
+  /* healthy rail footer is quiet (2026-12-10): no permanent cadence line */
+  result.opsStatus.railFeedQuiet = !(await p47.isVisible('aside [data-testid="feed-line"]'));
   await ctx47.close();
 }
 

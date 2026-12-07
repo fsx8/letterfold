@@ -131,4 +131,15 @@ describe("the connection store's sticky session flag", () => {
     connection.noteSuccess();
     expect(connection.staleReadAsOf).toBeNull();
   });
+
+  it("a stale read is its own banner tier — not degraded, not a session state (P2 item 5)", () => {
+    const connection = useConnectionStore();
+    connection.noteStaleRead("2026-11-28T10:00:00.000Z");
+    expect(connection.degraded).toBe(false);
+    expect(connection.sessionExpired).toBe(false);
+    expect(connection.staleReadAsOf).toBe("2026-11-28T10:00:00.000Z");
+    // the stream reconnect clears it (the init callback's body)
+    connection.$patch({ staleReadAsOf: null });
+    expect(connection.staleReadAsOf).toBeNull();
+  });
 });

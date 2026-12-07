@@ -3,6 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { defineStore } from "pinia";
+import { useUiStore } from "./ui";
 
 /**
  * Marginalia (Round 3): the small confirmation slips for the W1 organize
@@ -77,9 +78,12 @@ export const useToastStore = defineStore("toast", {
     err(text: string) {
       this.push({ kind: "err", text });
     },
-    /** Confirm with a reversal affordance (WP 4.4: "Filed under X · Undo"). */
+    /** Confirm with a reversal affordance (WP 4.4: "Filed under X · Undo").
+     *  P5 item 18: the latest action slip's runner is remembered so the `z`
+     *  key can replay it while the slip lives. */
     okWithAction(text: string, action: ToastAction) {
       this.push({ kind: "ok", text, action });
+      useUiStore().rememberUndo(action.run);
     },
     push(partial: { kind: Toast["kind"]; text: string; action?: ToastAction }) {
       const toast: Toast = { id: this.nextId++, ...partial };

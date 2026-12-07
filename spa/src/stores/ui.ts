@@ -59,6 +59,13 @@ export const useUiStore = defineStore("ui", {
     shortcutsOpen: false,
     /** WP 2.21: the command palette (Ctrl/Cmd+K). */
     paletteOpen: false,
+    /** P5 item 20 (A10): the `m` key's move-menu request — a bump counter
+     *  the MoveMenu instances watch; only the active context's instance
+     *  opens (no DOM queries from App.vue). */
+    moveMenuRequest: 0,
+    /** P5 item 18: the `z` key's undo request — bumped with the live undo
+     *  runner; the toast store owns the lifetime. */
+    lastUndoRun: null as (() => void) | null,
   }),
   getters: {
     isPhone(state): boolean {
@@ -234,6 +241,21 @@ export const useUiStore = defineStore("ui", {
     },
     closePalette() {
       this.paletteOpen = false;
+    },
+    /** P5 item 20 (A10): request the active context's move menu. */
+    requestMoveMenu() {
+      this.moveMenuRequest += 1;
+    },
+    /** P5 item 18: remember the most recent undoable slip's runner (the
+     *  toast store keeps it alive; `z` runs it while it lives). */
+    rememberUndo(run: () => void) {
+      this.lastUndoRun = run;
+    },
+    runUndo() {
+      const run = this.lastUndoRun;
+      if (!run) return;
+      this.lastUndoRun = null; // one shot per slip
+      run();
     },
   },
 });

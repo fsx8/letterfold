@@ -192,14 +192,21 @@ async function openRecord(subjectPart, timeoutMs = 120_000) {
 
 const composeSubject = `Talaria stage-3 compose check ${STAMP}`;
 
+// 2026-12 polish: the posture line moved from the header badge to
+// Settings → Diagnostics (present in the DOM even while collapsed).
+await page.goto(`${BASE}/settings`, { waitUntil: "domcontentloaded" });
+const postureLine = await page
+  .waitForSelector('[data-testid="diagnostics-posture"]', { state: "attached", timeout: 40_000 })
+  .then((el) => el.textContent())
+  .catch(() => "");
+
 await page.goto(BASE, { waitUntil: "domcontentloaded" });
 await page.waitForSelector("[role=option]", { timeout: 40_000 });
 
-/* ---- 1. entry points + posture chip ---- */
-result.steps.composeButton = await page.isVisible('header button:has-text("Compose")');
-result.steps.postureChip = SEND_PROBED
-  ? await page.isVisible('header .badge:has-text("send enabled")')
-  : await page.isVisible('header .badge:has-text("drafts enabled")');
+/* ---- 1. entry points + posture line (Settings → Diagnostics) ---- */
+/* the rail's solid Compose (2026-12-10: the header button retired) */
+result.steps.composeButton = await page.isVisible('aside button:has-text("Compose")');
+result.steps.postureChip = (postureLine ?? "").includes(SEND_PROBED ? "send enabled" : "drafts enabled");
 
 /* ---- 2. keyboard c opens the composer; draft-only contract on show ---- */
 await page.keyboard.press("c");
@@ -208,7 +215,7 @@ result.steps.composerOpens = true;
 result.steps.fromOptions = await page.$$eval("#compose-from option", (els) => els.length);
 result.steps.draftOnlyNotice = SEND_PROBED
   ? await page.isVisible('.compose-sheet >> text=the Sent copy is the durable one')
-  : await page.isVisible('text=Drafts save to your mailbox — sending happens in Thunderbird or on your phone.');
+  : await page.isVisible('text=Saved to Drafts · sending happens in Thunderbird');
 // WP 7.1: the Send button exists ONLY where the tools/list probe lists
 // sendMail — asserted AGAINST the live probe (Tier 3 flipped it on
 // 2026-11-25; a rollback flips this assertion back automatically).
@@ -504,7 +511,7 @@ await shot("stage3-settings-composer-toggle");
 }
 await page.goto(BASE, { waitUntil: "domcontentloaded" });
 await page.waitForSelector("[role=option]", { timeout: 40_000 });
-result.steps.composeHiddenWhenOff = !(await page.isVisible('header button:has-text("Compose")'));
+result.steps.composeHiddenWhenOff = !(await page.isVisible('aside button:has-text("Compose")'));
 await page.goto(`${BASE}/settings`, { waitUntil: "domcontentloaded" });
 {
   const label = page.locator("label", { hasText: "Drafts composer" }).first();

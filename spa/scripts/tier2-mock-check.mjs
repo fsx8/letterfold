@@ -236,7 +236,7 @@ async function fireArrival(p, options = {}) {
     const avatarStyle = (el) => el?.querySelector(".initial-avatar")?.getAttribute("style") ?? "";
     const withAvatar = rows.filter((el) => avatarStyle(el).includes("--avatar-hue"));
     const hues = new Set(withAvatar.map(avatarStyle));
-    const srOnly = rows.filter((el) => /Filed under /.test(el?.querySelector("[title*='Filed under']")?.getAttribute("title") ?? ""));
+    const srOnly = rows.filter((el) => /^In \S/.test(el?.querySelector("[title^='In ']")?.getAttribute("title") ?? ""));
     const draftRows = rows.filter((el) => (el?.textContent ?? "").trim().startsWith("To: "));
     const draftAvatars = draftRows.filter((el) => el?.querySelector("[data-account-chip]"));
     return {
@@ -297,6 +297,9 @@ async function fireArrival(p, options = {}) {
   // but the "clear restores" reference is captured immediately before
   // the clip click (post-text-clear, settled), not from this moment.
   const beforeRows = await p.$$eval('[data-row-id]', (els) => els.length);
+  // the page filter lives in the View menu now (2026-12-10 part 2)
+  await p.click('[data-testid="view-menu"]');
+  await p.waitForSelector('div[role="menu"][aria-label="View and filters"]', { timeout: 3_000 });
   await p.fill('[data-testid="quick-filter"]', "mareike");
   await p.waitForTimeout(500);
   const afterRows = await p.$$eval('[data-row-id]', (els) => els.length);
@@ -305,8 +308,8 @@ async function fireArrival(p, options = {}) {
   result.steps["2.4.rowsMatchNeedle"] = await p.$$eval('[data-row-id]', (els) =>
     els.every((el) => (el.textContent ?? "").toLowerCase().includes("mareike")),
   );
-  // paperclip: only known-true attachment rows survive (the clip toggle
-  // lives inside the Filter disclosure since the review #9 restructure)
+  // paperclip: only known-true attachment rows survive (the Attachments
+  // chip on the chips row — 2026-12-10 part 2)
   await p.fill('[data-testid="quick-filter"]', "");
   let preClipRows = 0;
   for (let i = 0; i < 8; i++) {
@@ -314,17 +317,16 @@ async function fireArrival(p, options = {}) {
     await p.waitForTimeout(500);
     if (await p.$$eval('[data-row-id]', (els) => els.length) === preClipRows && preClipRows > 0) break;
   }
-  const clipRow = 'div[role="menu"][aria-label="Filters"] button:has-text("Has attachments")';
-  await p.click('[data-testid="filter-menu"]');
-  await p.waitForSelector('div[role="menu"][aria-label="Filters"]', { timeout: 3_000 });
-  await p.click(clipRow);
+  await p.keyboard.press("Escape"); // close the View menu (the chip lives outside it)
+  await p.waitForTimeout(250);
+  await p.click('[data-testid="chip-attachments"]');
   await p.waitForTimeout(400);
   result.steps["2.4.paperclipFilters"] = await p.$$eval('[data-row-id]', (els) =>
     els.length > 0 && els.every((el) => (el.textContent ?? "").includes("Matched:") || el.querySelector('[aria-label="Has attachments"]') !== null),
   );
   // clear restores the pre-clip register (poll to the stable count)
-  await p.click(clipRow);
-  await p.keyboard.press("Escape"); // close the Filter panel
+  await p.click('[data-testid="chip-attachments"]');
+  await p.keyboard.press("Escape");
   let clearedRows = 0;
   for (let i = 0; i < 8; i++) {
     clearedRows = await p.$$eval('[data-row-id]', (els) => els.length);
@@ -389,7 +391,7 @@ async function fireArrival(p, options = {}) {
   const droppedFp = await firstRow.getAttribute("data-folder-path");
   result.steps["2.6.debugDropped"] = { rowId, droppedFp };
   await dropRowsOntoArchive([rowId]);
-  result.steps["2.6.filedToast"] = await p.$$eval(".toast", (els) => els.some((t) => /Filed entry under Archive/.test(t.textContent ?? "")));
+  result.steps["2.6.filedToast"] = await p.$$eval(".toast", (els) => els.some((t) => /Moved message to Archive/.test(t.textContent ?? "")));
   // All-mail scope: the entry survives, re-filed under Archive
   result.steps["2.6.rowMovedToArchive"] = await p
     .waitForFunction(
@@ -411,7 +413,11 @@ async function fireArrival(p, options = {}) {
   const batchIndexes = await movableRowIndexes(2);
   const rowA = p.locator("[data-row-id]").nth(batchIndexes[0]);
   const rowB = p.locator("[data-row-id]").nth(batchIndexes[1]);
-  await p.click('button[aria-label="Select entries for batch actions"]');
+  // head-checkbox entry (checks all) → second click clears to an empty
+  // batch, so the shift-range below starts from nothing (part 2)
+  await p.locator('[data-testid="select-all-visible"]').click();
+  await p.waitForTimeout(200);
+  await p.locator('[data-testid="select-all-visible"]').click();
   await p.waitForTimeout(300);
   await rowA.locator('input[type="checkbox"]').click();
   // WP 2.7: shift-click checks the anchor→target range in one gesture. The
@@ -431,10 +437,10 @@ async function fireArrival(p, options = {}) {
   const movableChecked = checkedIds.filter((r) => r.id && r.folderPath && !/\/(Drafts|Trash|Junk)$/.test(r.folderPath));
   await dropRowsOntoArchive(movableChecked.map((r) => r.id));
   const expectedMoved = movableChecked.length;
-  const expectedLabel = expectedMoved > 1 ? `${expectedMoved} entries` : "entry";
+  const expectedLabel = expectedMoved > 1 ? `${expectedMoved} messages` : "message";
   result.steps["2.6.batchToast"] = await p.evaluate(({ label }) => {
     return [...document.querySelectorAll(".toast")].some((t) =>
-      new RegExp(`Filed ${label} under Archive`).test(t.textContent ?? ""),
+      new RegExp(`Moved ${label} to Archive`).test(t.textContent ?? ""),
     );
   }, { label: expectedLabel });
   await p.screenshot({ path: join(SHOTS, "26-dnd.png") });
@@ -617,7 +623,7 @@ async function fireArrival(p, options = {}) {
   await p.click('text=Reading text size');
   await p.locator('label:has-text("Large") input[type=radio]').check();
   await p.waitForTimeout(400);
-  await p.locator('aside [role=tab]:has-text("Register")').click();
+  await p.locator('aside [role=tab]:has-text("Mail")').click();
   await p.waitForTimeout(700);
   await clickMailRow(p);
   await p.waitForTimeout(600);
@@ -700,22 +706,14 @@ async function fireArrival(p, options = {}) {
   const { ctx, p } = await newPage();
   await p.click('button[aria-label="Settings"]');
   await p.waitForTimeout(500);
-  // item 6: Appearance collapses by default — expand it, assert the
-  // collapsed summary line, then reach the badge toggle inside
-  result.steps["uf6.appearanceCollapsed"] = await p.evaluate(() => {
-    const group = document.querySelector('[data-testid="appearance-group"]');
-    const summary = document.querySelector('[data-testid="appearance-summary"]');
-    return group instanceof HTMLDetailsElement && !group.open && !!summary;
-  });
-  await p.click('[data-testid="appearance-group"] summary');
-  await p.waitForTimeout(200);
+  // P5 item 19 (B7): Appearance renders EXPANDED like its siblings — the
+  // badge toggle is reachable without expanding anything
+  result.steps["uf6.appearanceExpanded"] = await p.isVisible('[data-testid="rail-group"]');
   result.steps["2.22.toggleVisible"] = await p.isVisible('[data-testid="app-badge-toggle"]');
   await p.click('[data-testid="app-badge-toggle"]');
   await p.waitForTimeout(300);
   const offBefore = await p.$eval('[data-testid="app-badge-toggle"]', (el) => !el.checked);
   await p.reload({ waitUntil: "domcontentloaded" });
-  await p.waitForSelector('[data-testid="appearance-summary"]', { timeout: 10_000 });
-  await p.click('[data-testid="appearance-group"] summary'); // item 6: collapsed again
   await p.waitForSelector('[data-testid="app-badge-toggle"]', { timeout: 10_000 });
   const offAfter = await p.$eval('[data-testid="app-badge-toggle"]', (el) => !el.checked);
   result.steps["2.22.optOutPersists"] = offBefore === true && offAfter === true;
@@ -823,7 +821,7 @@ async function fireArrival(p, options = {}) {
   }, { id: row2Id });
   await p.waitForTimeout(1_800);
   result.steps["2.20.swipeLeftArchives"] =
-    (await p.$$eval(".toast", (els) => els.some((t) => /Filed entry under Archive/.test(t.textContent ?? "")))) ||
+    (await p.$$eval(".toast", (els) => els.some((t) => /Moved message to Archive/.test(t.textContent ?? "")))) ||
     (await p.evaluate((id) => !document.querySelector(`[data-row-id="${id}"]`), row2Id));
 
   // vertical swipe scrolls without any action (the classifier abandons)
@@ -1210,27 +1208,27 @@ async function fireArrival(p, options = {}) {
   await p.waitForTimeout(250);
   result.steps["r2f1.themeOutsideCloses"] = await p.evaluate(() => !document.querySelector('[data-testid="theme-menu"]')?.closest("details")?.open);
 
-  // -- Filter disclosure: outside click AND Escape --
-  await p.click('[data-testid="filter-menu"]');
-  await p.waitForSelector('div[role="menu"][aria-label="Filters"]', { timeout: 5_000 });
-  result.steps["r2f1.filtersOpen"] = await isOpen("filter-menu");
+  // -- View menu (2026-12-10 part 2): outside click AND Escape --
+  await p.click('[data-testid="view-menu"]');
+  await p.waitForSelector('div[role="menu"][aria-label="View and filters"]', { timeout: 5_000 });
+  result.steps["r2f1.filtersOpen"] = await isOpen("view-menu");
   await p.click('section[aria-label="Message list"] h2');
   await p.waitForTimeout(250);
-  result.steps["r2f1.filtersOutsideCloses"] = await p.evaluate(() => !document.querySelector('[data-testid="filter-menu"]')?.closest("details")?.open);
-  await p.click('[data-testid="filter-menu"]');
-  await p.waitForSelector('div[role="menu"][aria-label="Filters"]', { timeout: 5_000 });
+  result.steps["r2f1.filtersOutsideCloses"] = await p.evaluate(() => !document.querySelector('[data-testid="view-menu"]')?.closest("details")?.open);
+  await p.click('[data-testid="view-menu"]');
+  await p.waitForSelector('div[role="menu"][aria-label="View and filters"]', { timeout: 5_000 });
   await p.keyboard.press("Escape");
   await p.waitForTimeout(250);
-  result.steps["r2f1.filtersEscapeCloses"] = await p.evaluate(() => !document.querySelector('[data-testid="filter-menu"]')?.closest("details")?.open);
-  result.steps["r2f1.filtersFocusBack"] = await p.evaluate(() => document.activeElement?.getAttribute("data-testid") === "filter-menu");
+  result.steps["r2f1.filtersEscapeCloses"] = await p.evaluate(() => !document.querySelector('[data-testid="view-menu"]')?.closest("details")?.open);
+  result.steps["r2f1.filtersFocusBack"] = await p.evaluate(() => document.activeElement?.getAttribute("data-testid") === "view-menu");
 
-  // -- date-range: Escape closes (the panel is the visible box) --
-  await p.click('summary[aria-label^="Date range:"]');
-  await p.waitForSelector('div[role="menu"][aria-label="Date range"]', { timeout: 5_000 });
-  result.steps["r2f1.rangeOpens"] = await p.evaluate(() => Boolean([...document.querySelectorAll("details")].find((d) => d.open && d.querySelector('[aria-label="Date range"]'))));
+  // -- the date presets ride inside the View menu: Escape closes it --
+  await p.click('[data-testid="view-menu"]');
+  await p.waitForSelector('[data-testid="date-range-value"]', { timeout: 5_000 });
+  result.steps["r2f1.rangeOpens"] = await p.evaluate(() => Boolean([...document.querySelectorAll("details")].find((d) => d.open && d.querySelector('[data-testid="date-range-value"]'))));
   await p.keyboard.press("Escape");
   await p.waitForTimeout(250);
-  result.steps["r2f1.rangeEscapeCloses"] = await p.evaluate(() => ![...document.querySelectorAll("details")].some((d) => d.open && d.querySelector('[aria-label="Date range"]')));
+  result.steps["r2f1.rangeEscapeCloses"] = await p.evaluate(() => ![...document.querySelectorAll("details")].some((d) => d.open && d.querySelector('[data-testid="date-range-value"]')));
 
   // -- a scope change closes whatever floats (the operators-help panel too) --
   await p.click('summary[aria-label="Choose theme"]');
@@ -1248,30 +1246,28 @@ async function fireArrival(p, options = {}) {
 }
 
 /* ================================================================ *
- * Block — review round 2, finding 2: the register head holds ONE line
- * at 1440. The Filter trigger is icon-only (badge = active count, named
- * in the aria-label), so the trigger's y sits on the row's own line.
+ * Block — 2026-12-10 part 2 head contract (supersedes the round-2
+ * "one line" pin): row 1 = select-all + title + ONE View trigger;
+ * below it a labelled chips row (Unread / Flagged / Attachments). The
+ * trigger names its badge in the aria-label.
  * ================================================================ */
 {
   const { ctx, p } = await newPage();
   const head = await p.evaluate(() => {
-    const row = document.querySelector('[data-testid="register-head"]')?.getBoundingClientRect();
-    const trig = document.querySelector('[data-testid="filter-menu"]')?.getBoundingClientRect();
+    const title = document.querySelector('[data-testid="register-head"] h2')?.getBoundingClientRect();
+    const chip = document.querySelector('[data-testid="chip-unread"]')?.getBoundingClientRect();
+    const chipTexts = ["chip-unread", "chip-flagged", "chip-attachments"].map(
+      (id) => (document.querySelector(`[data-testid="${id}"]`)?.textContent ?? "").trim(),
+    );
     return {
-      rowH: row?.height ?? 0,
-      rowTop: row?.top ?? 0,
-      trigTop: trig?.top ?? 0,
-      trigText: (document.querySelector('[data-testid="filter-menu"]')?.textContent ?? "").trim(),
-      aria: document.querySelector('[data-testid="filter-menu"]')?.getAttribute("aria-label"),
+      chipBelowTitle: chip && title ? chip.top >= title.bottom - 4 : false,
+      chipTexts,
+      aria: document.querySelector('[data-testid="view-menu"]')?.getAttribute("aria-label"),
       paneW: document.querySelector('[data-testid="register-head"]')?.closest("section")?.getBoundingClientRect().width ?? 0,
     };
   });
-  // second edition: the airy head (min-h-12 = 48px + the row's own py-2
-  // padding lands at ~49) — the contract is "one line", i.e. the trigger
-  // vertically centered on the row, not the old 44px cap
-  result.steps["r2f2.headSingleLineAt1440"] = head.rowH < 56 && Math.abs(head.trigTop - head.rowTop) < 12 && head.paneW > 350;
-  result.steps["r2f2.triggerIconOnly"] = head.trigText === "";
-  result.steps["r2f2.badgeNamedInAria"] = (head.aria ?? "") === "Filters" || /^Filters — \d+ active$/.test(head.aria ?? "");
+  result.steps["r2f2.headChipsRow"] = head.chipBelowTitle && head.chipTexts.join(" ") === "Unread Flagged Attachments" && head.paneW > 350;
+  result.steps["r2f2.triggerNamed"] = (head.aria ?? "") === "View and filters" || /^View and filters — \d+ active$/.test(head.aria ?? "");
   await ctx.close();
 }
 
@@ -1367,65 +1363,83 @@ async function fireArrival(p, options = {}) {
 }
 
 /* ================================================================ *
- * Block — review round 2, finding 6: the minor carry-overs, probed in
- * mock mode. (a) chosen settings speak in tint + the QUIET .active-rule
- * (no solid primary bar); (b) the folio chip names its number ("unread",
- * md up) and keeps the compact chip on the phone; (c) account rows and
- * folder rows share the one column-pair format (total · unread);
- * (d) tag chips are quiet solid chips, not dashed placeholders.
+ * Block — review round 2, finding 6 + the 2026-12-10 overhaul, probed
+ * in mock mode. (a) chosen settings speak in tint alone (part 3: no
+ * .active-rule anywhere); (b) the header carries NO global
+ * unread pill (retired) — the rail's All-mail row carries the reconciled
+ * tally; (c) account and folder rows show the unread count ONLY (no
+ * total · unread pairs; Drafts shows its total); (d) tag chips are
+ * quiet solid chips, not dashed placeholders.
  * ================================================================ */
 {
   const { ctx, p } = await newPage();
 
-  // (b) the folio chip carries its word at md+
-  result.steps["r2f6.unreadWordVisible"] = await p.evaluate(() => {
-    const chip = [...document.querySelectorAll('header [title^="Unread across"]')][0];
-    if (!chip) return false;
-    const word = [...chip.querySelectorAll("span")].find((el) => el.textContent?.trim() === "unread");
-    return !!word && getComputedStyle(word).display !== "none";
+  // (b) no global unread pill in the header; the rail tally is present
+  result.steps["r2f6.noGlobalUnreadPill"] = await p.evaluate(() => {
+    const pill = document.querySelector('header [title^="Unread across"]');
+    const allMail = [...document.querySelectorAll("aside button")].find((b) =>
+      (b.textContent ?? "").trim().startsWith("All mail"),
+    );
+    const tally = allMail?.querySelector("span.tabular")?.textContent?.trim() ?? "";
+    return !pill && /^\d+$/.test(tally) && Number(tally) > 0;
   });
 
-  // (c) folder rows use the account format: total · unread
-  result.steps["r2f6.folderColumnPair"] = await p.evaluate(() => {
+  // (c) one number per row: no "·" pair anywhere in the folder tree, and
+  // at least one folder row shows a lone unread count
+  result.steps["r2f6.unreadOnlyCounts"] = await p.evaluate(() => {
     const rows = [...document.querySelectorAll('[data-testid="folder-scroll"] button')];
-    const withUnread = rows.filter((el) => /·/.test(el.textContent ?? ""));
-    if (withUnread.length === 0) return false;
-    return withUnread.every((el) => {
-      const parts = (el.textContent ?? "").split("·").map((s) => s.trim());
-      return parts.length === 2 && /\d+$/.test(parts[0] ?? "") && /^\d+/.test(parts[1] ?? "");
+    if (rows.some((el) => /·/.test(el.textContent ?? ""))) return false;
+    const withCount = rows.filter((el) => {
+      const span = el.querySelector("span.tabular");
+      return span && /^\d+$/.test((span.textContent ?? "").trim());
     });
+    return withCount.length > 0;
   });
 
-  // (a) a chosen settings card speaks in tint + the quiet rule
+  // (a) a chosen settings card speaks in tint alone — part 3 retires
+  // the .active-rule left rule everywhere (it curved oddly on rounded
+  // rows); the checked option's label carries the primary tint and NO
+  // inset-shadow rule (Appearance renders expanded — P5 item 19).
   await p.click('button[aria-label="Settings"]');
   await p.waitForTimeout(500);
-  await p.click('[data-testid="appearance-group"] summary');
-  await p.waitForTimeout(300);
-  result.steps["r2f6.quietRuleClass"] = await p.evaluate(() => {
-    const cards = [...document.querySelectorAll("label")].filter((el) => el.className.includes("active-rule"));
-    return cards.length > 0 && cards.every((el) => !el.className.includes("box-shadow:inset_2px"));
+  result.steps["r2f6.tintSelectionNoRule"] = await p.evaluate(() => {
+    const checked = document.querySelector('label:has(input[type="radio"]:checked)');
+    if (!checked) return false;
+    const cls = typeof checked.className === "string" ? checked.className : "";
+    return cls.includes("bg-primary/10") && !cls.includes("active-rule") && getComputedStyle(checked).boxShadow === "none";
   });
 
-  // (d) tag chips render as quiet solid chips inside the Filter panel
-  await p.click('aside [role=tab]:has-text("Register")');
+  // (d) tag chips render as quiet solid chips inside the View menu
+  await p.click('aside [role=tab]:has-text("Mail")');
   await p.waitForTimeout(700);
-  await p.click('[data-testid="filter-menu"]');
-  await p.waitForSelector('div[role="menu"][aria-label="Filters"]', { timeout: 3_000 });
+  await p.click('[data-testid="view-menu"]');
+  await p.waitForSelector('div[role="menu"][aria-label="View and filters"]', { timeout: 3_000 });
   result.steps["r2f6.tagChipsSolid"] = await p.evaluate(() => {
-    const chips = [...document.querySelectorAll('div[role="menu"][aria-label="Filters"] .tag-chip')];
+    const chips = [...document.querySelectorAll('div[role="menu"][aria-label="View and filters"] .tag-chip')];
     if (chips.length === 0) return false;
     return chips.every((el) => parseFloat(getComputedStyle(el).borderLeftWidth) === 0);
   });
   await p.keyboard.press("Escape");
   await ctx.close();
 
-  // (b) phone: the compact chip — the word stays hidden
+  // (b) phone (2026-12-10): the header row is menu + search pill + gear —
+  // no unread pill, no status chip, no "?" help, no New/Compose button;
+  // compose is the floating button above the bottom nav instead
   const { ctx: pctx, p: pp } = await newPage(390, 844, { hasTouch: true });
-  result.steps["r2f6.phoneCompactChip"] = await pp.evaluate(() => {
-    const chip = [...document.querySelectorAll('header [title^="Unread across"]')][0];
-    if (!chip) return false;
-    const word = [...chip.querySelectorAll("span")].find((el) => el.textContent?.trim() === "unread");
-    return !word || getComputedStyle(word).display === "none";
+  result.steps["r2f6.phoneQuietHeader"] = await pp.evaluate(() => {
+    const header = document.querySelector("header");
+    if (!header) return false;
+    const visible = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).display !== "none";
+    const noPill = !header.querySelector('[title^="Unread across"]');
+    const statusChip = header.querySelector('[data-testid="status-chip"]');
+    const noStatus = !visible(statusChip);
+    const help = header.querySelector('[data-testid="operator-help-trigger"]');
+    const noHelp = !visible(help);
+    const composeBtn = [...header.querySelectorAll("button")].some((b) =>
+      /^\s*(New|Compose)\s*$/.test(b.textContent ?? ""),
+    );
+    const fab = [...document.querySelectorAll('button[aria-label="Compose — new message"]')].some(visible);
+    return noPill && noStatus && noHelp && !composeBtn && fab;
   });
   await pctx.close();
 }

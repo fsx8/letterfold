@@ -141,12 +141,12 @@ function listStamp(iso: string): string {
 <template>
   <section
     v-if="mail.threadSummaries.length > 1 || mail.threadError || mail.threadLoading"
-    class="mt-6 border-t border-base-300 pt-3"
+    class="mt-8 border-t border-base-300 pt-4"
     aria-label="Conversation"
   >
     <div class="flex items-baseline gap-2">
       <h3 v-if="mail.threadSummaries.length > 0" class="text-[12px] font-semibold">
-        Thread · {{ mail.threadSummaries.length }} messages
+        Thread <span class="font-normal text-base-content/65">· {{ mail.threadSummaries.length }} messages</span>
       </h3>
       <h3 v-else class="text-[12px] font-semibold text-base-content/65">Thread</h3>
       <!-- WP 2.6: reply to the newest member of this conversation
@@ -154,12 +154,13 @@ function listStamp(iso: string): string {
       <button
         v-if="replyNewestVisible"
         type="button"
-        class="btn btn-ghost btn-xs gap-1"
+        class="btn btn-outline btn-xs gap-1 px-2.5"
         title="Reply to the newest message of this thread — saves a draft"
         aria-label="Reply to the newest message in this thread"
         @click="compose.openReplyToThread(false)"
       >
         <IconGlyph name="reply" :size="12" />
+        Reply to newest
       </button>
       <button
         v-if="mail.threadSummaries.length > 1"
@@ -187,12 +188,12 @@ function listStamp(iso: string): string {
         v-for="entry in mail.thread"
         :key="entry.summary.id"
         class="group/entry relative rounded-field transition-colors"
-        :class="entry.isCurrent ? 'border border-primary/30 bg-primary/5' : 'border border-transparent hover:bg-base-300/40'"
+        :class="entry.isCurrent ? 'border border-base-300 bg-base-200/60' : 'border border-transparent hover:bg-base-300/40'"
       >
         <!-- entry line: avatar · sender (— subject when it differs) ·
              snippet · clip · unread · stamp -->
         <button
-          class="flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-left"
+          class="flex w-full items-center gap-2.5 rounded-field px-2.5 py-2 text-left"
           :class="entry.isCurrent ? '' : ''"
           :aria-expanded="isOpen(entry.summary.id)"
           @click="entry.isCurrent ? undefined : toggle(entry.summary.id)"
@@ -219,21 +220,24 @@ function listStamp(iso: string): string {
             <span class="agate">{{ entry.detail.attachments.length }}</span>
           </span>
           <span v-if="!entry.summary.read" class="unread-dot flex-none" aria-label="unread" />
-          <span class="agate flex-none tabular">{{ listStamp(entry.summary.date) }}</span>
+          <span
+            class="agate flex-none tabular transition-opacity duration-[160ms] group-focus-within/entry:opacity-0 group-hover/entry:opacity-0"
+          >{{ listStamp(entry.summary.date) }}</span>
           <IconGlyph
             v-if="!entry.isCurrent"
             :name="isOpen(entry.summary.id) ? 'chevron-down' : 'chevron-right'"
             :size="12"
             class="flex-none text-base-content/55"
           />
-          <span v-if="entry.isCurrent" class="agate flex-none text-primary">this message</span>
+          <span v-if="entry.isCurrent" class="agate flex-none font-medium text-base-content/70">this message</span>
         </button>
 
-        <!-- WP 2.6: the per-row quiet actions (hover/focus overlay, over the
-             stamp slot) — read, flag, move; the entry click itself folds -->
+        <!-- WP 2.6 / P3 item 14: the per-row quiet actions — pinned to the
+             line's right side; the date fades while the cluster is up
+             (160 ms swap) so it never sits under the buttons. -->
         <div
           v-if="!entry.isCurrent && rowActionsVisible"
-          class="row-actions absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-focus-within/entry:opacity-100 group-hover/entry:opacity-100"
+          class="row-actions absolute right-2 top-1.5 flex items-center gap-0.5 rounded-full bg-base-100 p-0.5 opacity-0 shadow-[0_1px_4px_var(--sheet-shadow)] transition-opacity duration-[160ms] [transition-timing-function:var(--ease-product)] group-focus-within/entry:opacity-100 group-hover/entry:opacity-100"
         >
           <button
             type="button"
@@ -270,10 +274,10 @@ function listStamp(iso: string): string {
             <button
               type="button"
               class="ml-1 underline hover:text-base-content"
-              title="File the register under this folder"
+              title="Show this folder in the rail"
               @click.stop="jumpToFolder(entry.summary.folderPath)"
             >
-              filed under {{ accounts.folderByPath(entry.summary.folderPath)?.name ?? "its folder" }}
+              in {{ accounts.folderByPath(entry.summary.folderPath)?.name ?? "its folder" }}
             </button>
           </p>
           <div class="thread-prose" v-html="renderBody(entry.detail!)" />
@@ -288,7 +292,7 @@ function listStamp(iso: string): string {
     </ol>
 
     <p v-if="mail.threadSummaries.length > 0" class="agate mt-2">
-      The thread spans folders as filed — replies stay where Thunderbird keeps them.
+      The thread spans folders — replies stay where Thunderbird keeps them.
     </p>
   </section>
 </template>

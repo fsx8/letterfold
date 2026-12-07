@@ -177,7 +177,9 @@ describe("compose store — the honest close guard (review finding 3)", () => {
       expect(await compose.send()).toBe(true);
       expect(sentSpy).toHaveBeenCalledTimes(1);
       expect(compose.open).toBe(false); // the sheet closes after a settled send
-      // The redundant draft was filed to Trash.
+      // The redundant draft was filed to Trash (the move rides the write
+      // queue — settle before reading server truth).
+      await useMailStore().whenWritesSettle();
       const trash = (await backend.listFolders(null)).find((f) => f.kind === "trash")!;
       const trashRows = await backend.searchMessages({ text: "Send pipeline round-trip", scopeFolder: trash.path });
       expect(trashRows.totalMatches).toBe(draftsBefore.totalMatches + 1);

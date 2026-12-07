@@ -24,6 +24,11 @@ const props = withDefaults(defineProps<{ dense?: boolean }>(), { dense: false })
 
 const settings = useSettingsStore();
 const needle = ref("");
+/** Part 3: the 30+ palettes hide behind "More themes" — open by default
+ *  only when the active theme already is one of them. */
+const palettesOpen = ref(
+  settings.themeId !== "system" && !TALARIA_THEMES.some((t) => t.id === settings.themeId),
+);
 
 const emit = defineEmits<{ picked: [] }>();
 
@@ -82,7 +87,7 @@ function nameOf(id: string): string {
       <button
         type="button"
         class="flex items-center gap-2.5 rounded-field border px-2.5 py-2 text-left transition-colors"
-        :class="settings.themeId === 'system' ? 'border-base-300 bg-primary/10 active-rule' : 'border-base-300 hover:bg-base-300/50'"
+        :class="settings.themeId === 'system' ? 'border-base-300 bg-primary/10' : 'border-base-300 hover:bg-base-300/50'"
         :aria-pressed="settings.themeId === 'system'"
         @click="pick('system')"
       >
@@ -101,7 +106,7 @@ function nameOf(id: string): string {
         :key="entry.id"
         type="button"
         class="group flex items-center gap-2.5 rounded-field border px-2.5 py-2 text-left transition-colors"
-        :class="isActive(entry) ? 'border-base-300 bg-primary/10 active-rule' : 'border-base-300 hover:bg-base-300/50'"
+        :class="isActive(entry) ? 'border-base-300 bg-primary/10' : 'border-base-300 hover:bg-base-300/50'"
         :aria-pressed="isActive(entry)"
         @click="pick(entry.id)"
         @mouseenter="preview(entry.id)"
@@ -110,7 +115,7 @@ function nameOf(id: string): string {
         @focusout="stopPreview"
       >
         <!-- the big preview: the theme's own paper, ruling and accent -->
-        <span class="theme-swatch h-9 w-12 !rounded-sm" :data-theme="entry.id" aria-hidden="true">
+        <span class="theme-swatch h-10 w-14 !rounded-[4px]" :data-theme="entry.id" aria-hidden="true">
           <span class="w-2/5" :style="{ background: 'var(--color-base-100)' }" />
           <span class="w-1/5" :style="{ background: 'var(--color-base-300)' }" />
           <span class="w-2/5" :style="{ background: 'var(--color-primary)' }" />
@@ -126,9 +131,23 @@ function nameOf(id: string): string {
       </button>
     </div>
 
-    <!-- Palettes: searchable, swatch strips, live preview on hover -->
+    <!-- Palettes behind "More themes" (part 3): searchable, swatch
+         strips, live preview on hover -->
     <div>
-      <div class="mb-1.5 flex items-center gap-2">
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 rounded-field border border-base-300 px-3 py-2 text-left transition-colors hover:bg-base-300/50"
+        :aria-expanded="palettesOpen"
+        aria-controls="more-themes-panel"
+        data-testid="more-themes-toggle"
+        @click="palettesOpen = !palettesOpen"
+      >
+        <IconGlyph name="chevron-down" :size="13" class="flex-none text-base-content/60 transition-transform" :class="palettesOpen ? '' : '-rotate-90'" />
+        <span class="flex-1 text-[12.5px] font-medium">More themes</span>
+        <span class="agate flex-none tabular text-base-content/65">{{ palettes.length }} palettes</span>
+      </button>
+      <div v-if="palettesOpen" id="more-themes-panel">
+      <div class="mb-1.5 mt-3 flex items-center gap-2">
         <h4 class="flex-none text-[12.5px] font-semibold">Palettes</h4>
         <label class="input input-ghost input-xs h-7 min-h-7 flex-1 items-center gap-0 border border-base-300 pl-1.5 pr-0.5">
           <IconGlyph name="search" :size="12" class="pointer-events-none flex-none text-base-content/55" />
@@ -153,7 +172,7 @@ function nameOf(id: string): string {
               :key="entry.id"
               type="button"
               class="flex items-center gap-2 rounded-field border border-transparent px-2 py-1.5 text-left transition-colors hover:bg-base-300/50"
-              :class="isActive(entry) ? 'bg-primary/10 font-medium active-rule' : ''"
+              :class="isActive(entry) ? 'bg-primary/10 font-medium' : ''"
               :aria-pressed="isActive(entry)"
               @click="pick(entry.id)"
               @mouseenter="preview(entry.id)"
@@ -179,6 +198,7 @@ function nameOf(id: string): string {
         <p v-if="filteredGroups.length === 0" class="agate px-1" role="status">
           Nothing named “{{ needle }}” — every palette is a daisyUI theme, so the name is the label.
         </p>
+      </div>
       </div>
     </div>
 

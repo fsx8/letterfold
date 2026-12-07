@@ -8,14 +8,12 @@ import { computed, nextTick, ref, watch } from "vue";
 import { EditorContent, useEditor } from "@tiptap/vue-3";
 import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
-import InitialAvatar from "./ui/InitialAvatar.vue";
 import IconGlyph from "./IconGlyph.vue";
 import RecipientField from "./RecipientField.vue";
 import { byteSize, clockTime } from "../composables/format";
 import { createFocusTrap } from "../composables/focusTrap";
 import { useAccountsStore } from "../stores/accounts";
 import { sanitizeComposerBody, useComposeStore } from "../stores/compose";
-import { useSettingsStore } from "../stores/settings";
 import { useToastStore } from "../stores/toast";
 
 /**
@@ -33,7 +31,6 @@ import { useToastStore } from "../stores/toast";
 
 const compose = useComposeStore();
 const accounts = useAccountsStore();
-const settings = useSettingsStore();
 const toast = useToastStore();
 
 /** Every identity of every visible account, flattened for the From select. */
@@ -45,12 +42,6 @@ const identities = computed(() =>
         identity.name && identity.name !== identity.email ? `${identity.name} — ${identity.email}` : identity.email,
     })),
   ),
-);
-
-/** The account behind the current From identity — its mark sits before
- *  the select (the reader's From row carries the same icon). */
-const fromAccount = computed(
-  () => accounts.visibleAccounts.find((account) => account.identities.some((identity) => identity.email === compose.from)) ?? null,
 );
 
 const showCc = ref(false);
@@ -369,18 +360,11 @@ function onSubjectInput(event: Event) {
       @keydown="onSheetKeydown"
     >
       <div
-        class="compose-sheet flex h-[92dvh] w-full flex-col overflow-hidden border border-base-300 bg-base-100 md:h-auto md:max-h-[min(80vh,720px)] md:w-[640px] md:rounded-2xl md:shadow-[0_24px_64px_var(--sheet-shadow)]"
+        class="compose-sheet flex h-[92dvh] w-full flex-col overflow-hidden border border-base-300 bg-base-100 md:h-auto md:max-h-[min(80vh,720px)] md:w-[680px] md:rounded-2xl md:shadow-[0_24px_64px_var(--sheet-shadow)]"
       >
-        <!-- head: account avatar + what this sheet is + where the last save stands -->
-        <header class="flex flex-none items-center gap-2 border-b border-base-300 px-4 py-2.5">
-          <InitialAvatar
-            v-if="fromAccount"
-            :name="compose.from"
-            :hue="settings.accountHue(fromAccount)"
-            size="sm"
-          />
-          <IconGlyph v-else :name="compose.mode === 'draft' ? 'mail' : 'compose'" :size="15" class="text-base-content/70" />
-          <h2 class="text-[13px] font-semibold">{{ compose.title }}</h2>
+        <!-- head (part 3): what this sheet is + where the last save stands -->
+        <header class="flex flex-none items-center gap-2 px-[var(--inset)] py-3">
+          <h2 class="text-[14px] font-semibold">{{ compose.title }}</h2>
           <span v-if="compose.mode !== 'new'" class="agate hidden min-w-0 truncate md:inline" :title="compose.targetSubject">
             {{ compose.targetSubject }}
           </span>
@@ -407,12 +391,12 @@ function onSubjectInput(event: Event) {
              amputated them at the group's bottom edge. The rows paint no
              backgrounds, so the rounded corners stay clean without it (the
              sheet's own overflow-hidden still guards its corners). -->
-        <div class="compose-fields mx-5 mt-4 flex flex-none flex-col rounded-field border border-base-300">
-          <div class="flex items-center gap-2 border-b border-base-300 px-3">
-            <label class="w-11 flex-none text-[12px] font-medium text-base-content/65" for="compose-from">From</label>
+        <div class="compose-fields flex flex-none flex-col px-[var(--inset)]">
+          <div class="flex items-center gap-2 border-b border-base-300/70">
+            <label class="w-12 flex-none text-[12.5px] text-base-content/65" for="compose-from">From</label>
             <select
               id="compose-from"
-              class="h-10 w-full min-w-0 flex-1 border-0 bg-transparent pl-0 text-[13.5px] font-medium focus:outline-hidden"
+              class="h-11 w-full min-w-0 flex-1 border-0 bg-transparent pl-0 text-[13.5px] focus:outline-hidden"
               :value="compose.from"
               @change="onFromChange"
             >
@@ -425,8 +409,8 @@ function onSubjectInput(event: Event) {
             </select>
           </div>
 
-          <div class="flex items-start gap-2 border-b border-base-300 px-3 py-1">
-            <label class="w-11 flex-none pt-[7px] text-[12px] font-medium text-base-content/65">To</label>
+          <div class="flex items-start gap-2 border-b border-base-300/70 py-1">
+            <label class="w-12 flex-none pt-[9px] text-[12.5px] text-base-content/65">To</label>
             <div class="flex min-w-0 flex-1 items-center gap-1">
               <RecipientField
                 class="min-w-0 flex-1"
@@ -457,8 +441,8 @@ function onSubjectInput(event: Event) {
             </div>
           </div>
 
-          <div v-if="showCc" class="flex items-start gap-2 border-b border-base-300 px-3 py-1">
-            <label class="w-11 flex-none pt-[7px] text-[12px] font-medium text-base-content/65">Cc</label>
+          <div v-if="showCc" class="flex items-start gap-2 border-b border-base-300/70 py-1">
+            <label class="w-12 flex-none pt-[9px] text-[12.5px] text-base-content/65">Cc</label>
             <RecipientField
               class="min-w-0 flex-1"
               :model-value="compose.cc"
@@ -469,8 +453,8 @@ function onSubjectInput(event: Event) {
             />
           </div>
 
-          <div v-if="showBcc" class="flex items-start gap-2 border-b border-base-300 px-3 py-1">
-            <label class="w-11 flex-none pt-[7px] text-[12px] font-medium text-base-content/65">Bcc</label>
+          <div v-if="showBcc" class="flex items-start gap-2 border-b border-base-300/70 py-1">
+            <label class="w-12 flex-none pt-[9px] text-[12.5px] text-base-content/65">Bcc</label>
             <RecipientField
               class="min-w-0 flex-1"
               :model-value="compose.bcc"
@@ -481,12 +465,12 @@ function onSubjectInput(event: Event) {
             />
           </div>
 
-          <div class="flex items-center gap-2 px-3">
-            <label class="w-11 flex-none text-[12px] font-medium text-base-content/65" for="compose-subject">Subject</label>
+          <div class="flex items-center gap-2 border-b border-base-300/70">
+            <label class="w-12 flex-none text-[12.5px] text-base-content/65" for="compose-subject">Subject</label>
             <input
               id="compose-subject"
               type="text"
-              class="h-10 w-full min-w-0 flex-1 border-0 bg-transparent pl-0 text-[13.5px] font-semibold placeholder:text-base-content/40 focus:outline-hidden"
+              class="h-11 w-full min-w-0 flex-1 border-0 bg-transparent pl-0 text-[14px] placeholder:text-base-content/40 focus:outline-hidden"
               placeholder="Subject"
               :value="compose.subject"
               @input="onSubjectInput"
@@ -496,7 +480,7 @@ function onSubjectInput(event: Event) {
 
         <!-- format bar: the things email needs (+ WP 5.2 link/image, WP 5.3
              plain-text mode; the format locks at first save) -->
-        <div class="flex flex-none items-center gap-0.5 border-b border-base-300 px-4 py-1">
+        <div class="flex flex-none items-center gap-0.5 px-[var(--inset)] py-1.5">
           <template v-if="!compose.plainText">
             <button
               type="button"
@@ -676,7 +660,7 @@ function onSubjectInput(event: Event) {
         </div>
 
         <!-- the writing surface (WP 5.3: plain mode = an honest textarea) -->
-        <div class="min-h-0 flex-1 overflow-y-auto px-5 md:px-6">
+        <div class="min-h-0 flex-1 overflow-y-auto px-[var(--inset)]">
           <textarea
             v-if="compose.plainText"
             class="h-full min-h-[240px] w-full resize-none border-0 bg-transparent py-3 font-mono text-[13.5px] leading-[1.6] text-base-content outline-none"
@@ -701,7 +685,7 @@ function onSubjectInput(event: Event) {
             <span class="agate min-w-0 truncate">{{ compose.targetAuthor }} · {{ compose.targetSubject }}</span>
           </summary>
           <div
-            class="compose-original register-prose max-h-[220px] overflow-y-auto border-t border-base-300 px-5 py-3"
+            class="compose-original register-prose max-h-[220px] overflow-y-auto border-t border-base-300 px-[var(--inset)] py-3"
             v-html="sanitizedOriginal"
           />
         </details>
@@ -710,7 +694,7 @@ function onSubjectInput(event: Event) {
              draft stores -->
         <div
           v-if="compose.attachments.length > 0 || compose.attachmentsLoading"
-          class="flex flex-none flex-col gap-1 border-t border-base-300 px-4 py-2"
+          class="flex flex-none flex-col gap-1 border-t border-base-300 px-[var(--inset)] py-2"
         >
           <p v-if="compose.attachmentsLoading" class="agate" role="status">
             Copying the original's attachments…
@@ -737,39 +721,75 @@ function onSubjectInput(event: Event) {
           </p>
         </div>
 
-        <!-- footer: the honest contract (notice wraps above the buttons on phones) -->
-        <footer class="flex flex-none flex-col gap-2 border-t border-base-300 px-4 py-2.5 sm:flex-row sm:items-center sm:gap-2">
-          <div class="flex flex-none items-center gap-1">
-            <!-- item 5: icon-only — the destructive tint carries the weight;
-                 the title names exactly what happens to THIS draft -->
+        <!-- footer (part 3): the honest note on its own line, the primary
+             action bottom-LEFT, then the quiet attach/discard glyphs -->
+        <footer class="flex flex-none flex-col gap-2 border-t border-base-300 px-[var(--inset)] py-3">
+          <template v-if="compose.canSend">
+            <p v-if="sendLabel" class="agate flex items-center gap-1.5" aria-live="polite">
+              <span class="status" :class="sendDot" aria-hidden="true" />
+              <span :class="compose.sendState === 'failed' ? 'text-error' : ''">{{ sendLabel }}</span>
+            </p>
+            <p v-else-if="compose.mode === 'reply' || compose.mode === 'replyAll'" class="agate flex items-center gap-1.5">
+              <IconGlyph name="alert" :size="12" class="flex-none text-base-content/55" />
+              Sending a reply this way loses the threading headers (In-Reply-To) until the addon's reply tool is restored.
+            </p>
+            <p v-else-if="compose.sendState === 'failed' && compose.sendError" class="agate text-error">{{ compose.sendError }}</p>
+            <p v-else class="agate flex items-center gap-1.5">
+              <IconGlyph name="mail" :size="12" class="flex-none text-base-content/55" />
+              Sending hands the message to Thunderbird's outbox — the Sent copy is the durable one.
+            </p>
+          </template>
+          <p v-else class="agate flex items-center gap-1.5">
+            <IconGlyph name="mail" :size="12" class="flex-none text-base-content/55" />
+            Saved to Drafts · sending happens in Thunderbird
+          </p>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              v-if="compose.canSend"
+              type="button"
+              class="btn btn-primary btn-sm h-9 gap-1.5 px-4"
+              :disabled="compose.sendState === 'sending'"
+              @click="sendNow"
+            >
+              <IconGlyph :name="compose.sendState === 'sending' ? 'refresh' : compose.sendState === 'sent' ? 'check' : 'forward'" :size="14" :class="compose.sendState === 'sending' ? 'animate-spin' : ''" />
+              {{ compose.sendState === "sent" ? "Sent" : "Send" }}
+            </button>
+            <button
+              v-else
+              type="button"
+              class="btn btn-primary btn-sm h-9 gap-1.5 px-4"
+              :disabled="compose.saving"
+              @click="saveDraft"
+            >
+              <IconGlyph :name="compose.saving ? 'refresh' : 'check'" :size="14" :class="compose.saving ? 'animate-spin' : ''" />
+              Save draft
+            </button>
             <button
               type="button"
-              class="btn btn-ghost btn-sm h-8 gap-1 px-2 text-base-content/70 transition-colors hover:text-error"
+              class="btn btn-ghost btn-sm h-9 gap-1 px-2 text-base-content/70"
+              title="Attach files (up to 20 MB in total)"
+              aria-label="Attach files"
+              @click="pickAttachments"
+            >
+              <IconGlyph name="paperclip" :size="15" />
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm h-9 gap-1 px-2 text-base-content/70 transition-colors hover:text-error"
               :title="compose.draftId ? 'Move this draft to Trash' : 'Close without saving'"
               :aria-label="compose.draftId ? 'Move this draft to Trash' : 'Discard draft'"
               data-testid="discard-draft"
               @click="compose.confirmDiscard()"
             >
-              <IconGlyph name="trash" :size="14" />
-            </button>
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm h-8 gap-1 px-2 text-base-content/70"
-              title="Attach files (up to 20 MB in total)"
-              aria-label="Attach files"
-              @click="pickAttachments"
-            >
-              <IconGlyph name="paperclip" :size="14" />
+              <IconGlyph name="trash" :size="15" />
             </button>
             <input ref="attachInput" type="file" multiple class="hidden" @change="onAttachmentsPicked" />
-            <!-- review #4: the phone's format control lives here (one
-                 honest text button) — the toolbar copy collapsed into a
-                 3-line fragment at 390 px. The lock state rides disabled +
-                 title; the explanation never wraps inline. -->
+            <!-- the phone's format control (one honest text button) -->
             <button
               v-if="compose.mode === 'new' || compose.mode === 'draft'"
               type="button"
-              class="btn btn-ghost btn-sm h-8 gap-1 px-2 text-base-content/70 md:hidden"
+              class="btn btn-ghost btn-sm h-9 gap-1 px-2 text-base-content/70 md:hidden"
               :disabled="Boolean(compose.draftId)"
               :aria-pressed="compose.plainText"
               :title="compose.draftId ? 'Format is fixed at first save' : compose.plainText ? 'Switch this draft to rich text' : 'Compose this draft in plain text'"
@@ -778,51 +798,6 @@ function onSubjectInput(event: Event) {
               {{ compose.plainText ? "Rich text" : "Plain text" }}
             </button>
           </div>
-
-          <!-- the honest footer: probe-gated send copy, or the drafts-only
-               contract. The Send button exists ONLY where the tools/list
-               probe passed (WP 7.1) — pre-flip this shows the drafts note. -->
-          <template v-if="compose.canSend">
-            <p class="agate mx-auto flex max-w-[52ch] flex-col items-center justify-center gap-0.5 text-center">
-              <span v-if="sendLabel" class="flex items-center gap-1.5" aria-live="polite">
-                <span class="status" :class="sendDot" aria-hidden="true" />
-                <span :class="compose.sendState === 'failed' ? 'text-error' : ''">{{ sendLabel }}</span>
-              </span>
-              <span v-else-if="compose.mode === 'reply' || compose.mode === 'replyAll'" class="flex items-center gap-1.5">
-                <IconGlyph name="alert" :size="12" class="flex-none text-base-content/55" />
-                Sending a reply this way loses the threading headers (In-Reply-To) until the addon's reply tool is restored.
-              </span>
-              <span v-else-if="compose.sendState === 'failed' && compose.sendError" class="text-error">{{ compose.sendError }}</span>
-              <span v-else class="flex items-center gap-1.5">
-                <IconGlyph name="mail" :size="12" class="flex-none text-base-content/55" />
-                Sending hands the message to Thunderbird's outbox — the Sent copy is the durable one.
-              </span>
-            </p>
-            <button
-              type="button"
-              class="btn btn-primary btn-sm ml-auto h-8 w-full gap-1.5 px-3.5 sm:ml-0 sm:w-auto"
-              :disabled="compose.sendState === 'sending'"
-              @click="sendNow"
-            >
-              <IconGlyph :name="compose.sendState === 'sending' ? 'refresh' : compose.sendState === 'sent' ? 'check' : 'forward'" :size="14" :class="compose.sendState === 'sending' ? 'animate-spin' : ''" />
-              {{ compose.sendState === "sent" ? "Sent" : "Send" }}
-            </button>
-          </template>
-          <template v-else>
-            <p class="agate mx-auto flex max-w-[52ch] items-center justify-center gap-1.5 text-center">
-              <IconGlyph name="mail" :size="12" class="flex-none text-base-content/55" />
-              Drafts save to your mailbox — sending happens in Thunderbird or on your phone.
-            </p>
-            <button
-              type="button"
-              class="btn btn-primary btn-sm ml-auto h-8 w-full gap-1.5 px-3.5 sm:ml-0 sm:w-auto"
-              :disabled="compose.saving"
-              @click="saveDraft"
-            >
-              <IconGlyph :name="compose.saving ? 'refresh' : 'check'" :size="14" :class="compose.saving ? 'animate-spin' : ''" />
-              Save draft
-            </button>
-          </template>
         </footer>
       </div>
 

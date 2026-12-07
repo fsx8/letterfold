@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { mount } from "@vue/test-utils";
-import TopBar from "../src/components/TopBar.vue";
+import SidebarPane from "../src/components/SidebarPane.vue";
 import { useAccountsStore } from "../src/stores/accounts";
 import { useMailStore } from "../src/stores/mail";
 import type { Account, Folder } from "../src/api/types";
@@ -27,47 +27,49 @@ const folders: Record<string, Folder[]> = {
   ],
 };
 
-/** The folio (review finding 5): the pill reads the locally reconciled rail
- *  tally — the SSE value seeds and stamps, it never overrides. */
-describe("TopBar folio", () => {
+/**
+ * The unread tally (2026-12-10 overhaul): the header's global pill is
+ * retired — the number lives on the rail's All-mail row, reading the
+ * locally reconciled tally (trash excluded). The SSE value seeds and
+ * stamps, it never overrides; local read toggles land immediately.
+ */
+describe("rail unread tally (the folio's new home)", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     const accounts = useAccountsStore();
     accounts.applySnapshot(accountsSeed, folders);
   });
 
-  function mountBar() {
-    return mount(TopBar, {
-      global: {
-        stubs: {
-          IconGlyph: true,
-          PushControl: true,
-          ThemeMenu: true,
-          SaveSearchControl: true,
-          RecipientField: true,
-        },
-      },
+  function mountRail() {
+    return mount(SidebarPane, {
+      global: { stubs: { IconGlyph: true, AgendaWidget: true } },
     });
   }
 
+  function allMailTally(wrapper: ReturnType<typeof mountRail>): string {
+    const btn = wrapper.findAll("button").find((b) => b.text().trim().startsWith("All mail"));
+    if (!btn) throw new Error("All mail row not rendered");
+    return btn.text();
+  }
+
   it("shows the reconciled rail tally (trash excluded)", () => {
-    const wrapper = mountBar();
-    expect(wrapper.find("span.tabular").text()).toBe("7"); // 4 + 3, Trash's 9 ignored
+    const wrapper = mountRail();
+    expect(allMailTally(wrapper)).toContain("7"); // 4 + 3, Trash's 9 ignored
   });
 
   it("an SSE event with a divergent number never overrides the rail", async () => {
-    const wrapper = mountBar();
+    const wrapper = mountRail();
     const mail = useMailStore();
     mail.lastMailEvent = { unread: 999, previous: 4, ts: new Date().toISOString(), isHello: true };
     await wrapper.vm.$nextTick();
-    expect(wrapper.find("span.tabular").text()).toBe("7");
+    expect(allMailTally(wrapper)).toContain("7");
   });
 
   it("follows local reconciliation after read toggles", async () => {
-    const wrapper = mountBar();
+    const wrapper = mountRail();
     const accounts = useAccountsStore();
     accounts.foldersByAccount["acc-1"]![0]!.unread = 1; // 3 read locally
     await wrapper.vm.$nextTick();
-    expect(wrapper.find("span.tabular").text()).toBe("4"); // 1 + 3
+    expect(allMailTally(wrapper)).toContain("4"); // 1 + 3
   });
 });

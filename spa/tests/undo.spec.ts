@@ -88,8 +88,9 @@ describe("delete to Trash (WP 7.2)", () => {
     const toast = useToastStore();
     const target = mail.messages[0]!;
     await mail.deleteItems([{ id: target.id, folderPath: target.folderPath }]);
+    await mail.whenWritesSettle(); // the write queue settles before the slip exists
     const slip = toast.items.find((t) => t.action);
-    expect(slip?.text.startsWith("Deleted entry")).toBe(true);
+    expect(slip?.text.startsWith("Moved message to Trash")).toBe(true);
     slip!.action!.run();
     await vi.waitFor(() => {
       expect(mail.messages.some((m) => m.id === target.id && m.folderPath === target.folderPath)).toBe(true);
@@ -139,6 +140,7 @@ describe("undo-move (WP 4.4)", () => {
     expect(target).toBeTruthy();
     const newsletter = useAccountsStore().folderByPath("imap://ada@demo.example/Newsletter")!;
     await mail.moveTo([{ id: target.id, folderPath: target.folderPath }], newsletter);
+    await mail.whenWritesSettle(); // the write queue settles before the slip exists
     const slip = toast.items.find((t) => t.action);
     expect(slip).toBeTruthy();
     expect(slip?.action?.label).toBe("Undo");
@@ -156,8 +158,9 @@ describe("undo-move (WP 4.4)", () => {
     const target = mail.messages[0]!;
     const trash = useAccountsStore().folderByPath("imap://ada@demo.example/Trash")!;
     await mail.moveTo([{ id: target.id, folderPath: target.folderPath }], trash, { undoable: false });
+    await mail.whenWritesSettle();
     expect(toast.items.some((t) => t.action)).toBe(false);
-    expect(toast.items.some((t) => (t.text ?? "").startsWith("Filed entry under Trash"))).toBe(true);
+    expect(toast.items.some((t) => (t.text ?? "").startsWith("Moved message to Trash"))).toBe(true);
   });
 
   it("action slips outlive plain slips and evict expired ones first", async () => {

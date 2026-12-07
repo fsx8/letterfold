@@ -54,11 +54,15 @@ try {
   result.errors.push("rows wait failed: " + String(err).slice(0, 80));
 }
 
-// The live folio shows the real unread tally (1305 as of deploy).
+// The rail's All-mail row shows the real unread tally (the header pill
+// was retired 2026-12-10; the rail is the tally's home).
 try {
   const folio = await page.waitForFunction(
     () => {
-      const el = document.querySelector("header span.tabular");
+      const btn = [...document.querySelectorAll("aside button")].find((b) =>
+        (b.textContent ?? "").trim().startsWith("All mail"),
+      );
+      const el = btn?.querySelector("span.tabular");
       return el && Number(el.textContent?.replace(/\D/g, "")) > 0 ? el.textContent : null;
     },
     { timeout: 15_000 },
@@ -136,8 +140,8 @@ try {
 await page.screenshot({ path: "../docs/local/screenshots/real-desktop.png" });
 // The honest real-mode verdict (review fix): non-zero on page errors or a
 // failed critical step. Conservative by design — `rowsRendered` is the one
-// hard gate; the folio and the digest probe degrade honestly (a folio at
-// zero, or a single-book sidecar, are legitimate states).
+// hard gate; the rail tally and the digest probe degrade honestly (a
+// tally at zero, or a single-book sidecar, are legitimate states).
 finishCritical("real-check", result, {
   critical: ["rowsRendered", "2.12.bannerAbsent", "2.11.bannerAbsent", "2.1.messageUrlShape", "2.1.reloadRestores"],
 });

@@ -3,6 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { computed } from "vue";
 import IconGlyph from "./IconGlyph.vue";
 import { SESSION_BANNER_TEXT, SESSION_NEW_TAB_LABEL, useConnectionStore } from "../stores/connection";
 
@@ -23,6 +24,17 @@ import { SESSION_BANNER_TEXT, SESSION_NEW_TAB_LABEL, useConnectionStore } from "
 
 const connection = useConnectionStore();
 
+/** P2 item 5 (bug A3): stale reads render honestly — when the sidecar
+ *  served its last-good cache during a bridge-down window, a quiet line
+ *  names the data's age. It never outranks the session banner; the store
+ *  clears it on the next fresh answer. */
+const staleTime = computed(() => {
+  if (!connection.staleReadAsOf) return null;
+  const date = new Date(connection.staleReadAsOf);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+});
+
 /** A user-gesture click, so no popup-blocker issue. The new tab hits the
  *  live gate (login page), the original tab keeps its state. */
 function openNewTab() {
@@ -33,7 +45,7 @@ function openNewTab() {
 <template>
   <div
     v-if="connection.sessionExpired"
-    class="flex flex-none items-center gap-2 border-b border-base-300 bg-base-200 px-3 py-1 md:px-4"
+    class="flex flex-none items-center gap-2 border-b border-base-300 bg-base-200 px-[var(--inset)] py-1"
     role="status"
     aria-live="polite"
     data-testid="connection-banner-session"
@@ -61,7 +73,7 @@ function openNewTab() {
   </div>
   <div
     v-else-if="connection.degraded"
-    class="flex flex-none items-center gap-2 border-b border-base-300 bg-base-200 px-3 py-1 md:px-4"
+    class="flex flex-none items-center gap-2 border-b border-base-300 bg-base-200 px-[var(--inset)] py-1"
     role="status"
     aria-live="polite"
     data-testid="connection-banner"
@@ -71,11 +83,23 @@ function openNewTab() {
     <button
       type="button"
       class="btn btn-ghost btn-xs agate h-6 flex-none gap-1"
-      aria-label="Retry all — refresh the register, tallies and connection"
+      aria-label="Retry all — refresh messages, tallies and connection"
       @click="connection.retryAll()"
     >
       <IconGlyph name="refresh" :size="12" />
       Retry all
     </button>
+  </div>
+  <!-- P2 item 5: the quiet stale-read line (its own tier — degraded and
+       session states outrank it; it clears when the store clears it). -->
+  <div
+    v-else-if="staleTime"
+    class="flex flex-none items-center gap-2 border-b border-base-300 bg-base-200 px-[var(--inset)] py-1"
+    role="status"
+    aria-live="polite"
+    data-testid="stale-read-banner"
+  >
+    <span class="status status-warning" aria-hidden="true" />
+    <span class="agate flex-1 truncate">Showing saved data from {{ staleTime }} — Thunderbird isn't answering right now.</span>
   </div>
 </template>

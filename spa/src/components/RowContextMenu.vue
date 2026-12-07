@@ -97,7 +97,7 @@ function actSelect() {
 function actCopy() {
   const email = senderEmail.value;
   if (!email) {
-    toast.err("This record carries no sender address to copy.");
+    toast.err("This message carries no sender address to copy.");
     return;
   }
   void navigator.clipboard?.writeText(email);

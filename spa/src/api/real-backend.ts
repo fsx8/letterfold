@@ -63,6 +63,7 @@ import { base64ToBytes, bytesToText, decodePart, extractAttachment, parseMimePar
 import { createTabCoordinator, type TabCoordinator } from "./tab-coordination";
 import { fetchMessagePayload } from "./body-cache";
 import { useSettingsStore } from "../stores/settings";
+import { PartialUpdateError } from "../stores/mail";
 
 /** Every column the register page needs; the sidecar lets us ask for them. */
 const ROW_FIELDS = [
@@ -1476,7 +1477,12 @@ export function createRealBackend(): MailBackend {
       let updated = 0;
       const notFound: string[] = [];
       let warning: string | undefined;
-      for (const [folderPath, ids] of groupByFolder(items)) {
+      // P2 item 9 (bug A9): the ids whose chunks already landed — a throw
+      // on chunk N must not discard the knowledge that 1…N-1 applied. The
+      // PartialUpdateError carries them; the store rolls back only the rest.
+      const appliedIds: string[] = [];
+      let failure: Error | null = null;
+      outer: for (const [folderPath, ids] of groupByFolder(items)) {
         for (let i = 0; i < ids.length; i += UPDATE_CHUNK) {
           const chunk = ids.slice(i, i + UPDATE_CHUNK);
           const data = await call<Record<string, unknown>>("updateMessage", {
@@ -1491,10 +1497,17 @@ export function createRealBackend(): MailBackend {
             }
             const warn = str(data.warning);
             if (warn) warning = warning ? `${warning} ${warn}` : warn;
+            for (const id of chunk) {
+              if (!notFound.includes(id)) appliedIds.push(id);
+            }
           } else {
-            throw new BackendError(str(data.error) || `The update of ${chunk.length} message(s) failed.`);
+            failure = new BackendError(str(data.error) || `The update of ${chunk.length} message(s) failed.`);
+            break outer;
           }
         }
+      }
+      if (failure) {
+        throw new PartialUpdateError(failure.message, appliedIds);
       }
       return { updated, notFound, warning: warning || undefined };
     },

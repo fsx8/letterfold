@@ -7,8 +7,11 @@ import IconGlyph from "./IconGlyph.vue";
 import { vDismiss } from "../composables/dismiss";
 
 /**
- * WP 2.13: the search operator cheat-sheet — a quiet popover beside the
- * search field (desktop and phone rows). No store, static copy: the five
+ * WP 2.13: the search operator cheat-sheet — a quiet popover hung off the
+ * trailing help button INSIDE the search pill (desktop only since the
+ * 2026-12-10 overhaul: the phone header carries no "?" — the placeholder
+ * and the list head's body-search chip carry that surface there). No
+ * store, static copy: the five
  * operators, AND-match, quoted phrases, and the agate pointer at the
  * Search-scope setting. Dismissal (review fix + finding 1: a <details>
  * that never dismissed survived view changes and sat over Settings' theme
@@ -18,11 +21,11 @@ import { vDismiss } from "../composables/dismiss";
  */
 
 const operators: Array<{ syntax: string; text: string }> = [
-  { syntax: "from:", text: "Filed by a sender — from:mareike or from:\"Full Name\"" },
+  { syntax: "from:", text: "Sent by a sender — from:mareike or from:\"Full Name\"" },
   { syntax: "to:", text: "Addressed to — to:vorstand@feldverein.org" },
   { syntax: "cc:", text: "On the carbon copy — cc:ada@example.de" },
   { syntax: "subject:", text: "In the subject line — subject:Rechnung" },
-  { syntax: "participant:@domain", text: "Anyone on the record from one domain" },
+  { syntax: "participant:@domain", text: "Anyone on the message from one domain" },
 ];
 </script>
 
@@ -33,16 +36,16 @@ const operators: Array<{ syntax: string; text: string }> = [
   >
     <summary
       ref="trigger"
-      class="btn btn-ghost btn-xs btn-circle m-0.5 font-semibold"
+      class="btn btn-ghost btn-xs btn-circle m-0.5"
       title="Search operators"
       aria-label="Search operators"
       data-testid="operator-help-trigger"
     >
-      ?
+      <IconGlyph name="help" :size="14" />
     </summary>
 
     <div
-      class="dropdown-content z-30 mt-1 w-[320px] rounded-field border border-base-300 bg-base-100 p-3 shadow-[0_8px_28px_var(--sheet-shadow)]"
+      class="dropdown-content z-30 mt-1 w-[min(26rem,calc(100vw-1.5rem))] rounded-field border border-base-300 bg-base-100 p-3 shadow-[0_8px_28px_var(--sheet-shadow)]"
       role="dialog"
       aria-label="Search operators"
       data-testid="operator-help"
@@ -52,21 +55,21 @@ const operators: Array<{ syntax: string; text: string }> = [
         <div v-for="op in operators" :key="op.syntax" class="flex items-baseline gap-2">
           <!-- the column fits the LONGEST term (participant:@domain) so no
                syntax ever wraps mid-token (review fix: the fixed 15ch) -->
-          <dt class="w-[19ch] flex-none whitespace-nowrap font-mono text-[11.5px] font-semibold text-primary">{{ op.syntax }}</dt>
-          <dd class="min-w-0 text-[12px] leading-snug text-base-content/75">{{ op.text }}</dd>
+          <dt class="w-[19ch] flex-none whitespace-nowrap font-mono text-[12px] font-semibold text-primary">{{ op.syntax }}</dt>
+          <dd class="min-w-0 flex-1 whitespace-normal break-words text-[12px] leading-snug text-base-content/75">{{ op.text }}</dd>
         </div>
         <div class="flex items-baseline gap-2">
-          <dt class="w-[19ch] flex-none whitespace-nowrap font-mono text-[11.5px] font-semibold text-primary">words</dt>
-          <dd class="min-w-0 text-[12px] leading-snug text-base-content/75">Free text — every word must match (AND).</dd>
+          <dt class="w-[19ch] flex-none whitespace-nowrap font-mono text-[12px] font-semibold text-primary">words</dt>
+          <dd class="min-w-0 flex-1 whitespace-normal break-words text-[12px] leading-snug text-base-content/75">Free text — every word must match (AND).</dd>
         </div>
         <div class="flex items-baseline gap-2">
-          <dt class="w-[19ch] flex-none whitespace-nowrap font-mono text-[11.5px] font-semibold text-primary">"quoted"</dt>
-          <dd class="min-w-0 text-[12px] leading-snug text-base-content/75">Exact phrase — "Logo refresh".</dd>
+          <dt class="w-[19ch] flex-none whitespace-nowrap font-mono text-[12px] font-semibold text-primary">"quoted"</dt>
+          <dd class="min-w-0 flex-1 whitespace-normal break-words text-[12px] leading-snug text-base-content/75">Exact phrase — "Logo refresh".</dd>
         </div>
       </dl>
       <p class="agate mt-2 border-t border-base-300 pt-1.5">
         <IconGlyph name="folder" :size="11" class="mr-1 inline align-[-1px]" />
-        Typed queries are filed under the Search scope — Settings → Search.
+        Typed queries run under the Search scope — Settings → Search.
       </p>
     </div>
   </details>

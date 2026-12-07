@@ -52,27 +52,28 @@ interface Row {
 
 const groups: Array<{ title: string; rows: Row[] }> = [
   {
-    title: "Register",
+    title: "Mail",
     rows: [
       // review #29: J/K carry the direction themselves — no arrow chips
-      { keys: ["J"], label: "Next entry" },
-      { keys: ["K"], label: "Previous entry" },
-      { keys: ["Enter", "O"], label: "Open the highlighted record" },
+      { keys: ["J"], label: "Next message" },
+      { keys: ["K"], label: "Previous message" },
+      { keys: ["Enter", "O"], label: "Open the highlighted message" },
       { keys: ["X"], label: "Toggle batch selection on the row" },
-      { keys: ["F"], label: "Flag / unflag the record" },
-      { keys: ["E"], label: "Archive the record" },
+      { keys: ["F"], label: "Flag / unflag the message" },
+      { keys: ["E"], label: "Archive the message" },
       { keys: ["M"], label: "Open the move menu" },
       { keys: ["#"], label: "Delete — moves to Trash (undo from the slip)" },
       { keys: ["Del"], label: "Delete — same as #" },
+      { keys: ["Z"], label: "Undo — runs the last slip's Undo while it lives" },
     ],
   },
   {
     title: "Compose (drafts)",
     rows: [
       { keys: ["C"], label: "New message — saves as a draft" },
-      { keys: ["R"], label: "Reply to the open record as a draft" },
+      { keys: ["R"], label: "Reply to the open message as a draft" },
       { keys: ["A"], label: "Reply all as a draft" },
-      { keys: ["Shift", "F"], label: "Forward the record as a draft" },
+      { keys: ["Shift", "F"], label: "Forward the message as a draft" },
       { keys: ["Esc"], label: "Close the composer — the draft saves first" },
     ],
   },
@@ -106,7 +107,7 @@ const groups: Array<{ title: string; rows: Row[] }> = [
       @keydown="onOverlayKeydown"
     >
       <div
-        class="w-full max-w-[480px] rounded-field border border-base-300 bg-base-100 shadow-[0_16px_48px_var(--sheet-shadow)]"
+        class="w-full max-w-[520px] rounded-[var(--radius-box)] border border-base-300 bg-base-100 shadow-[0_16px_48px_var(--sheet-shadow)]"
         role="dialog"
         aria-modal="true"
         aria-label="Keyboard shortcuts"
@@ -115,7 +116,7 @@ const groups: Array<{ title: string; rows: Row[] }> = [
       >
         <div class="flex items-center gap-2 border-b border-base-300 px-4 py-3">
           <IconGlyph name="keyboard" :size="16" class="text-base-content/70" />
-          <h2 class="flex-1 text-[13px] font-semibold">Keyboard map</h2>
+          <h2 class="flex-1 text-[14px] font-semibold">Keyboard map</h2>
           <button
             type="button"
             class="btn btn-ghost btn-xs btn-circle"
@@ -136,7 +137,7 @@ const groups: Array<{ title: string; rows: Row[] }> = [
                     <kbd
                       v-for="key in row.keys"
                       :key="key"
-                      class="kbd kbd-sm min-w-[1.7em] border border-base-300 bg-base-200 px-1.5 font-sans text-[11px] font-semibold"
+                      class="kbd kbd-sm min-w-[1.7em] border border-base-300 bg-base-200 px-1.5 font-sans text-[12px] font-semibold"
                     >{{ key }}</kbd>
                   </dt>
                   <dd class="text-[12.5px] leading-snug text-base-content/75">{{ row.label }}</dd>
@@ -147,7 +148,7 @@ const groups: Array<{ title: string; rows: Row[] }> = [
         </div>
 
         <p class="agate border-t border-base-300 px-4 py-2">
-          Single keys pause while you type in a field or select text in a record.
+          Single keys pause while you type in a field or select text in a message.
         </p>
       </div>
     </div>

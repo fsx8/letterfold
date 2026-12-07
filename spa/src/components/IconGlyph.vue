@@ -51,6 +51,7 @@ export type IconName =
   | "image-off"
   | "eye-off"
   | "bookmark"
+  | "help"
   | "keyboard"
   | "compose"
   | "reply"
@@ -270,6 +271,11 @@ defineProps<{ name: IconName; size?: number }>();
     </template>
     <template v-else-if="name === 'bookmark'">
       <path d="M6.5 4.5A1.5 1.5 0 0 1 8 3h8a1.5 1.5 0 0 1 1.5 1.5V21l-5.5-4-5.5 4z" />
+    </template>
+    <template v-else-if="name === 'help'">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M9.6 9.4a2.5 2.5 0 1 1 3.3 2.4c-.7.3-.9.8-.9 1.7" />
+      <path d="M12 17h.01" />
     </template>
     <template v-else-if="name === 'keyboard'">
       <rect x="3" y="6.5" width="18" height="11" rx="1.5" />

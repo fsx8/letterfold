@@ -180,7 +180,7 @@ function onInputKeydown(event: KeyboardEvent) {
       @keydown="onInputKeydown"
     >
       <div
-        class="w-full max-w-[520px] overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-[0_16px_48px_var(--sheet-shadow)]"
+        class="w-full max-w-[540px] overflow-hidden rounded-[var(--radius-box)] border border-base-300 bg-base-100 shadow-[0_16px_48px_var(--sheet-shadow)]"
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"

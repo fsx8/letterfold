@@ -5,13 +5,12 @@
 
 import { marked } from "marked";
 import { computed, nextTick, ref, watch } from "vue";
-import EmptyState from "./ui/EmptyState.vue";
 import InitialAvatar from "./ui/InitialAvatar.vue";
 import IconGlyph from "./IconGlyph.vue";
 import MoveMenu from "./MoveMenu.vue";
 import TagPicker from "./TagPicker.vue";
 import ThreadSection from "./ThreadSection.vue";
-import { byteSize, fullDate, groupCount, parseAddress, selfRecipientKind } from "../composables/format";
+import { byteSize, clockTime, dayMonthFormat, fullDate, groupCount, parseAddress, selfRecipientKind } from "../composables/format";
 import { vDismiss } from "../composables/dismiss";
 import type { AttachmentInfo, MessageRef } from "../api";
 import { getBackend } from "../api";
@@ -331,17 +330,51 @@ const seals = computed(() => {
   ];
 });
 
-/** Review #14: the quiet trust line. Everything passing reads as one
- *  "Verified · …"; any non-pass names itself instead. */
+/** Review #14 (amended part 3): passing verdicts are quiet metadata
+ *  inside Details; only a failure is named outside it. */
 const allSealsPass = computed(() => seals.value.every((seal) => seal.verdict === "pass"));
-const sealsLine = computed(() => {
-  if (allSealsPass.value) return `Verified · ${seals.value.map((s) => s.label).join(" ")}`;
-  return seals.value.map((s) => `${s.label} ${s.verdict}`).join(" · ");
+
+/** 2026-12-10 part 3: a FAILED check stays visible outside Details;
+ *  passing/other verdicts live only inside the disclosure. */
+const authFailedSeals = computed(() => seals.value.filter((s) => s.verdict === "fail"));
+const authFailed = computed(() => authFailedSeals.value.length > 0);
+const authFailedLine = computed(() =>
+  authFailedSeals.value.map((s) => `${s.label} failed`).join(" · "),
+);
+
+/** The Details disclosure (auth + raw headers) — closed per message. */
+const detailsOpen = ref(false);
+watch(
+  () => mail.selectedId,
+  () => {
+    detailsOpen.value = false;
+  },
+);
+
+/** Phone-width stamp: "11 Dec, 08:55" beside the sender (the full date
+ *  would crowd the name+address off a 390px line). */
+const shortDate = computed(() => {
+  const iso = mail.selectedDetail?.date ?? "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return fullDate(iso);
+  return `${dayMonthFormat.format(date)}, ${clockTime(iso)}`;
 });
 
-const position = computed(() =>
-  mail.selectedIndex >= 0 ? `${mail.selectedIndex + 1} of ${groupCount(mail.messages.length)} shown` : "",
-);
+/** The muted recipients line: "to …, cc …" (Cc me rides its own badge). */
+const recipientsLine = computed(() => {
+  const detail = mail.selectedDetail;
+  if (!detail) return "";
+  const to = recipients.value || detail.recipients;
+  const parts = [to ? `to ${to}` : ""];
+  if (detail.ccList) parts.push(`cc ${detail.ccList}`);
+  return parts.filter(Boolean).join(", ");
+});
+
+const position = computed(() => {
+  // P4 item 15: the compact "2 / 33" form on every breakpoint.
+  if (mail.selectedIndex < 0) return "";
+  return `${mail.selectedIndex + 1} / ${groupCount(mail.messages.length)}`;
+});
 
 function retryDetail() {
   const summary = mail.selectedSummary;
@@ -431,7 +464,7 @@ async function exportEml() {
     const stamp = detail.date ? ` — ${detail.date.slice(0, 10)}` : "";
     const filename = `${sanitizeFilename(detail.subject, "message")}${stamp}.eml`;
     saveBlob(bytes, filename, "message/rfc822");
-    toast.ok(`Record exported as ${filename}`);
+    toast.ok(`Exported as ${filename}`);
   } catch (cause) {
     toast.err(cause instanceof Error ? cause.message : "The export failed.");
   } finally {
@@ -677,30 +710,16 @@ function fromMore(action: () => void) {
 
 <template>
   <section class="flex min-h-0 min-w-0 flex-1" aria-label="Message reader">
-    <!-- nothing selected: a ghost toolbar keeps the pane's geometry (the
-         real toolbar row below is the same height — opening a message
-         never reflows the pane) over one honest line -->
+    <!-- nothing selected: an empty header row keeps the pane's geometry
+         (the real toolbar row below is the same height — opening a message
+         never reflows the pane); no fake ghost buttons (P3 item 13) -->
     <div v-if="!mail.selectedDetail && !mail.detailLoading && !mail.detailError" class="flex h-full w-full flex-col">
-      <div
-        class="flex min-h-[56px] flex-none items-center gap-1 border-b border-base-300 px-6 pt-4 pb-3 opacity-40 select-none md:px-10"
-        aria-hidden="true"
-      >
-        <span
-          v-for="i in 10"
-          :key="i"
-          class="h-7 w-7 flex-none rounded-[0.625rem] bg-base-300/60"
-          :class="i === 3 || i === 9 ? 'ml-3' : ''"
-        />
-      </div>
-      <EmptyState class="flex-1" title="Select a message to read" hint="Headers, delivery checks and attachments included.">
-        <template #icon>
-          <IconGlyph name="book" :size="28" />
-        </template>
-      </EmptyState>
+      <div class="min-h-[49px] flex-none border-b border-base-300/70 px-[var(--inset)]" aria-hidden="true" />
+      <p class="flex flex-1 items-center justify-center px-[var(--inset)] text-center text-[13px] text-base-content/65">Select a message to read</p>
     </div>
 
     <!-- loading (delayed: earned only past the 300 ms window) -->
-    <div v-else-if="detailPending" class="w-full space-y-4 px-6 py-6" aria-hidden="true" data-testid="reader-pending">
+    <div v-else-if="detailPending" class="w-full space-y-4 px-[var(--inset)] py-6" aria-hidden="true" data-testid="reader-pending">
       <div class="skeleton h-4 w-2/3" />
       <div class="skeleton h-3 w-1/3" />
       <div class="space-y-2 pt-4">
@@ -709,7 +728,7 @@ function fromMore(action: () => void) {
         <div class="skeleton h-3 w-9/12" />
         <div class="skeleton h-3 w-10/12" />
       </div>
-      <span class="sr-only">Opening record…</span>
+      <span class="sr-only">Opening message…</span>
     </div>
 
     <!-- error -->
@@ -722,70 +741,43 @@ function fromMore(action: () => void) {
     </div>
 
     <!-- the record sheet -->
-    <article v-else-if="mail.selectedDetail" ref="sheetRef" class="record-sheet min-w-0 flex-1 overflow-y-auto">
-      <div class="px-6 pb-8 pt-5 md:px-10 md:pt-6">
-        <!-- toolbar. Review #3: ONE row on the phone — the primary actions
-             (reply, forward, move, delete) plus a ⋯ menu for the rest; the
-             "11 of 36 shown" counter moved to the subject block (it used to
-             land inside the wrap, at the end of the second glyph row).
-             Desktop (≥md) keeps the full inline set. Every icon-only
-             control carries .touch-target (the ≥44 px floor). -->
-        <div class="mb-4 flex flex-wrap items-center gap-1">
-          <button
-            class="btn btn-ghost btn-sm gap-0.5 px-2 touch-target [--hit-inset:-6px] disabled:opacity-40"
-            :disabled="!mail.prevId"
-            aria-label="Previous record"
-            title="Previous (k)"
-            @click="mail.selectPrev()"
-          >
-            <IconGlyph name="chevron-left" :size="14" />
-          </button>
-          <button
-            class="btn btn-ghost btn-sm gap-0.5 px-2 touch-target [--hit-inset:-6px] disabled:opacity-40"
-            :disabled="!mail.nextId"
-            aria-label="Next record"
-            title="Next (j)"
-            @click="mail.selectNext()"
-          >
-            <IconGlyph name="chevron-right" :size="14" />
-          </button>
-
-          <!-- W2 drafts: reply / forward stay primary on every width;
-               reply-all joins the ⋯ menu on the phone -->
-          <template v-if="canCompose && !isDraftRecord">
-            <span class="mx-1 hidden h-5 w-px flex-none bg-base-300 md:block" aria-hidden="true" />
-            <button
-              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px]"
-              title="Reply — saves a draft (R)"
-              aria-label="Reply as a draft"
-              @click="compose.openReply(false)"
-            >
-              <IconGlyph name="reply" :size="14" />
-            </button>
-            <button
-              class="hidden btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px] md:inline-flex"
-              title="Reply all — saves a draft (A)"
-              aria-label="Reply all as a draft"
-              @click="compose.openReply(true)"
-            >
-              <IconGlyph name="reply-all" :size="14" />
-            </button>
-            <button
-              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px]"
-              title="Forward — saves a draft (Shift+F)"
-              aria-label="Forward as a draft"
-              @click="compose.openForward()"
-            >
-              <IconGlyph name="forward" :size="14" />
-            </button>
-          </template>
-
-          <!-- W1 organize: the filing + delete primaries (every width);
-               read/flag/tag/archive join the ⋯ menu on the phone -->
+    <article v-else-if="mail.selectedDetail" ref="sheetRef" class="record-sheet flex min-h-0 min-w-0 flex-1 flex-col">
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <!-- toolbar (2026-12-10 part 3): grouped — archive/delete/move |
+             read/flag/tags | more — with the position counter + prev/next
+             together on the right. Desktop/tablet only: on phones the
+             TopBar app bar (back/archive/delete/more) and the labelled
+             bottom bar below own these actions. Every icon-only control
+             carries .touch-target. Reply/Forward live as labelled buttons
+             under the body now, not as toolbar glyphs. -->
+        <div data-testid="reader-toolbar" class="sticky top-0 z-20 hidden flex-wrap items-center gap-1 border-b border-base-300/70 bg-base-100 px-[var(--inset)] py-1.5 print:hidden md:flex">
           <template v-if="mail.actionsVisible">
-            <span class="mx-1 hidden h-5 w-px flex-none bg-base-300 md:block" aria-hidden="true" />
+            <!-- group 1: file it away -->
             <button
-              class="hidden btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px] md:inline-flex"
+              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px] text-base-content/70"
+              title="Archive — moves to this account's Archive folder (E)"
+              aria-label="Archive this message"
+              data-testid="archive-button"
+              :disabled="mail.writeBusy"
+              @click="mail.archiveItems(currentRef)"
+            >
+              <IconGlyph name="archive" :size="15" />
+            </button>
+            <button
+              v-if="mail.canDelete && !accounts.scopeIsDiscarded"
+              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px] text-base-content/70 hover:text-error"
+              title="Delete — moves to Trash (undo from the slip)"
+              aria-label="Delete this message (moves to Trash)"
+              :disabled="mail.writeBusy"
+              @click="mail.deleteItems(currentRef)"
+            >
+              <IconGlyph name="trash" :size="15" />
+            </button>
+            <MoveMenu :items="currentRef" />
+            <span class="mx-1.5 h-5 w-px flex-none bg-base-300" aria-hidden="true" />
+            <!-- group 2: read state, flag, tags -->
+            <button
+              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px]"
               :class="isRead ? 'text-base-content/70' : 'text-primary'"
               :title="isRead ? 'Mark unread' : 'Mark read'"
               :aria-label="isRead ? 'Mark unread' : 'Mark read'"
@@ -793,10 +785,10 @@ function fromMore(action: () => void) {
               :disabled="mail.writeBusy"
               @click="toggleRead"
             >
-              <IconGlyph :name="isRead ? 'mail' : 'mail-open'" :size="14" />
+              <IconGlyph :name="isRead ? 'mail' : 'mail-open'" :size="15" />
             </button>
             <button
-              class="hidden btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px] md:inline-flex"
+              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px]"
               :class="isFlagged ? 'text-warning' : 'text-base-content/70'"
               :title="isFlagged ? 'Remove flag' : 'Flag'"
               :aria-label="isFlagged ? 'Remove flag' : 'Flag'"
@@ -804,97 +796,26 @@ function fromMore(action: () => void) {
               :disabled="mail.writeBusy"
               @click="toggleFlag"
             >
-              <IconGlyph name="flag" :size="14" />
+              <IconGlyph name="flag" :size="15" />
             </button>
-            <MoveMenu :items="currentRef" />
-            <!-- WP 4.1: tag editing beside the filing picker (desktop) -->
-            <TagPicker class="hidden md:inline-block" :items="currentRef" :disabled="mail.writeBusy" />
-            <!-- WP 2.10: archive — files into the account's Archive via the
-                 move path; the toast says so when the account has none -->
-            <button
-              class="hidden btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px] text-base-content/70 md:inline-flex"
-              title="Archive — files into this account's Archive folder (E)"
-              aria-label="Archive this record"
-              data-testid="archive-button"
-              :disabled="mail.writeBusy"
-              @click="mail.archiveItems(currentRef)"
-            >
-              <IconGlyph name="archive" :size="14" />
-            </button>
-            <!-- WP 7.2: delete to Trash — reversible, undo from the slip;
-                 hidden in the Discarded scopes (one semantics per surface) -->
-            <button
-              v-if="mail.canDelete && !accounts.scopeIsDiscarded"
-              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px] hover:text-error"
-              title="Delete — moves to Trash (undo from the slip)"
-              aria-label="Delete this record (moves to Trash)"
-              :disabled="mail.writeBusy"
-              @click="mail.deleteItems(currentRef)"
-            >
-              <IconGlyph name="trash" :size="14" />
-            </button>
+            <TagPicker :items="currentRef" :disabled="mail.writeBusy" />
           </template>
 
-          <!-- review #3: the ⋯ kebab — the secondary set, one honest label
-               per row. The phone-only rows hide at md (their controls are
-               inline on the desktop toolbar); export/source/print serve
-               every width. Draft records keep the kebab too (review fix,
-               Greptile P2 + CodeRabbit): with the composer hidden, a draft
-               opened in the reader lost all three read-only tools — the
-               !isDraftRecord guard now rides ONLY the reply-all row. -->
-          <details v-if="mail.actionsVisible || canCompose || canExport" ref="moreMenu" v-dismiss class="dropdown dropdown-end">
+          <!-- kebab: export / source / print (every width that shows this
+               toolbar); phone actions ride the app-bar menu in TopBar -->
+          <details v-if="mail.actionsVisible || canCompose || canExport" ref="moreMenu" v-dismiss class="dropdown">
             <summary
-              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px]"
+              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px] text-base-content/70"
               aria-label="More actions"
               title="More actions"
             >
-              <IconGlyph name="dots" :size="15" />
+              <IconGlyph name="dots" :size="16" />
             </summary>
-            <div class="dropdown-content z-30 mt-1 w-56 rounded-field border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]" role="menu" aria-label="More record actions">
-              <button
-                v-if="mail.actionsVisible"
-                type="button"
-                class="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[12.5px] hover:bg-base-300/60 md:hidden"
-                role="menuitem"
-                @click.prevent="fromMore(toggleRead)"
-              >
-                <IconGlyph :name="isRead ? 'mail' : 'mail-open'" :size="14" />
-                {{ isRead ? "Mark unread" : "Mark read" }}
-              </button>
-              <button
-                v-if="mail.actionsVisible"
-                type="button"
-                class="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[12.5px] hover:bg-base-300/60 md:hidden"
-                role="menuitem"
-                @click.prevent="fromMore(toggleFlag)"
-              >
-                <IconGlyph name="flag" :size="14" />
-                {{ isFlagged ? "Remove flag" : "Flag" }}
-              </button>
-              <button
-                v-if="canCompose && !isDraftRecord"
-                type="button"
-                class="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[12.5px] hover:bg-base-300/60 md:hidden"
-                role="menuitem"
-                @click.prevent="fromMore(() => compose.openReply(true))"
-              >
-                <IconGlyph name="reply-all" :size="14" />
-                Reply all as a draft
-              </button>
-              <button
-                v-if="mail.actionsVisible"
-                type="button"
-                class="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[12.5px] hover:bg-base-300/60 md:hidden"
-                role="menuitem"
-                @click.prevent="fromMore(() => mail.archiveItems(currentRef))"
-              >
-                <IconGlyph name="archive" :size="14" />
-                Archive
-              </button>
+            <div class="dropdown-content z-30 mt-1 w-56 rounded-[var(--radius-box)] border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]" role="menu" aria-label="More message actions">
               <button
                 v-if="canExport"
                 type="button"
-                class="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[12.5px] hover:bg-base-300/60"
+                class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
                 role="menuitem"
                 @click.prevent="fromMore(exportEml)"
               >
@@ -904,7 +825,7 @@ function fromMore(action: () => void) {
               <button
                 v-if="canExport"
                 type="button"
-                class="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[12.5px] hover:bg-base-300/60"
+                class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
                 role="menuitem"
                 @click.prevent="fromMore(openSource)"
               >
@@ -913,7 +834,7 @@ function fromMore(action: () => void) {
               </button>
               <button
                 type="button"
-                class="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[12.5px] hover:bg-base-300/60"
+                class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
                 role="menuitem"
                 @click.prevent="fromMore(printSheet)"
               >
@@ -923,52 +844,102 @@ function fromMore(action: () => void) {
             </div>
           </details>
 
-          <!-- Stage 2: export + source + print live in the kebab (the
-               desktop inline trio retired with the regroup) -->
+          <!-- right: position + prev/next together -->
+          <div class="ml-auto flex flex-none items-center gap-1">
+            <span v-if="position" class="agate tabular">{{ position }}</span>
+            <button
+              class="btn btn-ghost btn-sm px-2 touch-target [--hit-inset:-6px] disabled:opacity-40"
+              :disabled="!mail.prevId"
+              aria-label="Previous message"
+              title="Previous (k)"
+              @click="mail.selectPrev()"
+            >
+              <IconGlyph name="chevron-left" :size="15" />
+            </button>
+            <button
+              class="btn btn-ghost btn-sm px-2 touch-target [--hit-inset:-6px] disabled:opacity-40"
+              :disabled="!mail.nextId"
+              aria-label="Next message"
+              title="Next (j)"
+              @click="mail.selectNext()"
+            >
+              <IconGlyph name="chevron-right" :size="15" />
+            </button>
+          </div>
         </div>
 
-        <!-- subject + counter (review #3: the counter reads as part of the
-             record's head, never as toolbar chrome) -->
-        <div class="flex items-baseline gap-3">
-          <h2 class="min-w-0 flex-1 text-[22px] font-semibold leading-tight tracking-[-0.01em] md:text-[24px]">
-            {{ mail.selectedDetail.subject }}
-          </h2>
-          <span v-if="position" class="agate flex-none whitespace-nowrap">{{ position }}</span>
-        </div>
+        <div class="px-[var(--inset)] pb-8 pt-4 md:pt-5">
+        <!-- subject (printed once — the phone app bar carries no subject) -->
+        <h2 class="min-w-0 text-[20px] font-semibold leading-snug tracking-[-0.01em] md:text-[22px]">
+          {{ mail.selectedDetail.subject }}
+        </h2>
 
         <p v-if="isDraftRecord && canCompose" class="agate mt-2" role="note">
-          Draft — open it again from the register (or press O) to keep writing in the composer.
+          Draft — open it again from the list (or press O) to keep writing in the composer.
         </p>
 
-        <!-- second edition: the meta line — avatar + sender + recipients +
-             time. The account hue rides the avatar (tooltip names it);
-             details live in the seals/headers disclosures below. -->
-        <div class="mt-5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <!-- sender block (part 3): avatar + name/address left, date right
+             on one line; "to …, cc …" on the next muted line with the
+             Details disclosure. A failed auth check stays visible here;
+             passing verdicts and the raw headers live inside Details. -->
+        <div class="mt-4 flex min-w-0 items-start gap-3">
           <span
-            class="flex flex-none items-center"
+            class="flex flex-none items-center pt-0.5"
             :title="readerAccount ? `Account: ${settings.accountLabel(readerAccount)}` : undefined"
           >
-            <InitialAvatar :name="sender.name" :hue="accountColor" size="lg" />
+            <InitialAvatar :name="sender.name" :hue="accountColor" size="md" />
           </span>
-          <span class="truncate text-[14px] font-semibold">{{ sender.name }}</span>
-          <span v-if="sender.email !== sender.name" class="truncate text-[12.5px] text-base-content/65">{{ sender.email }}</span>
-          <span class="min-w-0 truncate text-[12.5px] text-base-content/70" :title="mail.selectedDetail.recipients">to {{ recipients }}</span>
-          <span
-            v-if="selfCc"
-            class="badge badge-ghost badge-sm agate flex-none !font-normal"
-            title="Your address is on the Cc line"
-          >
-            Cc me
-          </span>
-          <time class="agate ml-auto flex-none tabular whitespace-nowrap" :datetime="mail.selectedDetail.date">{{ fullDate(mail.selectedDetail.date) }}</time>
+          <div class="min-w-0 flex-1">
+            <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span class="truncate text-[14px] font-semibold">{{ sender.name }}</span>
+              <span v-if="sender.email !== sender.name" class="hidden truncate text-[12.5px] text-base-content/65 md:inline">{{ sender.email }}</span>
+              <span
+                v-if="selfCc"
+                class="badge badge-ghost badge-sm agate flex-none !font-normal"
+                title="Your address is on the Cc line"
+              >
+                Cc me
+              </span>
+            </div>
+            <div class="mt-0.5 flex min-w-0 flex-nowrap items-center gap-x-2">
+              <span class="min-w-0 truncate text-[12.5px] text-base-content/65" :title="`${mail.selectedDetail.recipients}${mail.selectedDetail.ccList ? `, cc ${mail.selectedDetail.ccList}` : ''}`">
+                {{ recipientsLine }}
+              </span>
+              <span
+                v-if="authFailed"
+                class="flex flex-none items-center gap-1 text-[12px] font-medium text-warning"
+                role="note"
+                :title="authFailedSeals.map((s) => `${s.label} ${s.verdict} — ${s.detail}`).join(' · ')"
+              >
+                <IconGlyph name="alert" :size="12" aria-hidden="true" />
+                {{ authFailedLine }}
+              </span>
+              <button
+                v-if="seals.length > 0 || (canHeaders && headersText)"
+                type="button"
+                class="flex-none text-[12.5px] font-medium text-base-content/70 underline decoration-base-300 underline-offset-2 transition-colors hover:text-base-content"
+                :aria-expanded="detailsOpen"
+                aria-controls="reader-details-panel"
+                @click="detailsOpen = !detailsOpen"
+              >
+                Details
+              </button>
+            </div>
+            <div v-if="mail.selectedDetail.tags.length" class="mt-1.5 flex flex-wrap gap-1">
+              <span
+                v-for="tag in mail.selectedDetail.tags"
+                :key="tag"
+                class="badge tag-chip badge-sm agate !h-auto !py-0.5 !font-normal"
+              >
+                {{ tag }}
+              </span>
+            </div>
+          </div>
+          <time class="agate ml-auto flex-none whitespace-nowrap pt-1 tabular" :datetime="mail.selectedDetail.date"><span class="md:hidden">{{ shortDate }}</span><span class="hidden md:inline">{{ fullDate(mail.selectedDetail.date) }}</span></time>
         </div>
 
-        <p v-if="mail.selectedDetail.ccList" class="agate mt-1 truncate text-base-content/70">
-          Cc {{ mail.selectedDetail.ccList }}
-        </p>
-
-        <!-- WP 2.2: the List-Unsubscribe routes (agate line under the meta
-             grid; the mailto route prefills a DRAFT — never a send) -->
+        <!-- WP 2.2: the List-Unsubscribe routes (agate line under the sender
+             block; the mailto route prefills a DRAFT — never a send) -->
         <div v-if="unsubscribe" class="mt-2 flex flex-wrap items-center gap-2" role="note">
           <span class="agate">Unsubscribe:</span>
           <button
@@ -988,63 +959,46 @@ function fromMore(action: () => void) {
             Draft a leave note
           </button>
           <span v-if="unsubscribe.oneClick" class="agate text-base-content/65">
-            One-click unsubscribe needs a sending register — use the link or Thunderbird.
+            One-click unsubscribe needs a sending account — use the link or Thunderbird.
           </span>
         </div>
 
-        <!-- review #14: authentication seals are TRUST metadata, not
-             content — one quiet agate line ("Verified · SPF DKIM DMARC")
-             with the per-check detail behind a disclosure. Chips are
-             reserved for user-applied tags. A failed check is named in
-             the line (honest, still quiet) instead of three loud badges. -->
-        <div v-if="seals.length > 0 || mail.selectedDetail.tags.length" class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <details v-if="seals.length > 0" class="min-w-0">
+        <!-- Details panel: the authentication result + headers as received -->
+        <div
+          v-if="detailsOpen && (seals.length > 0 || (canHeaders && headersText))"
+          id="reader-details-panel"
+          class="mt-3 rounded-[var(--radius-box)] border border-base-300 bg-base-200 px-3.5 py-3"
+        >
+          <p class="agate mb-2 truncate" :title="mail.selectedDetail.author">From {{ mail.selectedDetail.author }}</p>
+          <div v-if="seals.length > 0" class="space-y-1">
+            <p class="flex items-center gap-1.5 text-[12.5px] font-medium" :class="authFailed ? 'text-warning' : ''">
+              <IconGlyph :name="allSealsPass ? 'check' : 'alert'" :size="13" :class="allSealsPass ? 'text-success' : 'text-warning'" aria-hidden="true" />
+              {{ allSealsPass ? "Authentication passed" : authFailed ? authFailedLine : "Authentication incomplete" }}
+            </p>
+            <p v-for="seal in seals" :key="seal.label" class="agate pl-5 leading-snug">
+              <span class="font-semibold">{{ seal.label }}</span>
+              {{ seal.verdict }} — {{ seal.detail }}
+            </p>
+          </div>
+          <details v-if="canHeaders && headersText" class="mt-2.5 print:hidden" :class="seals.length > 0 ? 'border-t border-base-300 pt-2.5' : ''">
             <summary class="flex w-fit cursor-pointer list-none items-center gap-1.5 agate hover:text-base-content">
-              <IconGlyph
-                :name="allSealsPass ? 'check' : 'alert'"
-                :size="12"
-                :class="allSealsPass ? 'text-success' : 'text-warning'"
-                aria-hidden="true"
-              />
-              <span class="tabular" :class="allSealsPass ? '' : 'text-warning'">{{ sealsLine }}</span>
-              <IconGlyph name="chevron-down" :size="11" class="text-base-content/55" aria-hidden="true" />
-              <span class="sr-only">Delivery check details</span>
+              <IconGlyph name="chevron-down" :size="12" />
+              Headers as received
             </summary>
-            <div class="mt-1.5 w-fit rounded-field border border-base-300 bg-base-200 px-3 py-2">
-              <p v-for="seal in seals" :key="seal.label" class="agate leading-snug">
-                <span class="font-semibold">{{ seal.label }}</span>
-                {{ seal.verdict }} — {{ seal.detail }}
-              </p>
+            <div class="mt-1.5 rounded-field border border-base-300 bg-base-100 p-2">
+              <pre class="agate overflow-x-auto whitespace-pre">{{ headersText }}</pre>
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs mt-1.5"
+                aria-label="Copy headers"
+                title="Copy headers"
+                @click="copyHeaders"
+              >
+                <IconGlyph name="check" :size="12" />
+              </button>
             </div>
           </details>
-          <span
-            v-for="tag in mail.selectedDetail.tags"
-            :key="tag"
-            class="badge tag-chip badge-sm agate !h-auto !py-0.5 !font-normal"
-          >
-            {{ tag }}
-          </span>
         </div>
-
-        <!-- WP 2.3: headers as received (escaped text, never v-html) -->
-        <details v-if="canHeaders && headersText" class="mt-3 print:hidden">
-          <summary class="flex w-fit cursor-pointer list-none items-center gap-1.5 agate hover:text-base-content">
-            <IconGlyph name="chevron-down" :size="12" />
-            Headers as received
-          </summary>
-          <div class="mt-1.5 rounded-field border border-base-300 bg-base-200 p-2">
-            <pre class="agate overflow-x-auto whitespace-pre">{{ headersText }}</pre>
-            <button
-              type="button"
-              class="btn btn-ghost btn-xs mt-1.5"
-              aria-label="Copy headers"
-              title="Copy headers"
-              @click="copyHeaders"
-            >
-              <IconGlyph name="check" :size="12" />
-            </button>
-          </div>
-        </details>
 
         <hr class="my-5 border-base-300" />
 
@@ -1082,7 +1036,7 @@ function fromMore(action: () => void) {
         </p>
 
         <div v-if="mail.selectedDetail.bodyTruncated" class="mt-4 flex items-center gap-2 print:hidden">
-          <p class="agate">{{ mail.bodyError ?? "This record is truncated." }}</p>
+          <p class="agate">{{ mail.bodyError ?? "This message is truncated." }}</p>
           <button
             class="btn btn-outline btn-xs"
             :disabled="mail.loadingMoreBody"
@@ -1091,9 +1045,6 @@ function fromMore(action: () => void) {
             {{ mail.loadingMoreBody ? "Loading…" : "Load full message" }}
           </button>
         </div>
-
-        <!-- the conversation this record belongs to -->
-        <ThreadSection class="print:hidden" />
 
         <!-- attachments inventory (Stage 2: entries download via raw-source extraction) -->
         <div v-if="mail.selectedDetail.attachments.length > 0" class="mt-6 border-t border-base-300 pt-3">
@@ -1168,7 +1119,7 @@ function fromMore(action: () => void) {
                   <button
                     v-if="canDownload && isPreviewable(attachment)"
                     type="button"
-                    class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover:opacity-100 focus:opacity-100"
+                    class="btn btn-ghost btn-xs btn-circle transition-opacity md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
                     :class="downloadingName === attachment.name ? 'opacity-100' : ''"
                     :title="`Preview ${attachment.name}`"
                     :aria-label="`Preview ${attachment.name}`"
@@ -1180,7 +1131,7 @@ function fromMore(action: () => void) {
                   <button
                     v-if="canDownload"
                     type="button"
-                    class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover:opacity-100 focus:opacity-100"
+                    class="btn btn-ghost btn-xs btn-circle transition-opacity md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
                     :class="downloadingName === attachment.name ? 'opacity-100' : ''"
                     :title="downloadingName === attachment.name ? `Saving ${attachment.name}…` : `Download ${attachment.name}`"
                     :aria-label="`Download ${attachment.name}`"
@@ -1200,9 +1151,97 @@ function fromMore(action: () => void) {
           <p class="agate mt-2">
             {{ canDownload
               ? "Attachments download exactly as the sender saved them — 25 MB per file at most."
-              : "Downloads stay in Thunderbird — this register only lists them." }}
+              : "Downloads stay in Thunderbird — this view only lists them." }}
           </p>
         </div>
+
+        <!-- labelled reply actions under the message (part 3): the
+             desktop/tablet row; phones get the same labelled actions in
+             the bottom bar below the scroller. Gated exactly as the old
+             toolbar glyphs were (canCompose && !isDraftRecord). -->
+        <div
+          v-if="canCompose && !isDraftRecord"
+          class="mt-6 hidden flex-wrap items-center gap-2 print:hidden md:flex"
+          data-testid="reader-reply-actions"
+        >
+          <button
+            type="button"
+            class="btn btn-outline btn-sm gap-1.5 px-3.5"
+            title="Reply — saves a draft (R)"
+            aria-label="Reply as a draft"
+            @click="compose.openReply(false)"
+          >
+            <IconGlyph name="reply" :size="14" />
+            Reply
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline btn-sm gap-1.5 px-3.5"
+            title="Reply all — saves a draft (A)"
+            aria-label="Reply all as a draft"
+            @click="compose.openReply(true)"
+          >
+            <IconGlyph name="reply-all" :size="14" />
+            Reply all
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline btn-sm gap-1.5 px-3.5"
+            title="Forward — saves a draft (Shift+F)"
+            aria-label="Forward as a draft"
+            @click="compose.openForward()"
+          >
+            <IconGlyph name="forward" :size="14" />
+            Forward
+          </button>
+        </div>
+
+        <!-- the conversation this record belongs to -->
+        <ThreadSection class="print:hidden" />
+
+        </div>
+      </div>
+
+      <!-- phone bottom bar (part 3): the labelled message actions, always
+           in thumb reach below the scroller. Replaces the old
+           Back/Prev/Next PhoneNav pager (PhoneNav renders nothing while
+           reading now); prev/next live in the TopBar app bar. -->
+      <div
+        v-if="canCompose && !isDraftRecord"
+        class="flex flex-none items-center gap-1.5 border-t border-base-300 bg-base-100 px-[var(--inset)] pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-2 print:hidden md:hidden"
+        data-testid="reader-phone-actions"
+        aria-label="Message actions"
+      >
+        <button
+          type="button"
+          class="btn btn-outline btn-sm h-9 flex-1 gap-1.5 px-2 text-[12.5px]"
+          title="Reply — saves a draft (R)"
+          aria-label="Reply as a draft"
+          @click="compose.openReply(false)"
+        >
+          <IconGlyph name="reply" :size="14" />
+          Reply
+        </button>
+        <button
+          type="button"
+          class="btn btn-outline btn-sm h-9 flex-1 gap-1.5 px-2 text-[12.5px]"
+          title="Reply all — saves a draft (A)"
+          aria-label="Reply all as a draft"
+          @click="compose.openReply(true)"
+        >
+          <IconGlyph name="reply-all" :size="14" />
+          Reply all
+        </button>
+        <button
+          type="button"
+          class="btn btn-outline btn-sm h-9 flex-1 gap-1.5 px-2 text-[12.5px]"
+          title="Forward — saves a draft (Shift+F)"
+          aria-label="Forward as a draft"
+          @click="compose.openForward()"
+        >
+          <IconGlyph name="forward" :size="14" />
+          Forward
+        </button>
       </div>
     </article>
 

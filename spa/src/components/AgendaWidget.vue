@@ -92,7 +92,7 @@ const lines = computed<Line[]>(() => {
     <p v-else-if="agenda.error" class="agate px-2 py-1">{{ agenda.error }}</p>
 
     <!-- empty -->
-    <p v-else-if="!lines.length" class="agate px-2 py-1">No entries this week.</p>
+    <p v-else-if="!lines.length" class="agate px-2 py-1">Nothing this week.</p>
 
     <!-- event lines -->
     <ul v-else class="space-y-0.5">

@@ -127,9 +127,12 @@ v1.65.1-noble).
 ## Design language
 
 "The Registrar" — the mailbox as a bound register you consult, never amend
-(that's why read-only was the natural first posture). Light = day register
-(cool paper, iron ink, blue rulings only between data rows, red reserved
-for the unread accent); dark = night register. Agate tabular meta columns,
+(that's why read-only was the natural first posture). **2026-12-10
+overhaul:** surfaces are NEUTRAL (color means something — the blue
+primary/accent is the only working color; Talaria Night is flat graphite
+`#0e0f10/#17181a`, not blue; the canvas is flat, no drift tints; panels
+16px radius with a barely-there shadow). Light = day register (near-white
+neutrals, iron ink); dark = night register. Agate tabular meta columns,
 record-sheet reader/composer sheets, per-account hue chips. Contract:
 `DESIGN.md`; tokens and rules live in `spa/src/style.css`. Use the
 `impeccable` skill for any UI work.
@@ -327,11 +330,33 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   bumps `readPatchSeq` and cancels the timer ONLY when the patch touches
   the selected message. Every exit path rolls the visual flip back —
   accepted ≠ durable, the next folder refresh reconciles.
+- **Writes queue, they never drop** (2026-12 polish, bug A1): every write
+  action applies its optimistic change immediately and enqueues its
+  backend call (`enqueueWrite`); the FIFO drains serially. `writeBusy`
+  guards ONLY the long batch paths (`applyToAllMatching`, `runFilters`,
+  `createFolderUnder`, undo loops) — never as an early-return gate on
+  rapid user actions. `mail.pendingWrites` is the UI spinner count;
+  `whenWritesSettle()` is the tests'/harnesses' drain point (await it
+  before reading server truth — an action returning no longer means the
+  backend call finished). A failure rolls back only its own captured
+  rows; `PartialUpdateError.appliedIds` names what landed in a chunked
+  batch (roll back only the rest).
+- **Read/flag/tag undo restores per item** (`undoGroupsOf` in `mail.ts`):
+  each item goes back to ITS captured pre-patch state (a mixed batch
+  never comes back uniform; unchanged items are skipped), and the
+  reversal confirms what it did ("Flag removed", "Marked unread again",
+  "Tags restored") with NO further Undo — never the original label.
+- **Auto-advance after move/delete** (bug A2): the open row's removal
+  selects the neighbour per `settings.afterMoveSelect` (next | previous |
+  list, default next), computed BEFORE the optimistic removal, routed
+  with `route: "replace"`.
 - **The arrival banner floats** inside the register scroller (`sticky
   top-0` over the absolutely-positioned row stack): it takes NO flow
   height, so mounting/unmounting it never shifts the reading position —
   the tier2 `2.11.scrollPreserved` assertion pins the anchor row's
   viewport position across an arrival. Never move it back into flow.
+  `diffArrivals` runs ONLY when a refresh serves the query already shown
+  (`shownQueryKey`); a scope/query change scrolls to top instead.
 - **The row stack is absolutely positioned** inside the register
   scroller (virtualizer translate): the only in-flow children allowed in
   the scroller are sticky overlays (the banner). Any in-flow sibling
@@ -346,20 +371,132 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   Virtual-folders/Agenda sections are **off by default**
   (Settings → Appearance → Rail). Rail-side create/open flows must
   expand their collapsed section first.
-- **Connection status lives in the header** (shared `connectionHealth.ts`
-  — one probe, one `checkedAt`, 10s bound, consumed by the header chip
-  and Settings diagnostics); the rail footer keeps only the feed line and
-  the mock note.
+- **Connection status lives in the header — conditionally** (shared
+  `connectionHealth.ts` — one probe, one `checkedAt`, 10s bound, consumed
+  by the header chip and Settings diagnostics): the chip renders ONLY
+  while a probe is in flight or the last answer was unhealthy (desktop;
+  phones rely on the ConnectionBanner). A healthy backend shows no chip.
+  The rail footer keeps only the DEGRADED feed line and the mock note —
+  the permanent healthy cadence line is retired (Settings →
+  Diagnostics still announces the cadence). There is no global unread
+  pill in the header: the rail's All-mail/account/folder rows carry the
+  reconciled tally (unread only; Drafts shows its total).
 - **The logo is the owner's artwork** (`spa/public/logo_talaria.svg` is
   the tracked master; `LogoMark.vue` + favicon/PWA set adapt it —
   `pnpm icons` rasterizes from the master and asserts favicon.svg
   matches its wing geometry): brand hues ride theme variables
-  (`--mark-navy/sky/…`, dark overrides in the identity themes) — never
-  hard-code the artwork hexes outside `style.css`/the component's vars.
+  (`--mark-navy/sky/…`, dark overrides NEUTRAL since the 2026-12-10
+  overhaul) — never hard-code the artwork hexes outside
+  `style.css`/the component's vars.
 - **CI harness notes**: `tier2-mock-check.mjs` is a fifth canonical mock
   harness (CI runs it after phase4); the offline-body harness runs
   `continue-on-error` (see the harness list above); stage3 imports app
   modules only via `window.__appImport`.
+- **2026-12 polish copy pins** (harnesses assert the NEW intended copy —
+  do not revert): list-mode "Messages" (was "Entries"), toasts "Moved N
+  message(s) to Trash / to <folder>" (was "Filed entry/entries under"),
+  "Only unread messages", select "Select messages for batch actions",
+  reader kebab "More message actions", thread link "in <folder>", reader
+  counter "2 / 33" (was "2 of 33 shown"), composer footer "Saved to
+  Drafts · sending happens in Thunderbird", Settings Diagnostics carries
+  the "Session posture: … drafts enabled …" line (the header badge is
+  gone; phase4 reads it from `[data-testid="diagnostics-posture"]`),
+  body-search chip `[data-testid="body-search-chip"]` ("Search bodies",
+  aria-label "Search message bodies") in the list head
+  (the header toggle is gone; stage2 pins it). Appearance renders
+  EXPANDED (no summary toggle — tier2/settings-check updated). The rail
+  switcher has no Settings tab (phone nav below md, header gear md+);
+  phase4 reaches Settings via the header gear and the phone views via
+  PhoneNav buttons. The batch bar leads with a select-all checkbox —
+  harnesses scope row-checkbox clicks to
+  `[aria-label="Messages"] [role=option] input[type=checkbox]`.
+- **2026-12-10 overhaul part 1 pins (tokens + shell — do not revert):**
+  dark = neutral graphite (canvas `#0e0f10`, base-100 `#17181a`, primary
+  `#4b97f7` with DARK ink `#06121f`); light canvas `#f4f4f5`; flat canvas
+  (no drift); panel radius 16px; body 14px. Header: wordmark block =
+  `--rail-width` (264px) at lg+, ONE search pill at every breakpoint
+  (placeholder "Search mail", operator help trailing INSIDE the field at
+  md+, palette badge inside when idle, save-search inside with a query,
+  phone body-search overflow inside the pill), NO header Compose/"New"
+  (rail solid primary + phone FAB in App.vue), NO global unread pill,
+  connection chip only when checking/unhealthy (`data-testid="status-chip"`,
+  desktop only), phone header row = menu + pill + gear. Rail: solid
+  primary Compose, Mail/Contacts/Agenda as ONE row of icon buttons (aria-label + sr-only text; review follow-up 2026-12-14), unread-only
+  counts (Drafts = total), footer = degraded feed line + mock note only.
+  Shared spacing tokens for parts 2/3: `--inset` (1rem, every pane
+  header), `--shell-gap` (1rem), `--rail-width` (264px) — see DESIGN.md
+  "Type & space". Harnesses updated in the same change: tier2 r2f6
+  (`noGlobalUnreadPill`, `unreadOnlyCounts`), w1-mock F5 reads the rail
+  tally, phase4 `mockRailFeedQuiet`, `tests/folio.spec.ts` now pins the
+  rail All-mail tally, `tests/ops-status.spec.ts` pins the hidden healthy
+  cadence line. Single search input id `#talaria-search` at ALL widths
+  (the `-phone` twin is gone).
+- **2026-12-10 overhaul part 2 pins (message list — do not revert):**
+  register head = row 1 (select-all checkbox `[data-testid="select-all-visible"]`
+  — outside select mode it ENTERS select mode checking every loaded row,
+  inside it toggles the loaded rows; scope title + tally; ONE View menu
+  `[data-testid="view-menu"]`, aria-label "View and filters") + row 2
+  labelled chips: Unread (`chip-unread`, aria-label "Only unread
+  messages"), Flagged (`chip-flagged`), Attachments (`chip-attachments`,
+  the loaded-page clip; entries mode only). The View menu holds filter-
+  this-page (`quick-filter` input now lives INSIDE it), date range
+  (`date-range-value`), list mode, density, attachment type, tags, sync,
+  run-filters, empty, match-all — the old Filter disclosure, mode/range
+  menus, head kebab and inline quick-filter input are GONE (update
+  harnesses to open the menu; never weaken the behavioral assertion).
+  Rows: unread = semibold + ONE `.unread-dot` in the left gutter (the
+  avatar carries no dot; w1 F5 still locates unread rows via
+  `.unread-dot`), "Draft" a small warning-colored word (no badge),
+  copies a badge (`copies-badge`, title "Also in: …"), hover actions on
+  a solid `bg-base-100` pill replacing the date. Rail: the scope row is
+  the ONE primary selection (primary tint + semibold, no `.active-rule`
+  — its inset shadow curved on rounded rows); the view switcher speaks
+  in a quiet neutral tint; account rows are NEVER selection-styled (the
+  scope-owning account gets a neutral context tint only, and none while
+  on All mail). Batch-bar Move summary carries visible "Move" text.
+  Harnesses updated in the same change: tier2 2.4 (menu-open fill +
+  chip-attachments), r2f1 (view-menu dismissal/range), r2f2
+  (`headChipsRow`, `triggerNamed` — the old one-line-head pin is
+  superseded), 2.7 + w1 batch flows (head-checkbox enter = check-all,
+  second click clears to an empty batch), stage2 range labels read
+  `date-range-value`, w1 `batchButtonsInsidePane` now reads the real
+  register-head controls (its old `.min-h-10` bar matched nothing).
+- **2026-12-10 overhaul part 3 pins (reader/composer/settings — do not
+  revert):** reader toolbar (`[data-testid="reader-toolbar"]`, sticky,
+  `--inset`) is grouped archive/delete/move | read/flag/tags | more with
+  the position counter + prev/next at the right; Reply/Reply all/Forward
+  are LABELLED outline buttons under the body (`reader-reply-actions`,
+  same `canCompose && !isDraftRecord` gate and `… as a draft` aria-labels
+  as the old toolbar glyphs) after attachments and before the thread.
+  Sender block = avatar + name/address left, date right on ONE line
+  (short stamp below md; sender address hidden below md and shown as the
+  panel's From line); "to …, cc …" muted on the next line with a Details
+  disclosure (button, `aria-expanded`) holding the authentication result
+  + "Headers as received" — a FAILED auth check stays visible outside
+  Details (`authFailedLine`). Empty reader = one calm line ("Select a
+  message to read", no icon/hint). Phone reader: ONE TopBar app bar
+  (back `aria-label="Back to the list"`, prev/next, position, archive
+  `phone-archive-button`, delete, more-menu with read/flag/move/tags/
+  export/print — Message source stays on the desktop kebab), subject
+  printed ONCE in the sheet, and a labelled bottom bar
+  (`reader-phone-actions`: Reply/Reply all/Forward) below the scroller;
+  `PhoneNav` renders NOTHING while reading (no Back/Prev/Next pager) and
+  the reader toolbar is `hidden md:flex`. Composer: clean header (no
+  avatar), hairline field stack (no boxed table; labels 12.5px, w-12),
+  quiet format bar, primary Send/Save-draft bottom-LEFT with the honest
+  note on its own line above it. Settings: System/Talaria Day/Night
+  cards stay; the 30+ palettes collapse behind "More themes"
+  (`more-themes-toggle`, auto-open only when the active theme is a
+  palette); Appearance itself stays EXPANDED. `.active-rule` is retired
+  EVERYWHERE (no usages; selection = tint + heavier ink). View menu:
+  compact segmented pills (date/list-mode/density/attachment-type), no
+  per-option hint prose (hints moved to `title`s), capped
+  `max-h-[min(74dvh,calc(100dvh-6rem))]` + `view-menu-panel` testid —
+  it must fit a 900px viewport. Harnesses updated in the same change:
+  stage2 PDF row via `aria-label`, stage3 Headers via Details-first,
+  phase4/screenshot phone Back via "Back to the list", w1 toolbar via
+  `reader-toolbar`, tier2 `r2f6.tintSelectionNoRule` (was
+  `quietRuleClass`), settings-check opens "More themes" before Cupcake.
 
 ## Repo conventions
 

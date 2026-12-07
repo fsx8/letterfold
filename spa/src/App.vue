@@ -7,6 +7,7 @@ import { defineAsyncComponent, onBeforeUnmount, onMounted } from "vue";
 import { getBackend } from "./api";
 import AgendaView from "./components/AgendaView.vue";
 import ContactsView from "./components/ContactsView.vue";
+import IconGlyph from "./components/IconGlyph.vue";
 import CommandPalette from "./components/CommandPalette.vue";
 import ConnectionBanner from "./components/ConnectionBanner.vue";
 import MessageListPane from "./components/MessageListPane.vue";
@@ -91,12 +92,14 @@ function gotoFolder(kind: "inbox" | "sent" | "drafts") {
 
 /** The Move menu of the active context: batch bar in select mode, else the sheet. */
 function openMoveMenu() {
-  const selector =
-    mail.selectMode && mail.checkedCount > 0
-      ? 'section[aria-label="Message list"] details.dropdown > summary'
-      : 'section[aria-label="Message reader"] details.dropdown > summary';
-  const summary = document.querySelector<HTMLElement>(selector);
-  summary?.click();
+  // P5 item 20 (A10): a store signal instead of a DOM query — only the
+  // active context's MoveMenu instance answers.
+  ui.requestMoveMenu();
+}
+
+/** P5 item 18: `z` runs the most recent undo slip's action while it lives. */
+function undoShortcut() {
+  ui.runUndo();
 }
 
 function toggleFlagShortcut() {
@@ -137,10 +140,7 @@ function archiveShortcut() {
 }
 
 function focusSearch() {
-  const field =
-    document.getElementById("talaria-search") ??
-    document.getElementById("talaria-search-phone");
-  field?.focus();
+  document.getElementById("talaria-search")?.focus();
 }
 
 /* ---- Stage 3 (W2 drafts): compose keys ---- */
@@ -322,6 +322,10 @@ function onKeydown(event: KeyboardEvent) {
   } else if (event.key.toLowerCase() === "m") {
     event.preventDefault();
     openMoveMenu();
+  } else if (event.key.toLowerCase() === "z") {
+    // P5 item 18: run the most recent undo slip's action, if still live.
+    event.preventDefault();
+    undoShortcut();
   } else if (event.key.toLowerCase() === "e") {
     // WP 2.10: archive the open record / the checked batch.
     event.preventDefault();
@@ -416,7 +420,7 @@ onBeforeUnmount(() => {
        or calls keep failing) -->
   <ConnectionBanner />
 
-  <div class="app-shell gap-3 p-3 max-md:gap-0 max-md:p-0 md:gap-4 md:p-4">
+  <div class="app-shell gap-[var(--shell-gap)] p-[var(--shell-gap)] max-md:gap-0 max-md:p-0">
     <!-- Register rail: persistent pane on desktop, drawer below 1024px.
          Second edition: every pane is an elevated panel on the canvas. -->
     <aside
@@ -463,6 +467,20 @@ onBeforeUnmount(() => {
        aside while the rail drawer is open, so the scrim covers the whole
        screen and nothing under the drawer stays tappable -->
   <PhoneNav v-if="!ui.railDrawerOpen" />
+
+  <!-- the phone compose FAB (2026-12-10): floating bottom-right above the
+       bottom nav, mail list only — in the reader the sheet's own actions
+       own the thumb (part 3), and the composer overlay covers it anyway -->
+  <button
+    v-if="compose.entryVisible && !compose.open && ui.activeView === 'mail' && ui.phoneView !== 'reader' && !ui.railDrawerOpen"
+    type="button"
+    class="btn btn-primary btn-circle fixed bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] right-4 z-30 h-14 w-14 shadow-[0_8px_24px_var(--sheet-shadow)] md:hidden"
+    aria-label="Compose — new message"
+    title="New message — saves as a draft (C)"
+    @click="compose.openNew()"
+  >
+    <IconGlyph name="compose" :size="22" />
+  </button>
 
   <!-- write-action confirmations (W1 organize) -->
   <ToastOutlet />

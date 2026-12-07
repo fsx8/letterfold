@@ -67,7 +67,7 @@ function close() {
     ref="root"
     v-dismiss
     class="dropdown dropdown-end flex-none"
-    :class="mail.searchText.trim() ? '' : 'hidden'"
+    :class="mail.searchText.trim() ? '' : 'invisible pointer-events-none'"
     @toggle="onToggle"
   >
     <summary

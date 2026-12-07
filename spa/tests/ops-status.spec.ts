@@ -7,8 +7,9 @@ import { useAccountsStore } from "../src/stores/accounts";
 import { useMailStore } from "../src/stores/mail";
 
 /**
- * WP 4.7: ops/status honesty — the quiet agate feed line (rail footer +
- * Settings status block) and the answer-cache widget. The feed status is
+ * WP 4.7: ops/status honesty — the rail footer carries the feed line
+ * only when degraded (2026-12-10), the Settings status block always
+ * announces the cadence; plus the answer-cache widget. The feed status is
  * seeded through the MailEvent transport (`hello` pollMs/pollError), so
  * the plumbing test drives it the way the sidecar announces it.
  */
@@ -23,7 +24,7 @@ describe("feed status (WP 4.7)", () => {
     });
   }
 
-  it("renders the cadence line from a hello event", async () => {
+  it("hides the healthy cadence line — quiet chrome (2026-12-10)", async () => {
     const wrapper = mountRail();
     const mail = useMailStore();
     mail.onMailEvent({
@@ -34,11 +35,9 @@ describe("feed status (WP 4.7)", () => {
       pollMs: 60_000,
     });
     await wrapper.vm.$nextTick();
-    const line = wrapper.find('[data-testid="feed-line"]');
-    // review #19: the rail footer speaks plain language — the jargon form
-    // ("live feed: 60 s poll") stays on the store getter as the wire fact
-    expect(line.text()).toBe("New-mail checks run every 60 s");
-    expect(line.classes()).not.toContain("text-error");
+    // the permanent "checks every N s" rail line is retired; the cadence
+    // stays honest in Settings → Diagnostics (feed-status below)
+    expect(wrapper.find('[data-testid="feed-line"]').exists()).toBe(false);
   });
 
   it("renders the degraded form in red on a poll error", async () => {

@@ -24,6 +24,10 @@ export type Density = "comfortable" | "compact";
 export type SearchScope = "all" | "account" | "folder";
 /** WP 2.23: the reader prose size — the register never scales. */
 export type ReaderTextScale = "s" | "m" | "l";
+/** P1 item 2: where the selection lands after the open message moves away. */
+export type AfterMoveSelect = "next" | "previous" | "list";
+/** P4 item 17: the action a row's swipe commits, per direction. */
+export type SwipeAction = "archive" | "delete" | "read" | "none";
 
 /**
  * Per-account preference override (Settings → Accounts). Every field is
@@ -98,6 +102,14 @@ export interface SettingsSnapshot {
    *  account list are core and always render. */
   showRailVirtual: boolean;
   showRailAgenda: boolean;
+  /** P1 item 2: after the open message leaves the list (move/delete/
+   *  archive), select the next row (default), the previous one, or
+   *  return to the list. */
+  afterMoveSelect: AfterMoveSelect;
+  /** P4 item 17: the row-swipe actions per direction (defaults mirror the
+   *  classic behavior: left = archive, right = read/unread toggle). */
+  swipeLeft: SwipeAction;
+  swipeRight: SwipeAction;
   /** Per-account overrides, keyed by the backend's account id. Unknown
    *  ids are harmless (they override nothing); the load validator drops
    *  unusable entries and clamps hues. */
@@ -126,6 +138,9 @@ const DEFAULTS: SettingsSnapshot = {
   railCollapsedSections: [],
   showRailVirtual: false,
   showRailAgenda: false,
+  afterMoveSelect: "next",
+  swipeLeft: "archive",
+  swipeRight: "read",
   accounts: {},
 };
 
@@ -171,6 +186,12 @@ function normalizeAccountOverrides(raw: unknown): Record<string, AccountOverride
 
 function isValidThemeId(id: unknown): id is string {
   return typeof id === "string" && (id === "system" || themeEntry(id) !== undefined);
+}
+
+const SWIPE_ACTIONS: ReadonlySet<string> = new Set(["archive", "delete", "read", "none"]);
+
+function isSwipeAction(value: unknown): value is SwipeAction {
+  return typeof value === "string" && SWIPE_ACTIONS.has(value);
 }
 
 function load(): SettingsSnapshot {
@@ -235,6 +256,12 @@ function load(): SettingsSnapshot {
           : DEFAULTS.railCollapsedSections,
         showRailVirtual: parsed.showRailVirtual === undefined ? DEFAULTS.showRailVirtual : parsed.showRailVirtual === true,
         showRailAgenda: parsed.showRailAgenda === undefined ? DEFAULTS.showRailAgenda : parsed.showRailAgenda === true,
+        afterMoveSelect:
+          parsed.afterMoveSelect === "next" || parsed.afterMoveSelect === "previous" || parsed.afterMoveSelect === "list"
+            ? parsed.afterMoveSelect
+            : DEFAULTS.afterMoveSelect,
+        swipeLeft: isSwipeAction(parsed.swipeLeft) ? parsed.swipeLeft : DEFAULTS.swipeLeft,
+        swipeRight: isSwipeAction(parsed.swipeRight) ? parsed.swipeRight : DEFAULTS.swipeRight,
         accounts: normalizeAccountOverrides(parsed.accounts),
       };
     }
@@ -348,6 +375,9 @@ export const useSettingsStore = defineStore("settings", {
         railCollapsedSections: [...this.railCollapsedSections],
         showRailVirtual: this.showRailVirtual,
         showRailAgenda: this.showRailAgenda,
+        afterMoveSelect: this.afterMoveSelect,
+        swipeLeft: this.swipeLeft,
+        swipeRight: this.swipeRight,
         // Deep-copy each entry — callers mutating a snapshot must never
         // alias live state.
         accounts: Object.fromEntries(
@@ -452,6 +482,18 @@ export const useSettingsStore = defineStore("settings", {
 
     setShowRailAgenda(on: boolean) {
       this.showRailAgenda = on;
+      persist(this.snapshot());
+    },
+
+    /** P1 item 2: where the selection goes after the open message moves. */
+    setAfterMoveSelect(mode: AfterMoveSelect) {
+      this.afterMoveSelect = mode;
+      persist(this.snapshot());
+    },
+
+    /** P4 item 17: the row-swipe action per direction. */
+    setSwipeAction(side: "swipeLeft" | "swipeRight", action: SwipeAction) {
+      this[side] = action;
       persist(this.snapshot());
     },
 

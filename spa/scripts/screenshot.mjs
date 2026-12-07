@@ -49,11 +49,25 @@ async function openPage(context, width, height) {
   return page;
 }
 
+/** P5 item 23 (A12): the desktop shot used to fire after a fixed 900 ms —
+ *  on a cold dev server the reader often still showed the empty state or
+ *  the skeleton. Wait until the opened message's subject heading actually
+ *  renders before shooting. */
 async function selectLogoMessage(page) {
-  // Open the authored client thread so the record sheet shows real content.
-  const row = page.getByText("Re: Logo refresh — second round of variants", { exact: false }).first();
+  const subject = "Re: Logo refresh — second round of variants";
+  const row = page.getByText(subject, { exact: false }).first();
   await row.click({ timeout: 10_000 });
-  await page.waitForTimeout(900);
+  // the reader's subject heading (h2) must show the opened message
+  await page.waitForFunction(
+    (expected) => {
+      const heading = document.querySelector("article.record-sheet h2");
+      return heading !== null && (heading.textContent ?? "").includes(expected);
+    },
+    subject.replace(/^Re: /, ""),
+    { timeout: 15_000 },
+  );
+  // one beat for the meta line + body to settle (no fixed network guess)
+  await page.waitForTimeout(400);
 }
 
 const browser = await chromium.launch({
@@ -75,17 +89,18 @@ try {
   // review extras: dark theme + search results (the theme control is the
   // "Choose theme" details-dropdown since Round 2 — a summary trigger)
   await dPage.click('summary[aria-label="Choose theme"]');
-  await dPage.click('button[aria-label="Talaria Night theme"]');
+  await dPage.locator('[data-testid="theme-menu"] button', { hasText: "Talaria Night" }).first().click();
   await dPage.waitForTimeout(400);
   await dPage.screenshot({ path: join(outReview, "desktop-dark.png") });
   console.log("wrote", join(outReview, "desktop-dark.png"));
   await dPage.click('summary[aria-label="Choose theme"]');
-  await dPage.click('button[aria-label="Talaria Day theme"]');
-  await dPage.getByRole("searchbox", { name: "Search mail" }).fill("from:sander-bauhaus.de");
+  await dPage.locator('[data-testid="theme-menu"] button', { hasText: "Talaria Day" }).first().click();
+  await dPage.click('summary[aria-label="Choose theme"]'); // close the menu
+  await dPage.fill("#talaria-search", "from:sander-bauhaus.de");
   await dPage.waitForTimeout(900);
   await dPage.screenshot({ path: join(outReview, "desktop-search.png") });
   console.log("wrote", join(outReview, "desktop-search.png"));
-  await dPage.getByRole("searchbox", { name: "Search mail" }).fill("zzz-no-such-entry");
+  await dPage.fill("#talaria-search", "zzz-no-such-entry");
   await dPage.waitForTimeout(900);
   await dPage.screenshot({ path: join(outReview, "desktop-empty.png") });
   console.log("wrote", join(outReview, "desktop-empty.png"));
@@ -98,7 +113,7 @@ try {
   await mPage.screenshot({ path: join(outMain, "mobile-reader.png") });
   console.log("wrote", join(outMain, "mobile-reader.png"));
   // list view too
-  await mPage.getByRole("button", { name: "Back", exact: true }).click();
+  await mPage.getByRole("button", { name: "Back to the list", exact: true }).click();
   await mPage.waitForTimeout(400);
   await mPage.screenshot({ path: join(outMain, "mobile-list.png") });
   console.log("wrote", join(outMain, "mobile-list.png"));

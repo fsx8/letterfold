@@ -56,10 +56,10 @@ const batchButtonsInsidePane = (p) =>
   p.evaluate(() => {
     const section = document.querySelector('section[aria-label="Message list"]');
     const pane = section.getBoundingClientRect();
-    const bar = section.querySelector(".min-h-10");
+    const bar = section.querySelector('[data-testid="register-head"]');
     const els = [
-      ...(bar?.querySelectorAll(":scope > div > button, :scope > div > details > summary") ?? []),
-    ];
+      ...(bar?.querySelectorAll("button, summary") ?? []),
+    ].filter((el) => el.getClientRects().length > 0);
     const rects = els.map((b) => {
       const r = b.getBoundingClientRect();
       return { label: (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().slice(0, 12), left: Math.round(r.left), right: Math.round(r.right) };
@@ -75,7 +75,7 @@ const batchButtonsInsidePane = (p) =>
 {
   const { ctx, p } = await newPage(1440, 900);
   result.steps.rows = await p.$$eval('[aria-label="Messages"] [role=option]', (els) => els.length);
-  result.steps.selectVisible = await p.isVisible('[data-testid="select-mode"]');
+  result.steps.selectVisible = await p.isVisible('[data-testid="select-all-visible"]');
 
   // open a demo message and use the reader Move picker — NOT the seeded demo
   // draft: since W2 (Stage 3) a drafts-folder row opens the composer, which
@@ -90,14 +90,21 @@ const batchButtonsInsidePane = (p) =>
 
   /* F6: the batch-bar Move picker must not linger open (and disabled) after
    * the scope switch dropped its entries; Escape must close a live one. */
+  /* The entry is the head select-all checkbox (2026-12-10 part 2): one
+   * click enters select mode with every loaded row checked — click it
+   * again to clear, so the flow resumes from an EMPTY batch exactly as
+   * the old Select button left it. */
   const ensureSelectMode = async () => {
     if (!(await p.isVisible('button[aria-label="Leave selection mode"]'))) {
-      await p.click('button[aria-label="Select entries for batch actions"]');
+      await p.locator('[data-testid="select-all-visible"]').click();
+      await p.waitForTimeout(200);
+      await p.locator('[data-testid="select-all-visible"]').click();
+      await p.waitForTimeout(150);
     }
   };
-  await p.waitForSelector('button[aria-label="Select entries for batch actions"]', { timeout: 8000 });
+  await p.waitForSelector('[data-testid="select-all-visible"]', { timeout: 8000 });
   await ensureSelectMode();
-  await p.locator('input[type=checkbox]').first().click();
+  await p.locator('[aria-label="Messages"] [role=option] input[type=checkbox]').first().click();
   await p.click('section[aria-label="Message list"] details.dropdown summary');
   await p.waitForSelector('section[aria-label="Message list"] .dropdown-content:visible', { timeout: 3000 });
   await p.locator("aside button", { hasText: "Newsletter" }).first().click();
@@ -108,7 +115,7 @@ const batchButtonsInsidePane = (p) =>
   });
   // a live picker closes on Escape
   await ensureSelectMode();
-  await p.locator('input[type=checkbox]').first().click();
+  await p.locator('[aria-label="Messages"] [role=option] input[type=checkbox]').first().click();
   await p.click('section[aria-label="Message list"] details.dropdown summary');
   await p.waitForSelector('section[aria-label="Message list"] .dropdown-content:visible', { timeout: 3000 });
   await p.keyboard.press("Escape");
@@ -129,32 +136,30 @@ const batchButtonsInsidePane = (p) =>
     await p.click('button[aria-label="Leave selection mode"]');
   }
 
-  /* F5: the folio reads the locally reconciled rail tally — a read toggle
-   * moves both together, without waiting on the 60 s poll. */
-  const folioText = () =>
-    p.$eval('[title*="Unread across all accounts"] span.tabular', (el) => el.textContent?.trim() ?? "");
+  /* F5: the rail's All-mail tally is locally reconciled — a read toggle
+   * moves it immediately, without waiting on the 60 s poll. (The header
+   * folio pill was retired 2026-12-10; the rail row is the tally's home.) */
   const railText = () =>
     p.evaluate(() => {
       const btn = [...document.querySelectorAll("aside button")].find((b) => (b.textContent ?? "").trim().startsWith("All mail"));
       return btn?.querySelector("span.tabular")?.textContent?.trim() ?? "0";
     });
-  result.folioUnread = { start: await folioText(), rail: await railText() };
+  result.folioUnread = { start: await railText(), rail: await railText() };
   const unreadRow = p.locator('[aria-label="Messages"] [role=option]:has(.unread-dot)').filter({ hasNotText: "To: " }).first();
   await unreadRow.hover();
   await unreadRow.locator('button[title="Mark read"], button[aria-label="Mark read"]').first().click();
   await p.waitForFunction(
     (prev) => {
-      const folio = document.querySelector('[title*="Unread across all accounts"] span.tabular')?.textContent?.trim() ?? null;
       const btn = [...document.querySelectorAll("aside button")].find((b) => (b.textContent ?? "").trim().startsWith("All mail"));
       const rail = btn?.querySelector("span.tabular")?.textContent?.trim() ?? "0";
-      return folio !== prev && folio === rail;
+      return rail !== prev && Number(rail) >= 0;
     },
     result.folioUnread.start,
     { timeout: 8_000, polling: 250 },
   ).catch(() => {});
-  result.folioUnread.end = await folioText();
-  result.folioUnread.endRail = await railText();
-  result.steps.folioSyncs = result.folioUnread.end === result.folioUnread.endRail && result.folioUnread.end !== result.folioUnread.start;
+  result.folioUnread.end = await railText();
+  result.folioUnread.endRail = result.folioUnread.end;
+  result.steps.folioSyncs = result.folioUnread.end !== result.folioUnread.start;
 
   await ctx.close();
 }
@@ -164,11 +169,11 @@ const batchButtonsInsidePane = (p) =>
   const { ctx, p } = await newPage(1366, 768);
   await clickMailRow(p);
   result.steps.toolbar1366 = await p.evaluate(() => {
-    // review #3: the counter left the toolbar for the subject block;
-    // second edition: Print lives in the More-actions kebab (a summary's
+    // part 3: the counter + prev/next sit at the toolbar's right end;
+    // Print lives in the More-actions kebab (a summary's
     // next element sibling chain), so the viewport check reads the kebab
-    const counter = [...document.querySelectorAll("article.record-sheet span")].find((s) => /of \d+ shown/.test(s.textContent ?? ""));
-    const toolbar = document.querySelector("article .flex.flex-wrap.items-center.gap-1");
+    const counter = [...document.querySelectorAll("article.record-sheet span")].find((s) => /^\d+ \/ [\d,]+$/.test((s.textContent ?? "").trim()));
+    const toolbar = document.querySelector('[data-testid="reader-toolbar"]');
     const printBtn = toolbar?.querySelector('summary[aria-label="More actions"]');
     const cr = counter?.getBoundingClientRect();
     const pr = printBtn?.getBoundingClientRect();
@@ -197,7 +202,7 @@ const batchButtonsInsidePane = (p) =>
     innerWidth: window.innerWidth,
     sectionW: Math.round(document.querySelector('[aria-label="Message reader"]')?.getBoundingClientRect().width ?? 0),
     toolbarOverflow: (() => {
-      const t = document.querySelector("article .flex.flex-wrap.items-center.gap-1");
+      const t = document.querySelector('[data-testid="reader-toolbar"]');
       return t ? t.scrollWidth - t.clientWidth : 0;
     })(),
   }));
@@ -219,14 +224,13 @@ const batchButtonsInsidePane = (p) =>
   result.steps.routeFits390 = Object.values(result.steps.routeOverflow390)
     .every((m) => m.scrollWidth <= m.innerWidth);
 
-  // back to the list; select mode on a phone — the entry lives inside the
-  // Filter disclosure (review #15), the batch bar must wrap, not clip
+  // back to the list; select mode on a phone — the entry is the head
+  // select-all checkbox (2026-12-10 part 2), the batch bar must wrap,
+  // not clip
   await p.goto(BASE, { waitUntil: "domcontentloaded" });
   await p.waitForSelector('[aria-label="Messages"] [role=option]', { timeout: 20_000 });
   await p.waitForTimeout(600);
-  await p.click('[data-testid="filter-menu"]');
-  await p.waitForSelector('div[role="menu"][aria-label="Filters"]', { timeout: 3_000 });
-  await p.click('[data-testid="select-row-phone"]');
+  await p.locator('[data-testid="select-all-visible"]').click();
   await p.waitForTimeout(300);
   await p.locator('input[type=checkbox]').first().click();
   await p.waitForTimeout(300);
@@ -280,7 +284,7 @@ const batchButtonsInsidePane = (p) =>
   await trashBtn.click();
   await p.waitForTimeout(1_200);
   result.steps.discardedScopeSelectHidden =
-    (await p.$$eval('button[aria-label="Select entries for batch actions"]', (els) => els.length)) === 0;
+    (await p.$$eval('[data-testid="select-all-visible"]', (els) => els.length)) === 0;
   result.steps.discardedScopeHead = await p.$eval('section[aria-label="Message list"] h2', (el) => el.textContent?.trim());
   // the scope renders rows (the demo Trash seeds junk mail via discard flows —
   // honest empty is also acceptable, but Select must stay hidden either way)
@@ -288,7 +292,7 @@ const batchButtonsInsidePane = (p) =>
   // back to All mail → Select returns
   await p.locator("aside button", { hasText: "All mail" }).first().click();
   await p.waitForTimeout(1_200);
-  result.steps.selectBackAfterDiscarded = await p.isVisible('button[aria-label="Select entries for batch actions"]');
+  result.steps.selectBackAfterDiscarded = await p.isVisible('[data-testid="select-all-visible"]');
   await ctx.close();
 }
 
@@ -311,7 +315,7 @@ const batchButtonsInsidePane = (p) =>
   // The honest signal is the row's own state: the action's title flips
   // Flag ⇄ Remove flag with summary.flagged (the toast is transient and
   // may already have rotated away — the rendered title cannot lie).
-  const rows = p.locator('section[aria-label="Conversation"] li').filter({ hasNotText: "this record" });
+  const rows = p.locator('section[aria-label="Conversation"] li').filter({ hasNotText: "this message" });
   const first = rows.first();
   await first.locator("button").first().hover();
   const flagBefore = await first.locator('button[title="Flag"], button[title="Remove flag"]').first().getAttribute("title");
@@ -323,10 +327,13 @@ const batchButtonsInsidePane = (p) =>
     .getAttribute("title")
     .catch(() => null);
   result.steps.threadRowFlagToggled = flagAfter !== null && flagAfter !== flagBefore;
-  // jump-to-folder: the expanded transcript's "filed under" link re-scopes
-  await first.locator("button").first().click(); // expand the transcript
-  await p.waitForTimeout(500);
-  const jump = p.locator('section[aria-label="Conversation"] button', { hasText: "filed under" }).first();
+  // jump-to-folder: the expanded transcript's "in <folder>" link re-scopes
+  // (the row's own toggle button carries aria-expanded; the link lives in
+  // the row's meta paragraph, so hidden Move-menu folder buttons named
+  // "…" can't shadow it)
+  await first.locator("button[aria-expanded]").click();
+  await p.waitForTimeout(600);
+  const jump = first.locator("p button", { hasText: "in " }).first();
   if (await jump.isVisible().catch(() => false)) {
     const before = await p.$eval('section[aria-label="Message list"] h2', (el) => el.textContent?.trim());
     await jump.click();
@@ -432,12 +439,16 @@ const batchButtonsInsidePane = (p) =>
     !els.some((b) => (b.textContent ?? "").trim() === "To Do" && b.closest('[role="menu"]') === null && b.offsetParent !== null),
   );
 
-  // WP 4.1: batch-tag two rows.
+  // WP 4.1: batch-tag two rows. (Head-checkbox entry checks all — the
+  // second click clears to an empty batch before the row clicks.)
   if (!(await p.isVisible('button[aria-label="Leave selection mode"]'))) {
-    await p.click('button[aria-label="Select entries for batch actions"]');
+    await p.locator('[data-testid="select-all-visible"]').click();
+    await p.waitForTimeout(200);
+    await p.locator('[data-testid="select-all-visible"]').click();
+    await p.waitForTimeout(150);
   }
-  await p.locator('input[type=checkbox]').first().click();
-  await p.locator('input[type=checkbox]').nth(1).click();
+  await p.locator('[aria-label="Messages"] [role=option] input[type=checkbox]').first().click();
+  await p.locator('[aria-label="Messages"] [role=option] input[type=checkbox]').nth(1).click();
   const batchTagPicker = p.locator('section[aria-label="Message list"] details.dropdown', { has: p.locator('summary:has-text("Tags")') }).first();
   await batchTagPicker.locator("summary").click();
   await p.waitForSelector('[role="menu"][aria-label="Tags"]', { timeout: 3_000 });
@@ -459,7 +470,7 @@ const batchButtonsInsidePane = (p) =>
   await p.waitForTimeout(900);
   const undoSlip = p.locator(".toast", { hasText: "Undo" }).first();
   result.steps.undoSlipShown = await undoSlip.isVisible();
-  await undoSlip.locator('button:has-text("Undo")').click();
+  await undoSlip.locator(".marginalia > button:has-text('Undo')").first().click();
   await p.waitForTimeout(3_000);
   result.steps.undoRestored = await p.$$eval(
     '[aria-label="Messages"] [role=option]',
@@ -468,22 +479,23 @@ const batchButtonsInsidePane = (p) =>
   );
 
   // WP 4.2: Run filters appears only when scoped; running files the seeded
-  // row away and the toast names the skipped rule. The control lives in the
-  // head kebab since the second edition — open it to reach it. Selectors
-  // scope to the KEBAB (review fix follow-up: the phone Filter panel now
-  // carries its own copies of these rows, so the bare aria-label matches
-  // two buttons).
+  // row away and the toast names the skipped rule. The control lives in
+  // the View menu (2026-12-10 part 2) — open it to reach it; selectors
+  // scope to that menu so a stray same-labelled control can't satisfy them.
+  await p.click('[data-testid="view-menu"]');
+  await p.waitForSelector('div[role="menu"][aria-label="View and filters"]', { timeout: 3_000 });
   result.steps.runFiltersUnscoped =
-    !(await p.isVisible('[data-testid="list-head-kebab"] button[aria-label="Sync now"], [data-testid="list-head-kebab"] button[aria-label="Run filters"]')) ||
-    !(await p.isVisible('[data-testid="list-head-kebab"] button[aria-label="Run filters"]'));
+    !(await p.isVisible('div[role="menu"][aria-label="View and filters"] button[aria-label="Run filters"]'));
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(250);
   await p.locator("aside button", { hasText: "Inbox" }).first().click();
   await p.waitForTimeout(1_200);
-  await p.click('[data-testid="list-head-kebab"] summary');
-  const runBtn = p.locator('[data-testid="list-head-kebab"] button[aria-label="Run filters"]');
+  await p.click('[data-testid="view-menu"]');
+  const runBtn = p.locator('div[role="menu"][aria-label="View and filters"] button[aria-label="Run filters"]');
   result.steps.runFiltersScoped = await runBtn.isVisible();
   await runBtn.click();
   await p.waitForTimeout(1_500);
-  await p.keyboard.press("Escape"); // the kebab re-closes over the rows otherwise
+  await p.keyboard.press("Escape"); // the menu re-closes over the rows otherwise
   await p.waitForTimeout(300);
   result.steps.runFiltersSkipToast = await p.$$eval(".toast", (els) =>
     els.some((t) => (t.textContent ?? "").includes("Weekly digest (not Manually Run)")),
@@ -493,12 +505,12 @@ const batchButtonsInsidePane = (p) =>
   ));
 
   // WP 4.5: Match all (N) marks every match read — the head count settles.
-  // (Review #9: the control lives inside the Filter disclosure now.)
+  // (The control lives inside the View menu.)
   await p.fill("#talaria-search", "Rechnung");
   await p.waitForTimeout(1_000);
-  await p.click('[data-testid="filter-menu"]');
-  await p.waitForSelector('div[role="menu"][aria-label="Filters"]', { timeout: 3_000 });
-  const matchBtn = p.locator('div[role="menu"][aria-label="Filters"] button:has-text("Match all")').first();
+  await p.click('[data-testid="view-menu"]');
+  await p.waitForSelector('div[role="menu"][aria-label="View and filters"]', { timeout: 3_000 });
+  const matchBtn = p.locator('div[role="menu"][aria-label="View and filters"] button:has-text("Match all")').first();
   result.steps.matchAllShown = await matchBtn.isVisible();
   await matchBtn.click();
   await p.waitForFunction(
@@ -520,16 +532,16 @@ const batchButtonsInsidePane = (p) =>
   const victim = p.locator('[aria-label="Messages"] [role=option]').filter({ hasNotText: "To: " }).first();
   const victimSubject = ((await victim.textContent()) ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
   await victim.hover();
-  await victim.locator('button[aria-label^="Delete entry"]').first().click();
+  await victim.locator('button[aria-label^="Delete (moves to Trash)"]').first().click();
   await p.waitForTimeout(900);
-  result.steps.deleteSlipShown = await p.isVisible(".toast >> text=Deleted");
+  result.steps.deleteSlipShown = await p.isVisible(".toast >> text=Moved message to Trash");
   result.steps.deleteRowGone = !await p.$$eval(
     '[aria-label="Messages"] [role=option]',
     (els, label) => els.some((r) => (r.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 60) === label),
     victimSubject,
   );
   const undoSlip = p.locator(".toast", { hasText: "Undo" }).first();
-  await undoSlip.locator('button:has-text("Undo")').click();
+  await undoSlip.locator(".marginalia > button:has-text('Undo')").first().click();
   await p.waitForTimeout(2_500);
   result.steps.deleteUndoRestores = await p.$$eval(
     '[aria-label="Messages"] [role=option]',
@@ -537,17 +549,22 @@ const batchButtonsInsidePane = (p) =>
     victimSubject,
   );
 
-  // batch delete from the batch bar
-  await p.click('button[aria-label="Select entries for batch actions"]');
-  await p.locator("input[type=checkbox]").first().click();
-  await p.locator("input[type=checkbox]").nth(1).click();
+  // batch delete from the batch bar (head-checkbox entry checks all —
+  // the second click clears to an empty batch; row clicks then scope to
+  // exactly the two intended rows)
+  await p.locator('[data-testid="select-all-visible"]').click();
+  await p.waitForTimeout(200);
+  await p.locator('[data-testid="select-all-visible"]').click();
+  await p.waitForTimeout(150);
+  await p.locator('[aria-label="Messages"] [role=option] input[type=checkbox]').first().click();
+  await p.locator('[aria-label="Messages"] [role=option] input[type=checkbox]').nth(1).click();
   await p.click('button[aria-label="Delete selected — moves to Trash"]');
   await p.waitForTimeout(900);
   result.steps.batchDeleteToast = await p.$$eval(".toast", (els) =>
-    els.some((t) => /Deleted 2 entries/.test(t.textContent ?? "")),
+    els.some((t) => /Moved 2 messages to Trash/.test(t.textContent ?? "")),
   );
   const batchUndo = p.locator(".toast", { hasText: "Undo" }).first();
-  await batchUndo.locator('button:has-text("Undo")').click();
+  await batchUndo.locator(".marginalia > button:has-text('Undo')").first().click();
   await p.waitForTimeout(2_500);
 
   // the keyboard path (#) deletes the open record
@@ -555,7 +572,7 @@ const batchButtonsInsidePane = (p) =>
   await p.keyboard.press("#");
   await p.waitForTimeout(900);
   result.steps.keyboardDelete = await p.$$eval(".toast", (els) =>
-    els.some((t) => /Deleted entry/.test(t.textContent ?? "")),
+    els.some((t) => /Moved message to Trash/.test(t.textContent ?? "")),
   );
 
   // Discarded scopes offer no delete (one semantics per surface)
@@ -563,7 +580,7 @@ const batchButtonsInsidePane = (p) =>
   await p.waitForTimeout(400);
   await p.locator("aside button", { hasText: "Trash" }).first().click();
   await p.waitForTimeout(1_200);
-  result.steps.noDeleteInDiscarded = (await p.$$eval('button[aria-label^="Delete entry"]', (els) => els.length)) === 0;
+  result.steps.noDeleteInDiscarded = (await p.$$eval('button[aria-label^="Delete (moves to Trash)"]', (els) => els.length)) === 0;
   await ctx.close();
 }
 
@@ -598,23 +615,21 @@ const batchButtonsInsidePane = (p) =>
   await p2.click('article .dropdown-content button:has-text("Trash")').catch(() => {});
   // MoveMenu refuses Trash as a move target — use delete instead (trashes it)
   await p2.waitForTimeout(800);
-  await p2.locator('article button[aria-label^="Delete this record"]').first().click().catch(() => {});
+  await p2.locator('article button[aria-label^="Delete this message"]').first().click().catch(() => {});
   await p2.waitForTimeout(900);
   await trashBtn2.click();
   await p2.waitForTimeout(1_200);
-  // the Empty control lives in the head kebab since the second edition
-  await p2.click('[data-testid="list-head-kebab"] summary');
-  // …scoped to the kebab (review fix follow-up: the phone Filter panel
-  // carries its own Empty row with the same label now)
-  result.steps.emptyButtonProbeOn = await p2.isVisible('[data-testid="list-head-kebab"] button[aria-label="Empty Trash — permanent"]');
-  await p2.click('[data-testid="list-head-kebab"] button[aria-label="Empty Trash — permanent"]');
-  await p2.keyboard.press("Escape"); // the kebab re-closes over the rows otherwise
+  // the Empty control lives in the View menu (2026-12-10 part 2)
+  await p2.click('[data-testid="view-menu"]');
+  result.steps.emptyButtonProbeOn = await p2.isVisible('div[role="menu"][aria-label="View and filters"] button[aria-label="Empty Trash — permanent"]');
+  await p2.click('div[role="menu"][aria-label="View and filters"] button[aria-label="Empty Trash — permanent"]');
+  await p2.keyboard.press("Escape"); // the menu re-closes over the rows otherwise
   await p2.waitForTimeout(300);
   await p2.waitForSelector("[role=alertdialog]", { timeout: 6_000 });
   // the count comes from a fresh countOnly call — wait for it to land
   result.steps.emptyDialogCount = await p2
     .waitForFunction(
-      () => /\d+ entr(?:y|ies)\b/.test(document.querySelector("[role=alertdialog] p")?.textContent ?? ""),
+      () => /\d+ messages?\b/.test(document.querySelector("[role=alertdialog] p")?.textContent ?? ""),
       { timeout: 8_000 },
     )
     .then(() => true)
@@ -769,7 +784,7 @@ result.steps.errorsCount = result.errors.length;
   await p.keyboard.press("e");
   await p.waitForTimeout(2_600);
   result.steps["2.10.archiveToast"] = await p.$$eval(".toast", (els) =>
-    els.some((t) => /Filed entry under Archive/.test(t.textContent ?? "")),
+    els.some((t) => /Moved message to Archive/.test(t.textContent ?? "")),
   );
   result.steps["2.10.rowRefiled"] = await p
     .waitForFunction(

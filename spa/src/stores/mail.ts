@@ -24,6 +24,10 @@ import { useUiStore } from "./ui";
  * `bodyOffset`-paged body continuation. Round 3 (W1 organize) adds the
  * reversible write tier: read/unread, flag, move to folder, create folder
  * — all optimistic with rollback, all confirmed via marginalia toasts.
+ * The 2026-12 polish pass replaces the global write gate with a FIFO
+ * write queue: rapid actions queue their backend calls serially instead
+ * of being silently dropped (bug A1); a failure rolls back only its own
+ * captured state.
  */
 
 const PAGE_SIZE = 50;
@@ -86,6 +90,152 @@ export function rangeIds(messages: MessageSummary[], anchorId: string, targetId:
   if (anchorIndex < 0) return [targetId];
   const [from, to] = anchorIndex <= targetIndex ? [anchorIndex, targetIndex] : [targetIndex, anchorIndex];
   return messages.slice(from, to + 1).map((m) => m.id);
+}
+
+/** P2 item 7: the identity of the register query — everything that, when
+ *  changed, starts a DIFFERENT page (scope, account, list mode, filters,
+ *  search text, date range). Pure + exported for the tests. */
+export function queryKeyOf(args: { text: string; unreadOnly?: boolean; flaggedOnly?: boolean; scopeFolder?: string | null; searchBody?: boolean; attachmentType?: "pdf" | "image"; tag?: string; dateRange?: unknown; groupBy?: "sender" | "thread" }): string {
+  return JSON.stringify({
+    text: args.text,
+    unreadOnly: args.unreadOnly ?? false,
+    flaggedOnly: args.flaggedOnly ?? false,
+    scopeFolder: args.scopeFolder ?? null,
+    searchBody: args.searchBody ?? false,
+    attachmentType: args.attachmentType ?? null,
+    tag: args.tag ?? null,
+    dateRange: args.dateRange ?? null,
+    groupBy: args.groupBy ?? null,
+  });
+}
+
+/** P1 item 2: the neighbour the selection advances to when the open
+ *  message leaves the list. Middle → next; last (or beyond) → previous;
+ *  only row → nothing. Pure + exported for the tests. */
+/** A read/flag/tag patch (the applyPatch shape). */
+export type RowPatch = { read?: boolean; flagged?: boolean; addTags?: string[]; removeTags?: string[] };
+
+/**
+ * The undo of a patch, per item: each item gets the inverse that restores
+ * ITS captured pre-patch state, items are grouped by identical inverse
+ * (one write per group), and items the patch did not change (already
+ * read, flag already set, tag already present) are left out entirely.
+ * Pure + exported for the tests.
+ */
+export function undoGroupsOf(
+  items: MessageRef[],
+  before: Array<{ row: { id: string }; read: boolean; flagged: boolean; tags: string[] }>,
+  patch: RowPatch,
+): Array<{ items: MessageRef[]; patch: RowPatch }> {
+  const groups = new Map<string, { items: MessageRef[]; patch: RowPatch }>();
+  for (const item of items) {
+    const prior = before.find((entry) => entry.row.id === item.id);
+    if (!prior) continue; // never seen — nothing known to restore
+    const inverse: RowPatch = {};
+    if (patch.read !== undefined && prior.read !== patch.read) inverse.read = prior.read;
+    if (patch.flagged !== undefined && prior.flagged !== patch.flagged) inverse.flagged = prior.flagged;
+    const removeAgain = (patch.addTags ?? []).filter((tag) => !prior.tags.includes(tag));
+    const addAgain = (patch.removeTags ?? []).filter((tag) => prior.tags.includes(tag));
+    if (removeAgain.length) inverse.removeTags = removeAgain;
+    if (addAgain.length) inverse.addTags = addAgain;
+    if (Object.keys(inverse).length === 0) continue;
+    const key = JSON.stringify(inverse);
+    const group = groups.get(key) ?? { items: [], patch: inverse };
+    group.items.push(item);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** The honest confirmation of an undo write — what the reversal DID. */
+export function undoLabelOf(patch: RowPatch): string {
+  if (patch.read !== undefined) return patch.read ? "Marked read again" : "Marked unread again";
+  if (patch.flagged !== undefined) return patch.flagged ? "Flag restored" : "Flag removed";
+  return "Tags restored";
+}
+
+export function afterMoveTargetId(
+  messages: Array<{ id: string }>,
+  removedId: string | null,
+  mode: "next" | "previous" | "list",
+): string | null {
+  if (mode === "list" || removedId === null) return null;
+  const index = messages.findIndex((m) => m.id === removedId);
+  if (index < 0) return null;
+  if (mode === "next") {
+    const next = messages[index + 1] ?? messages[index - 1] ?? null;
+    return next?.id ?? null;
+  }
+  const prev = messages[index - 1] ?? messages[index + 1] ?? null;
+  return prev?.id ?? null;
+}
+
+/**
+ * P1 item 1 (bug A1): the write queue. Rapid actions (e e e, f j f) must
+ * not lose anything on a slow IMAP link: every action applies its
+ * optimistic change immediately, enqueues its backend round-trip, and the
+ * queue runs calls strictly in FIFO order. A failure rolls back only the
+ * failed entry's own captured state.
+ */
+interface QueuedWrite {
+  label: string;
+  run: () => Promise<void>;
+}
+
+function createWriteQueue(onDrainChange: (pending: number) => void) {
+  const queue: QueuedWrite[] = [];
+  let draining = false;
+  let pending = 0;
+
+  function report() {
+    onDrainChange(pending);
+  }
+
+  async function drain() {
+    if (draining) return;
+    draining = true;
+    try {
+      while (queue.length > 0) {
+        const entry = queue.shift()!;
+        try {
+          await entry.run();
+        } catch {
+          /* each run owns its rollback + error surface */
+        }
+        pending = Math.max(0, pending - 1);
+        report();
+      }
+    } finally {
+      draining = false;
+    }
+  }
+
+  return {
+    push(label: string, run: () => Promise<void>) {
+      pending += 1;
+      report();
+      queue.push({ label, run });
+      void drain();
+    },
+    get pending() {
+      return pending;
+    },
+    get size() {
+      return queue.length + (draining ? 1 : 0);
+    },
+  };
+}
+
+/** P2 item 9 (bug A9): a batch whose chunk N failed while chunks
+ *  1…N-1 already applied. Carries the ids that DID land so the caller
+ *  rolls back only the unapplied rows. */
+export class PartialUpdateError extends Error {
+  readonly appliedIds: string[];
+  constructor(message: string, appliedIds: string[]) {
+    super(message);
+    this.name = "PartialUpdateError";
+    this.appliedIds = appliedIds;
+  }
 }
 
 export const useMailStore = defineStore("mail", {
@@ -168,6 +318,17 @@ export const useMailStore = defineStore("mail", {
      *  slow whole-register scan can never overwrite a fresher result. */
     refreshSeq: 0,
 
+    /** P2 item 7: the query identity this refresh serves. A refresh whose
+     *  key differs from the SHOWN page's key must not diff arrivals
+     *  across different queries (and its page reset scrolls to top). */
+    shownQueryKey: "" as string,
+    /** The in-flight refresh's query key — captured at refresh() entry. */
+    refreshQueryKey: "" as string,
+
+    /** P2 item 6: loadMore's honest failure state — one transient 502 must
+     *  not end the list (hasMore stays; the footer offers Retry). */
+    loadMoreError: null as string | null,
+
     refreshTimer: null as ReturnType<typeof setTimeout> | null,
     /** WP 2.1/2.11: the pending refresh's deadline — a later nudge never
      *  postpones an earlier scheduled refresh (scheduleRefresh). */
@@ -187,8 +348,14 @@ export const useMailStore = defineStore("mail", {
     /** WP 2.7: the shift-range anchor — the last PLAIN check. Shift-clicks
      *  never move it (continuation semantics); exitSelectMode clears it. */
     selectAnchorId: null as string | null,
-    /** Any write round-trip in flight (drives button spinners, re-entry guards). */
+    /** Long batch paths only (applyToAllMatching, runFilters, createFolder,
+     *  undo loops) — re-entry guards, NOT a rapid-action gate (bug A1:
+     *  the old writeBusy early-returns silently dropped every action
+     *  after the first; the write queue below owns serialization now). */
     writeBusy: false,
+    /** P1 item 1: queued write round-trips in flight (UI spinners read
+     *  this; 0 = everything settled). */
+    pendingWrites: 0,
     /** The open-then-mark-read timer for the current selection. */
     markReadTimer: null as ReturnType<typeof setTimeout> | null,
     /** The rows the optimistic read-flip flipped (rolled back on every
@@ -218,7 +385,6 @@ export const useMailStore = defineStore("mail", {
     /* ---- WP 2.2/2.3: raw headers, one lazy entry per opened record ---- */
     headersById: new Map<string, MessageHeaders>(),
   }),
-
   getters: {
     selectedIndex(state): number {
       return state.messages.findIndex((m) => m.id === state.selectedId);
@@ -300,11 +466,11 @@ export const useMailStore = defineStore("mail", {
       }
       return refs;
     },
-    /**
-     * The scope a TYPED query is implicitly filed under (Stage 2 search
-     * scoping): All mail → null (the server skips Trash/Junk), Current
-     * account → the account's root URI, Current folder → the rail's scope.
-     * Untyped browsing keeps the rail's explicit scope untouched.
+    /** The scope a TYPED query is implicitly filed under (Stage 2 search
+     * scoping — the metaphor stays in code): All mail → null (the server
+     * skips Trash/Junk), Current account → the account's root URI, Current
+     * folder → the rail's scope. Untyped browsing keeps the rail's
+     * explicit scope untouched.
      */
     typedScopeFolder(state): string | null {
       const accounts = useAccountsStore();
@@ -367,16 +533,24 @@ export const useMailStore = defineStore("mail", {
 
     /** The one query branch point: entries page the register, group modes
      *  fill `groupRows` instead (messages stays empty so batch selection
-     *  never sees group rows). */
-    applyListResult(result: SearchResult, append: boolean) {
+     *  never sees group rows). `diffArrivals` runs ONLY when the refresh
+     *  serves the same query as the page on screen (P2 item 7) — a scope
+     *  switch must never read arrivals across two different queries. */
+    applyListResult(result: SearchResult, append: boolean, sameQuery = true) {
       if (result.groups) {
         this.groupRows = append ? [...this.groupRows, ...result.groups] : result.groups;
         if (!append) this.messages = [];
       } else {
         const incoming = this.filterHiddenAccounts(this.filterMoveEchoes(result.messages));
         // WP 2.11: diff AFTER the echo filter — a moved row's new id is
-        // not an arrival; only new UNREAD rows accumulate behind the banner.
-        this.pendingNewIds = diffArrivals(this.messages, incoming, this.pendingNewIds);
+        // not an arrival; only new UNREAD rows accumulate behind the
+        // banner. A different query than the shown page resets arrivals
+        // instead of diffing (nothing "arrived" — the query changed).
+        if (sameQuery) {
+          this.pendingNewIds = diffArrivals(this.messages, incoming, this.pendingNewIds);
+        } else {
+          this.pendingNewIds = [];
+        }
         this.messages = incoming;
         this.groupRows = [];
       }
@@ -395,6 +569,11 @@ export const useMailStore = defineStore("mail", {
     async refresh() {
       const seq = ++this.refreshSeq;
       this.refreshTimer && clearTimeout(this.refreshTimer);
+      // P2 item 7: capture the query identity this refresh serves, and
+      // remember whether the page currently on screen is the same query.
+      const key = queryKeyOf(this.buildArgs({}));
+      const sameQuery = key === this.shownQueryKey || this.shownQueryKey === "";
+      this.refreshQueryKey = key;
       // WP 2.1: a search commit lands its URL with the debounced refresh —
       // not per keystroke, and never from SSE/move/settle refreshes.
       if (this.urlCommitPending) {
@@ -406,6 +585,7 @@ export const useMailStore = defineStore("mail", {
       if (this.searchText.trim()) useSearchesStore().recordRecent(this.searchText);
       this.listLoading = true;
       this.listError = null;
+      this.loadMoreError = null;
       try {
         const result = await getBackend().searchMessages(
           this.buildArgs({ maxResults: this.pageSize, offset: 0 }),
@@ -413,7 +593,8 @@ export const useMailStore = defineStore("mail", {
         // A newer query superseded this one (search typing, SSE refresh) —
         // drop the stale page instead of clobbering the newer result.
         if (seq !== this.refreshSeq) return;
-        this.applyListResult(result, false);
+        this.applyListResult(result, false, sameQuery);
+        this.shownQueryKey = key;
         // Keep the selection when the message survives the refresh; else drop it.
         if (this.selectedId && !this.messages.some((m) => m.id === this.selectedId) && !result.groups) {
           this.clearSelection();
@@ -424,7 +605,7 @@ export const useMailStore = defineStore("mail", {
       } catch (cause) {
         if (seq !== this.refreshSeq) return;
         this.listError =
-          cause instanceof Error ? cause.message : "The register page could not be loaded.";
+          cause instanceof Error ? cause.message : "The message list could not be loaded.";
         // WP 2.12: retryable failures feed the connection banner; an
         // access-session expiry is sticky and outranks the counter.
         if (isRetryableError(cause)) useConnectionStore().noteFailure();
@@ -441,6 +622,7 @@ export const useMailStore = defineStore("mail", {
       if (!this.hasMore || this.listLoading || this.listAppending) return;
       const seq = this.refreshSeq;
       this.listAppending = true;
+      this.loadMoreError = null;
       try {
         const result = await getBackend().searchMessages(
           this.buildArgs({
@@ -465,12 +647,20 @@ export const useMailStore = defineStore("mail", {
         if (result.warning) useToastStore().err(`Note: ${result.warning}`);
       } catch (cause) {
         if (seq !== this.refreshSeq) return;
-        this.listError =
-          cause instanceof Error ? cause.message : "Loading more entries failed.";
-        this.hasMore = false;
+        // P2 item 6 (bug A6): one transient 502 must not end the list for
+        // good — hasMore stays, the footer offers an inline Retry. A
+        // refresh or a scope/query change clears this.
+        this.loadMoreError =
+          cause instanceof Error ? cause.message : "Loading more messages failed.";
       } finally {
         if (seq === this.refreshSeq) this.listAppending = false;
       }
+    },
+
+    /** P2 item 6: the footer's Retry — clears the error and re-fetches. */
+    async retryLoadMore() {
+      this.loadMoreError = null;
+      await this.loadMore();
     },
 
     setSearchText(text: string) {
@@ -576,7 +766,8 @@ export const useMailStore = defineStore("mail", {
       }, delay);
     },
 
-    async select(id: string, via?: MessageSummary, opts: { route?: "push" | "replace" | "none"; keyboard?: boolean } = {}) {      if (this.selectedId === id) return;
+    async select(id: string, via?: MessageSummary, opts: { route?: "push" | "replace" | "none"; keyboard?: boolean } = {}) {
+      if (this.selectedId === id) return;
       const previous = this.selectedId;
       // Ownership token for this open: every async continuation (fetch,
       // catch, finally) below refuses to touch state if a newer open (or a
@@ -630,7 +821,7 @@ export const useMailStore = defineStore("mail", {
           this.detailError =
             cause instanceof BackendError || cause instanceof Error
               ? cause.message
-              : "Opening the record failed.";
+              : "Opening the message failed.";
           this.selectedId = previous;
           // URL and selection must agree (review fix): the deep link was
           // already pushed for the record that failed to open — replace it
@@ -672,9 +863,11 @@ export const useMailStore = defineStore("mail", {
     /** Prefetch on intent (second edition): a row hover/focus fires the
      *  detail fetch into the cache without selecting — opening a
      *  prefetched record is instant. Silent by contract: a failed prefetch
-     *  means nothing, the real open fetches (and reports) honestly. */
+     *  means nothing, the real open fetches (and reports) honestly.
+     *  P1 item 1: prefetch is a READ — it no longer defers to the write
+     *  queue (writes queue their own calls; reads never block them). */
     async prefetch(row: MessageRef) {
-      if (this.detailById.has(row.id) || this.selectedId === row.id || this.writeBusy) return;
+      if (this.detailById.has(row.id) || this.selectedId === row.id) return;
       try {
         const detail = await getBackend().getMessage(row.id, row.folderPath);
         this.cacheDetail(this.withFolderPath(detail, row.folderPath));
@@ -833,17 +1026,22 @@ export const useMailStore = defineStore("mail", {
       };
     },
 
-    /** Load the conversation the selected message belongs to. */
+    /** Load the conversation the selected message belongs to. Both awaits
+     *  are guarded by the open-seq/selection check (P2 item 8, bug A7): a
+     *  superseded load's continuation must not write, and its finally must
+     *  not clear the newer load's flag. */
     async loadThread() {
       const detail = this.selectedDetail;
       if (!detail) return;
       const summary = this.selectedSummary;
       const folderPath = summary?.folderPath || detail.folderPath;
+      const open = this.openSeq;
+      const id = detail.id;
       this.threadLoading = true;
       this.threadError = null;
       try {
         const result = await getBackend().getThread(detail.id, folderPath);
-        if (this.selectedId !== detail.id) return; // selection moved on meanwhile
+        if (this.selectedId !== id || this.openSeq !== open) return; // selection moved on meanwhile
         this.threadSummaries = result.messages;
         if (result.messages.length > 1) {
           const missing = result.messages
@@ -851,6 +1049,7 @@ export const useMailStore = defineStore("mail", {
             .map((m) => ({ id: m.id, folderPath: m.folderPath }));
           if (missing.length > 0) {
             const details = await getBackend().getMessages(missing);
+            if (this.selectedId !== id || this.openSeq !== open) return;
             for (const d of details) {
               this.threadDetails.set(d.id, d);
               this.noteAttachments(d);
@@ -863,10 +1062,13 @@ export const useMailStore = defineStore("mail", {
           }
         }
       } catch (cause) {
+        if (this.selectedId !== id || this.openSeq !== open) return;
         this.threadError =
           cause instanceof Error ? cause.message : "The conversation could not be loaded.";
       } finally {
-        this.threadLoading = false;
+        // threadLoading belongs to the CURRENT load only — a stale load's
+        // finally never clears a newer one's flag (P2 item 8).
+        if (this.selectedId === id && this.openSeq === open) this.threadLoading = false;
       }
     },
 
@@ -926,7 +1128,7 @@ export const useMailStore = defineStore("mail", {
         }
         this.cacheDetail({ ...detail, body, bodyTruncated: truncated, nextBodyOffset: next });
       } catch {
-        this.bodyError = "Loading the rest of this record failed.";
+        this.bodyError = "Loading the rest of this message failed.";
       } finally {
         this.loadingMoreBody = false;
       }
@@ -951,6 +1153,24 @@ export const useMailStore = defineStore("mail", {
 
     /* ---- W1 organize (Round 3): the reversible write tier ---- */
 
+    /** P1 item 1: the FIFO write queue — every action's backend round-trip
+     *  runs serially, in call order, and `pendingWrites` tracks the count. */
+    enqueueWrite(label: string, run: () => Promise<void>) {
+      getWriteQueue().push(label, run);
+    },
+
+    /** Resolves when the write queue is drained (tests + the harnesses'
+     *  settle passes; UI code never needs it — state is reactive). */
+    async whenWritesSettle(): Promise<void> {
+      const queue = getWriteQueue();
+      // The counter decrements BEFORE a drained entry's finally-block
+      // refreshes run — one extra beat lets those land too.
+      while (queue.pending > 0 || queue.size > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    },
+
     /**
      * Drop rows the server still echoes under their OLD folder shortly
      * after a move (IMAP copies settle asynchronously). A row that already
@@ -969,13 +1189,13 @@ export const useMailStore = defineStore("mail", {
       });
     },
 
-    /** Optimistic read/unread change with rollback; confirms via toast
-     *  unless silent (mark-as-read-on-open degrades quietly). */
+    /** Optimistic read/unread change with rollback; confirms via an
+     *  Undo slip (P5 item 18) unless silent — the auto mark-read-on-open
+     *  degrades quietly and never carries a slip. */
     async setRead(items: MessageRef[], read: boolean, opts: { silent?: boolean } = {}) {
       await this.applyPatch(items, { read }, opts, read ? "Marked read" : "Marked unread");
     },
-
-    /** Optimistic flag change with rollback (confirmation-free: reversible). */
+    /** Optimistic flag change with rollback; reversible → Undo slip. */
     async setFlagged(items: MessageRef[], flagged: boolean) {
       await this.applyPatch(items, { flagged }, {}, flagged ? "Flagged" : "Flag cleared");
     },
@@ -987,12 +1207,26 @@ export const useMailStore = defineStore("mail", {
     },
 
     /** Shared optimistic patch: flip rows (and the open record's summaries)
-     *  immediately, then settle with the backend; any failure restores the
-     *  previous values and reports via toast. */
+     *  immediately, then enqueue the backend round-trip on the write
+     *  queue (P1 item 1 — rapid actions never drop); any failure restores
+     *  THIS patch's captured values only and reports via toast.
+     *  P5 item 18: every non-silent patch confirms via an Undo-bearing
+     *  slip whose reversal re-enters through the write queue. Pass
+     *  `undo: true` to opt OUT of the slip (a caller that already shows
+     *  its own confirmation). */
+    /** P5 item 18: run an undo's per-item groups (see undoGroupsOf). Each
+     *  group is a plain queued patch with `undo: true` — it confirms what
+     *  it did and offers no further Undo. */
+    async undoPatchGroups(groups: Array<{ items: MessageRef[]; patch: RowPatch }>) {
+      for (const group of groups) {
+        await this.applyPatch(group.items, group.patch, { undo: true }, undoLabelOf(group.patch));
+      }
+    },
+
     async applyPatch(
       items: MessageRef[],
       patch: { read?: boolean; flagged?: boolean; addTags?: string[]; removeTags?: string[] },
-      opts: { silent?: boolean },
+      opts: { silent?: boolean; undo?: boolean } = {},
       okLabel: string,
     ) {
       const backend = getBackend();
@@ -1013,7 +1247,7 @@ export const useMailStore = defineStore("mail", {
           this.cancelMarkRead();
         }
       }
-      if (!backend.updateMessages || items.length === 0 || this.writeBusy) return;
+      if (!backend.updateMessages || items.length === 0) return;
       const toast = useToastStore();
       // Capture + optimistic flip on every visible copy of each row — the
       // register/thread summaries AND the cached record sheets (the reader's
@@ -1043,44 +1277,65 @@ export const useMailStore = defineStore("mail", {
           entry.detail.tags = [...tags];
         }
       }
-      this.writeBusy = true;
-      try {
-        const result = await backend.updateMessages(items, patch);
-        if (result.notFound.length > 0 && !opts.silent) {
-          toast.ok(`${okLabel} · ${result.notFound.length} of ${items.length} not found (already moved?)`);
-        } else if (!opts.silent) {
-          toast.ok(items.length > 1 ? `${okLabel} · ${result.updated}` : okLabel);
-        }
-        if (result.warning) {
-          toast.err(`Note: ${result.warning}`);
-          // Session-cache growth: anything the seam just applied is by
-          // definition a known tag on this account — the picker offers it.
-          const known = new Set(this.knownTags);
-          let grew = false;
-          for (const tag of [...(patch.addTags ?? [])]) {
-            if (!known.has(tag)) {
-              known.add(tag);
-              grew = true;
-            }
+      // The captured values for the undo reversal (the optimistic flip is
+      // what a successful write would overturn — undo restores `before`).
+      // The undo restores each item's OWN captured state (a mixed batch
+      // must not come back uniform): items are grouped by their inverse
+      // patch; items the patch didn't change are left alone. The reversal
+      // confirms with its own honest label and carries no further Undo.
+      const undoPatch = () => {
+        void this.undoPatchGroups(undoGroupsOf(items, before, patch));
+      };
+      this.enqueueWrite(okLabel, async () => {
+        try {
+          const result = await backend.updateMessages!(items, patch);
+          if (result.notFound.length > 0 && !opts.silent) {
+            toast.ok(`${okLabel} · ${result.notFound.length} of ${items.length} not found (already moved?)`);
+          } else if (!opts.silent && !opts.undo) {
+            // P5 item 18: flag/read/tag writes confirm with an Undo slip —
+            // the patch reversal re-enters through the write queue.
+            toast.okWithAction(items.length > 1 ? `${okLabel} · ${result.updated}` : okLabel, {
+              label: "Undo",
+              run: undoPatch,
+            });
+          } else if (!opts.silent) {
+            toast.ok(items.length > 1 ? `${okLabel} · ${result.updated}` : okLabel);
           }
-          if (grew) this.knownTags = [...known];
+          if (result.warning) {
+            toast.err(`Note: ${result.warning}`);
+            // Session-cache growth: anything the seam just applied is by
+            // definition a known tag on this account — the picker offers it.
+            const known = new Set(this.knownTags);
+            let grew = false;
+            for (const tag of [...(patch.addTags ?? [])]) {
+              if (!known.has(tag)) {
+                known.add(tag);
+                grew = true;
+              }
+            }
+            if (grew) this.knownTags = [...known];
+          }
+          void useAccountsStore().refreshUnread();
+        } catch (cause) {
+          // A PartialUpdateError names the ids that DID land — those keep
+          // their optimistic state (server truth), only the UNAPPLIED rows
+          // roll back (P2 item 9). Any other failure rolls back everything.
+          const appliedSet = cause instanceof PartialUpdateError ? new Set(cause.appliedIds) : null;
+          for (const entry of before) {
+            if (appliedSet?.has(entry.row.id)) continue;
+            entry.row.read = entry.read;
+            entry.row.flagged = entry.flagged;
+            entry.row.tags = entry.tags;
+          }
+          for (const entry of beforeDetails) {
+            if (appliedSet?.has(entry.detail.id)) continue;
+            entry.detail.tags = entry.tags;
+          }
+          if (!opts.silent) {
+            toast.err(cause instanceof Error ? cause.message : "The change was rolled back.");
+          }
         }
-        void useAccountsStore().refreshUnread();
-      } catch (cause) {
-        for (const entry of before) {
-          entry.row.read = entry.read;
-          entry.row.flagged = entry.flagged;
-          entry.row.tags = entry.tags;
-        }
-        for (const entry of beforeDetails) {
-          entry.detail.tags = entry.tags;
-        }
-        if (!opts.silent) {
-          toast.err(cause instanceof Error ? cause.message : "The change was rolled back.");
-        }
-      } finally {
-        this.writeBusy = false;
-      }
+      });
     },
 
     /**
@@ -1125,18 +1380,29 @@ export const useMailStore = defineStore("mail", {
 
     /**
      * Move entries to a folder: optimistic removal from the register (with
-     * a local echo-suppression window), refresh + tally on success,
-     * re-insert + refresh on failure. No confirmation dialog — the picker
-     * click IS the confirmation, and moves are reversible. WP 4.4: the
-     * settled slip carries an Undo action (7 s) unless the caller declines
-     * (the composer's discard is final by design).
+     * a local echo-suppression window), the backend round-trip enqueued on
+     * the write queue (P1 item 1), refresh + tally on success, re-insert +
+     * refresh on failure. No confirmation dialog — the picker click IS the
+     * confirmation, and moves are reversible. WP 4.4: the settled slip
+     * carries an Undo action (7 s) unless the caller declines (the
+     * composer's discard is final by design).
+     * P1 item 2: when the OPEN message is among the moved, the selection
+     * advances to the configured neighbour (afterMoveSelect) instead of
+     * clearing — computed BEFORE the optimistic removal.
      */
     async moveTo(items: MessageRef[], target: Folder, opts: { undoable?: boolean } = {}) {
       const backend = getBackend();
-      if (!backend.updateMessages || items.length === 0 || this.writeBusy) return;
+      if (!backend.updateMessages || items.length === 0) return;
       const toast = useToastStore();
       const moving = new Set(items.map((i) => i.id));
-      if (this.selectedId && moving.has(this.selectedId)) this.clearSelection();
+      // P1 item 2: the advance target is computed from the page BEFORE the
+      // optimistic removal, and the old selection is abandoned without its
+      // clearSelection route churn (the advance's own select() re-routes).
+      const openMovesAway = this.selectedId !== null && moving.has(this.selectedId);
+      const advanceId = openMovesAway
+        ? afterMoveTargetId(this.messages, this.selectedId, useSettingsStore().afterMoveSelect)
+        : null;
+      if (openMovesAway) this.cancelMarkRead();
       if (this.selectMode) this.exitSelectMode();
 
       // Optimistic removal (descending so the captured indexes stay valid).
@@ -1154,6 +1420,19 @@ export const useMailStore = defineStore("mail", {
       }
       this.totalMatches = Math.max(0, this.totalMatches - originals.length);
 
+      // P1 item 2: land the advance selection (replace — a triage step, not
+      // a history event). "list" (or nothing to advance to) restores the
+      // plain list URL without opening anything.
+      if (openMovesAway) {
+        this.selectedId = null;
+        this.resetThread();
+        if (advanceId && advanceId !== this.selectedId) {
+          void this.select(advanceId, undefined, { route: "replace" });
+        } else {
+          useUiStore().syncRoute("replace", { messageId: undefined, viaMessage: undefined });
+        }
+      }
+
       // WP 4.4: the origin folder per moved id — the undo map.
       const origins = new Map<string, string>();
       for (const item of items) {
@@ -1161,45 +1440,46 @@ export const useMailStore = defineStore("mail", {
         if (origin) origins.set(item.id, origin);
       }
 
-      this.writeBusy = true;
-      try {
-        const result = await backend.updateMessages(items, { moveTo: target.path });
-        const moved = result.updated - result.notFound.length;
-        if (moved > 0) {
-          // WP 4.5: the moved bodies are stale in the offline cache —
-          // evicted by id (the captured ids are what the cache holds).
-          void evictMessageCache(items.map((item) => item.id));
-          const label = `Filed ${moved > 1 ? `${moved} entries` : "entry"} under ${target.name}`;
-          if (opts.undoable === false) {
-            toast.ok(label);
-          } else {
-            toast.okWithAction(label, { label: "Undo", run: () => this.undoMove(origins, target.path) });
+      this.enqueueWrite(`move → ${target.name}`, async () => {
+        try {
+          const result = await backend.updateMessages!(items, { moveTo: target.path });
+          const moved = result.updated - result.notFound.length;
+          if (moved > 0) {
+            // WP 4.5: the moved bodies are stale in the offline cache —
+            // evicted by id (the captured ids are what the cache holds).
+            void evictMessageCache(items.map((item) => item.id));
+            const label = `Moved ${moved > 1 ? `${moved} messages` : "message"} to ${target.name}`;
+            if (opts.undoable === false) {
+              toast.ok(label);
+            } else {
+              toast.okWithAction(label, { label: "Undo", run: () => this.undoMove(origins, target.path) });
+            }
           }
+          if (result.notFound.length > 0) {
+            toast.err(`${result.notFound.length} not found — already moved?`);
+          }
+          if (result.warning) toast.err(`Note: ${result.warning}`);
+        } catch (cause) {
+          // Roll back: re-insert at the captured positions (ascending).
+          for (const { index, row } of originals.reverse()) {
+            this.messages.splice(index, 0, row);
+          }
+          this.totalMatches += originals.length;
+          for (const item of items) this.pendingMoves.delete(item.id);
+          toast.err(cause instanceof Error ? cause.message : "The move was rolled back.");
+        } finally {
+          // Resync with the server's view (IMAP moves settle asynchronously)
+          // and refresh the tallies — both flow through refreshSeq, so a
+          // pending user query still wins. IMAP copies can take tens of
+          // seconds to land (and arrive under a NEW message id), so two
+          // settle passes catch the server's view without the user doing
+          // anything.
+          void this.refresh();
+          this.scheduleRefresh(5_000);
+          this.scheduleSettleRefresh(20_000);
+          void useAccountsStore().refreshUnread();
         }
-        if (result.notFound.length > 0) {
-          toast.err(`${result.notFound.length} not found — already moved?`);
-        }
-        if (result.warning) toast.err(`Note: ${result.warning}`);
-      } catch (cause) {
-        // Roll back: re-insert at the captured positions (ascending).
-        for (const { index, row } of originals.reverse()) {
-          this.messages.splice(index, 0, row);
-        }
-        this.totalMatches += originals.length;
-        for (const item of items) this.pendingMoves.delete(item.id);
-        toast.err(cause instanceof Error ? cause.message : "The move was rolled back.");
-      } finally {
-        this.writeBusy = false;
-      }
-      // Resync with the server's view (IMAP moves settle asynchronously) and
-      // refresh the tallies — both flow through refreshSeq, so a pending
-      // user query still wins. IMAP copies can take tens of seconds to land
-      // (and arrive under a NEW message id), so two settle passes catch the
-      // server's view without the user doing anything.
-      void this.refresh();
-      this.scheduleRefresh(5_000);
-      this.scheduleSettleRefresh(20_000);
-      void useAccountsStore().refreshUnread();
+      });
     },
 
     /**
@@ -1223,29 +1503,31 @@ export const useMailStore = defineStore("mail", {
         byOrigin.set(origin, ids);
       }
       this.writeBusy = true;
-      try {
-        for (const [origin, ids] of byOrigin) {
-          await backend.updateMessages(
-            ids.map((id) => ({ id, folderPath: movedTo })),
-            { moveTo: origin },
-          );
-          for (const id of ids) {
-            this.pendingMoves.delete(id);
+      this.enqueueWrite("undo move", async () => {
+        try {
+          for (const [origin, ids] of byOrigin) {
+            await backend.updateMessages!(
+              ids.map((id) => ({ id, folderPath: movedTo })),
+              { moveTo: origin },
+            );
+            for (const id of ids) {
+              this.pendingMoves.delete(id);
+            }
           }
+          // WP 4.5: the restored bodies re-validate under their origins —
+          // evict so the next open re-reads.
+          void evictMessageCache([...origins.keys()]);
+          toast.ok("Move undone");
+        } catch (cause) {
+          toast.err(cause instanceof Error ? cause.message : "The undo failed — the messages stay where they are.");
+        } finally {
+          this.writeBusy = false;
+          void this.refresh();
+          this.scheduleRefresh(5_000);
+          this.scheduleSettleRefresh(20_000);
+          void useAccountsStore().refreshUnread();
         }
-        // WP 4.5: the restored bodies re-validate under their origins —
-        // evict so the next open re-reads.
-        void evictMessageCache([...origins.keys()]);
-        toast.ok("Move undone");
-      } catch (cause) {
-        toast.err(cause instanceof Error ? cause.message : "The undo failed — the entries stay where they are.");
-      } finally {
-        this.writeBusy = false;
-      }
-      void this.refresh();
-      this.scheduleRefresh(5_000);
-      this.scheduleSettleRefresh(20_000);
-      void useAccountsStore().refreshUnread();
+      });
     },
 
     /** WP 2.10: file the entries into their account's Archive — one move
@@ -1255,7 +1537,7 @@ export const useMailStore = defineStore("mail", {
     async archiveItems(items: MessageRef[]) {
       const accounts = useAccountsStore();
       const toast = useToastStore();
-      if (!this.actionsVisible || items.length === 0 || this.writeBusy) return;
+      if (!this.actionsVisible || items.length === 0) return;
       const byArchive = new Map<string, { folder: Folder; batch: MessageRef[] }>();
       const missing: MessageRef[] = [];
       for (const item of items) {
@@ -1277,7 +1559,7 @@ export const useMailStore = defineStore("mail", {
       }
       if (missing.length > 0) {
         toast.err(
-          `No Archive folder for ${missing.length} of ${items.length} — those ${missing.length === 1 ? "entry stays" : "entries stay"} where they are.`,
+          `No Archive folder for ${missing.length} of ${items.length} — those ${missing.length === 1 ? "message stays" : "messages stay"} where they are.`,
         );
       }
     },
@@ -1286,16 +1568,24 @@ export const useMailStore = defineStore("mail", {
 
     /**
      * Delete entries: Trash semantics via updateMessage { trash: true } —
-     * moved to Trash, recoverable via the Discarded section and the undo
-     * slip. Optimistic removal mirroring moveTo, with the same echo
-     * suppression and settle passes. Refused inside the Discarded scopes
-     * (WP 1.7): permanence there belongs to WP 7.3's explicit dialog.
+     * moved to Trash, recoverable via the undo slip. Optimistic removal
+     * mirroring moveTo, with the same echo suppression and settle passes,
+     * and the same write-queue serialization (P1 item 1). Refused inside
+     * the Discarded scopes (WP 1.7) — now with an honest toast instead of
+     * silence (P1 item 4); permanence there belongs to the explicit
+     * Empty dialog. P1 item 2: the open row advances to its neighbour
+     * like a move.
      */
     async deleteItems(items: MessageRef[], opts: { undoable?: boolean } = {}) {
       const backend = getBackend();
       const accounts = useAccountsStore();
-      if (!backend.updateMessages || items.length === 0 || this.writeBusy) return;
-      if (accounts.scopeIsDiscarded) return;
+      if (!backend.updateMessages || items.length === 0) return;
+      if (accounts.scopeIsDiscarded) {
+        useToastStore().err(
+          `Already in ${this.scopeLabel === "Folder" ? "Trash" : this.scopeLabel} — empty the folder to remove ${items.length === 1 ? "it" : "them"} permanently.`,
+        );
+        return;
+      }
       const toast = useToastStore();
       const accountsOf = items.map((item) => ({ item, trash: accounts.trashOfFolderPath(item.folderPath) }));
       const unknownTrash = accountsOf.filter((entry) => !entry.trash);
@@ -1304,7 +1594,11 @@ export const useMailStore = defineStore("mail", {
         return;
       }
       const deleting = new Set(items.map((i) => i.id));
-      if (this.selectedId && deleting.has(this.selectedId)) this.clearSelection();
+      const openDeletes = this.selectedId !== null && deleting.has(this.selectedId);
+      const advanceId = openDeletes
+        ? afterMoveTargetId(this.messages, this.selectedId, useSettingsStore().afterMoveSelect)
+        : null;
+      if (openDeletes) this.cancelMarkRead();
       if (this.selectMode) this.exitSelectMode();
 
       // Optimistic removal (descending so the captured indexes stay valid).
@@ -1326,39 +1620,50 @@ export const useMailStore = defineStore("mail", {
       }
       this.totalMatches = Math.max(0, this.totalMatches - originals.length);
 
-      this.writeBusy = true;
-      try {
-        const result = await backend.updateMessages(sentToTrash, { trash: true });
-        const deleted = result.updated - result.notFound.length;
-        if (deleted > 0) {
-          // WP 4.5: deleted bodies are stale in the offline cache.
-          void evictMessageCache(sentToTrash.map((item) => item.id));
-          const label = `Deleted ${deleted > 1 ? `${deleted} entries` : "entry"}`;
-          if (opts.undoable === false) {
-            toast.ok(label);
-          } else {
-            toast.okWithAction(label, { label: "Undo", run: () => this.undoDelete(origins) });
-          }
+      // P1 item 2: advance like a move (see moveTo).
+      if (openDeletes) {
+        this.selectedId = null;
+        this.resetThread();
+        if (advanceId) {
+          void this.select(advanceId, undefined, { route: "replace" });
+        } else {
+          useUiStore().syncRoute("replace", { messageId: undefined, viaMessage: undefined });
         }
-        if (result.notFound.length > 0) {
-          toast.err(`${result.notFound.length} not found — already moved?`);
-        }
-        if (result.warning) toast.err(`Note: ${result.warning}`);
-      } catch (cause) {
-        for (const { index, row } of originals.reverse()) {
-          this.messages.splice(index, 0, row);
-        }
-        this.totalMatches += originals.length;
-        for (const item of items) this.pendingMoves.delete(item.id);
-        toast.err(cause instanceof Error ? cause.message : "The delete was rolled back.");
-      } finally {
-        this.writeBusy = false;
       }
-      // Same settle discipline as a move: IMAP deletes settle asynchronously.
-      void this.refresh();
-      this.scheduleRefresh(5_000);
-      this.scheduleSettleRefresh(20_000);
-      void accounts.refreshUnread();
+
+      this.enqueueWrite("delete → Trash", async () => {
+        try {
+          const result = await backend.updateMessages!(sentToTrash, { trash: true });
+          const deleted = result.updated - result.notFound.length;
+          if (deleted > 0) {
+            // WP 4.5: deleted bodies are stale in the offline cache.
+            void evictMessageCache(sentToTrash.map((item) => item.id));
+            const label = `Moved ${deleted > 1 ? `${deleted} messages` : "message"} to Trash`;
+            if (opts.undoable === false) {
+              toast.ok(label);
+            } else {
+              toast.okWithAction(label, { label: "Undo", run: () => this.undoDelete(origins) });
+            }
+          }
+          if (result.notFound.length > 0) {
+            toast.err(`${result.notFound.length} not found — already moved?`);
+          }
+          if (result.warning) toast.err(`Note: ${result.warning}`);
+        } catch (cause) {
+          for (const { index, row } of originals.reverse()) {
+            this.messages.splice(index, 0, row);
+          }
+          this.totalMatches += originals.length;
+          for (const item of items) this.pendingMoves.delete(item.id);
+          toast.err(cause instanceof Error ? cause.message : "The delete was rolled back.");
+        } finally {
+          // Same settle discipline as a move: IMAP deletes settle async.
+          void this.refresh();
+          this.scheduleRefresh(5_000);
+          this.scheduleSettleRefresh(20_000);
+          void accounts.refreshUnread();
+        }
+      });
     },
 
     /** WP 7.2 undo: re-file the deleted ids from Trash back to their origin
@@ -1378,27 +1683,29 @@ export const useMailStore = defineStore("mail", {
         byOrigin.set(`${trash.path}\n${origin}`, ids);
       }
       this.writeBusy = true;
-      try {
-        for (const [key, ids] of byOrigin) {
-          const [trashPath, origin] = key.split("\n");
-          await backend.updateMessages(
-            ids.map((id) => ({ id, folderPath: trashPath! })),
-            { moveTo: origin! },
-          );
-          for (const id of ids) this.pendingMoves.delete(id);
+      this.enqueueWrite("undo delete", async () => {
+        try {
+          for (const [key, ids] of byOrigin) {
+            const [trashPath, origin] = key.split("\n");
+            await backend.updateMessages!(
+              ids.map((id) => ({ id, folderPath: trashPath! })),
+              { moveTo: origin! },
+            );
+            for (const id of ids) this.pendingMoves.delete(id);
+          }
+          // WP 4.5: the restored bodies re-validate under their origins.
+          void evictMessageCache([...origins.keys()]);
+          toast.ok("Delete undone");
+        } catch (cause) {
+          toast.err(cause instanceof Error ? cause.message : "The undo failed — the messages stay in Trash.");
+        } finally {
+          this.writeBusy = false;
+          void this.refresh();
+          this.scheduleRefresh(5_000);
+          this.scheduleSettleRefresh(20_000);
+          void accounts.refreshUnread();
         }
-        // WP 4.5: the restored bodies re-validate under their origins.
-        void evictMessageCache([...origins.keys()]);
-        toast.ok("Delete undone");
-      } catch (cause) {
-        toast.err(cause instanceof Error ? cause.message : "The undo failed — the entries stay in Trash.");
-      } finally {
-        this.writeBusy = false;
-      }
-      void this.refresh();
-      this.scheduleRefresh(5_000);
-      this.scheduleSettleRefresh(20_000);
-      void accounts.refreshUnread();
+      });
     },
 
     /** Create a folder inline from the move picker; the tree refetches and
@@ -1410,21 +1717,25 @@ export const useMailStore = defineStore("mail", {
       const trimmed = name.trim();
       if (!trimmed) return false;
       this.writeBusy = true;
-      try {
-        const result = await backend.createFolder(parentPath, trimmed);
-        await useAccountsStore().loadFolders();
-        toast.ok(
-          result.path
-            ? `Folder ${trimmed} created`
-            : `Folder ${trimmed} requested — appears when the server confirms`,
-        );
-        return true;
-      } catch (cause) {
-        toast.err(cause instanceof Error ? cause.message : "The folder could not be created.");
-        return false;
-      } finally {
-        this.writeBusy = false;
-      }
+      return new Promise<boolean>((resolve) => {
+        this.enqueueWrite(`create folder ${trimmed}`, async () => {
+          try {
+            const result = await backend.createFolder!(parentPath, trimmed);
+            await useAccountsStore().loadFolders();
+            toast.ok(
+              result.path
+                ? `Folder ${trimmed} created`
+                : `Folder ${trimmed} requested — appears when the server confirms`,
+            );
+            resolve(true);
+          } catch (cause) {
+            toast.err(cause instanceof Error ? cause.message : "The folder could not be created.");
+            resolve(false);
+          } finally {
+            this.writeBusy = false;
+          }
+        });
+      });
     },
 
     /* ---- WP 4.2: run the account's manually-run filters on the scope ---- */
@@ -1438,26 +1749,28 @@ export const useMailStore = defineStore("mail", {
       const folderPath = accounts.scopeFolder;
       if (typeof backend.runFilters !== "function" || !folderPath || this.writeBusy) return;
       this.writeBusy = true;
-      try {
-        const result = await backend.runFilters(folderPath);
-        const name = accounts.folderByPath(folderPath)?.name ?? "the folder";
-        if (result.warning) {
-          toast.err(`Note: ${result.warning}`);
-        } else {
-          const skipped = result.skipped?.length ?? 0;
-          toast.ok(
-            skipped > 0
-              ? `Filters ran on ${name} · ${skipped} rule${skipped === 1 ? "" : "s"} skipped — ${result.skipped!.slice(0, 2).join("; ")}`
-              : `Filters ran on ${name}`,
-          );
+      this.enqueueWrite("run filters", async () => {
+        try {
+          const result = await backend.runFilters!(folderPath);
+          const name = accounts.folderByPath(folderPath)?.name ?? "the folder";
+          if (result.warning) {
+            toast.err(`Note: ${result.warning}`);
+          } else {
+            const skipped = result.skipped?.length ?? 0;
+            toast.ok(
+              skipped > 0
+                ? `Filters ran on ${name} · ${skipped} rule${skipped === 1 ? "" : "s"} skipped — ${result.skipped!.slice(0, 2).join("; ")}`
+                : `Filters ran on ${name}`,
+            );
+          }
+          void this.refresh();
+          void accounts.refreshUnread();
+        } catch (cause) {
+          toast.err(cause instanceof Error ? cause.message : "The filter run failed.");
+        } finally {
+          this.writeBusy = false;
         }
-        void this.refresh();
-        void accounts.refreshUnread();
-      } catch (cause) {
-        toast.err(cause instanceof Error ? cause.message : "The filter run failed.");
-      } finally {
-        this.writeBusy = false;
-      }
+      });
     },
 
     /* ---- WP 4.5: apply read/flag to EVERY match of the current query ---- */
@@ -1523,7 +1836,7 @@ export const useMailStore = defineStore("mail", {
       try {
         const all = await this.collectAllMatching();
         if (all.length === 0) {
-          toast.ok("Nothing matched — nothing to file.");
+          toast.ok("Nothing matched");
           return;
         }
         let done = 0;
@@ -1534,7 +1847,7 @@ export const useMailStore = defineStore("mail", {
           this.matchAllProgress = `${done.toLocaleString()} of ${all.length.toLocaleString()}`;
         }
         const okLabel = patch.read === false ? "Marked unread" : patch.read ? "Marked read" : "Flagged";
-        toast.ok(`${okLabel} · ${all.length.toLocaleString()} entries`);
+        toast.ok(`${okLabel} · ${all.length.toLocaleString()} messages`);
         void this.refresh();
         this.scheduleSettleRefresh(5_000);
         void accounts.refreshUnread();
@@ -1617,6 +1930,9 @@ export const useMailStore = defineStore("mail", {
       this.listLoading = false;
       this.listAppending = false;
       // Boot/snapshot hydration renders in place at the top — no banner.
+      // The page's query identity is the boot query (the default recent
+      // view); the next refresh recomputes its key and compares.
+      this.shownQueryKey = queryKeyOf(this.buildArgs({}));
       this.pendingNewIds = [];
     },
 
@@ -1684,3 +2000,22 @@ export const useMailStore = defineStore("mail", {
     },
   },
 });
+
+/**
+ * The store's write queue (module-level — one FIFO per app instance,
+ * created lazily so Pinia is active when the pending counter lands).
+ */
+let writeQueue: ReturnType<typeof createWriteQueue> | null = null;
+
+function getWriteQueue(): ReturnType<typeof createWriteQueue> {
+  if (!writeQueue) {
+    writeQueue = createWriteQueue((pending) => {
+      try {
+        useMailStore().pendingWrites = pending;
+      } catch {
+        /* the store may not exist yet in early tests — the count catches up */
+      }
+    });
+  }
+  return writeQueue;
+}

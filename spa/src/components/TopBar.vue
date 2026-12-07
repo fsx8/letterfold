@@ -4,32 +4,110 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import IconGlyph, { type IconName } from "./IconGlyph.vue";
+import IconGlyph from "./IconGlyph.vue";
 import { vDismiss } from "../composables/dismiss";
 import LogoMark from "./ui/LogoMark.vue";
 import PushControl from "./PushControl.vue";
 import SaveSearchControl from "./SaveSearchControl.vue";
 import SearchOperatorHelp from "./SearchOperatorHelp.vue";
 import ThemeMenu from "./ThemeMenu.vue";
+import MoveMenu from "./MoveMenu.vue";
+import TagPicker from "./TagPicker.vue";
 import { clockTime, groupCount, listDate, senderName } from "../composables/format";
 import { getBackend } from "../api";
 import { connectionStatusLine, useConnectionHealth } from "../composables/connectionHealth";
-import { useDelayedFlag } from "../composables/pending";
-import { useAccountsStore } from "../stores/accounts";
-import { useComposeStore } from "../stores/compose";
 import { loadRecentDigest, trackLastVisit } from "../stores/boot";
 import { useMailStore } from "../stores/mail";
 import { useSearchesStore } from "../stores/searches";
 import { useConnectionStore } from "../stores/connection";
+import { useAccountsStore } from "../stores/accounts";
+import { useToastStore } from "../stores/toast";
 import { useUiStore } from "../stores/ui";
 import type { MessageSummary } from "../api/types";
 
 const ui = useUiStore();
 const mail = useMailStore();
-const accounts = useAccountsStore();
-const compose = useComposeStore();
 const searches = useSearchesStore();
 const connection = useConnectionStore();
+const accounts = useAccountsStore();
+const toast = useToastStore();
+
+/** P4 item 15 (B8): on phones inside the reader, the whole header
+ *  collapses to a slim app bar: Back · truncated subject · ⋯ overflow.
+ *  The PhoneNav bar owns prev/next; the reader's own ⋯ menu keeps the
+ *  actions. Server chrome (logo/status/unread/theme/gear/search) hides. */
+const phoneReaderChrome = computed(
+  () => ui.isPhone && ui.phoneView === "reader" && ui.activeView === "mail",
+);
+
+/** P4 item 15: Back mirrors PhoneNav's history-aware walk. */
+function readerBack() {
+  const state = window.history.state as { viaMessage?: boolean } | null;
+  if (state?.viaMessage) window.history.back();
+  else ui.backToList();
+}
+
+/** The app bar's compact position ("2 / 33"). */
+const positionLabel = computed(() =>
+  mail.selectedIndex >= 0 ? `${mail.selectedIndex + 1} / ${groupCount(mail.messages.length)}` : "",
+);
+
+/* ---- part 3 phone app bar: the reader's write actions, mirrored here
+ * because the app bar (back + archive/delete/more) is this component's
+ * chrome on phones. Same gates as ReaderPane's toolbar: actionsVisible
+ * for organize, canDelete + not-discarded for delete. The desktop kebab
+ * in ReaderPane keeps Export/Source/Print; this menu mirrors Export and
+ * Print (Message source stays a desktop surface — its overlay is the
+ * reader's). ---- */
+const phoneCurrentRef = computed(() => {
+  const detail = mail.selectedDetail;
+  if (!detail) return [];
+  return [{ id: detail.id, folderPath: mail.selectedSummary?.folderPath || detail.folderPath }];
+});
+const phoneCurrentRow = computed(() => {
+  const id = mail.selectedDetail?.id;
+  if (!id) return null;
+  return mail.messages.find((m) => m.id === id) ?? mail.threadSummaries.find((m) => m.id === id) ?? null;
+});
+const phoneIsRead = computed(() => phoneCurrentRow.value?.read ?? false);
+const phoneIsFlagged = computed(() => phoneCurrentRow.value?.flagged ?? false);
+function phoneToggleRead() {
+  void mail.setRead(phoneCurrentRef.value, !phoneIsRead.value);
+}
+function phoneToggleFlag() {
+  void mail.setFlagged(phoneCurrentRef.value, !phoneIsFlagged.value);
+}
+const phoneCanExport = computed(() => typeof getBackend().getMessageSource === "function");
+const phoneMoreMenu = ref<HTMLDetailsElement | null>(null);
+function phoneFromMore(action: () => void) {
+  phoneMoreMenu.value?.removeAttribute("open");
+  action();
+}
+function phonePrint() {
+  window.print();
+}
+async function phoneExportEml() {
+  const detail = mail.selectedDetail;
+  if (!detail || !phoneCanExport.value) return;
+  try {
+    const folderPath = mail.selectedSummary?.folderPath || detail.folderPath;
+    const { bytes } = await getBackend().getMessageSource!(detail.id, folderPath);
+    const name = `${detail.subject.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "message"}${detail.date ? ` — ${detail.date.slice(0, 10)}` : ""}.eml`;
+    const buffer = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(buffer).set(bytes);
+    const url = URL.createObjectURL(new Blob([buffer], { type: "message/rfc822" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = name;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    toast.ok(`Exported as ${name}`);
+  } catch (cause) {
+    toast.err(cause instanceof Error ? cause.message : "The export failed.");
+  }
+}
 
 /* The shared health probe (composables/connectionHealth.ts): the status
  * chip here and anything else read the same module-level answer. The
@@ -41,11 +119,20 @@ const { health, checking: healthChecking, checkHealth } = useConnectionHealth();
  *  (session-expired and stale-read states included). */
 const statusLine = computed(() => connectionStatusLine(connection, health.value));
 
-/* ---- WP 2.14: the search suggestions (combobox behavior on both the
- *  desktop and the phone input; the two rows never render together, so one
- *  shared state serves both). Order: saved searches, recents, then contact
- *  completions for from:/to:/cc: prefixes (RecipientField's debounced,
- *  seq-guarded pattern). ---- */
+/** 2026-12-10 quiet chrome: the chip renders only while a probe is in
+ *  flight or the last completed answer was not healthy. A connected
+ *  backend shows nothing; the ConnectionBanner owns the named failure
+ *  states below the header. Before the first probe lands (health null,
+ *  nothing in flight) the chip stays hidden rather than flashing a
+ *  false "Not connected". */
+const showStatusChip = computed(
+  () => healthChecking.value || (health.value !== null && !statusLine.value.ok),
+);
+
+/* ---- WP 2.14: the search suggestions (combobox behavior on the single
+ *  every-breakpoint search field). Order: saved searches, recents, then
+ *  contact completions for from:/to:/cc: prefixes (RecipientField's
+ *  debounced, seq-guarded pattern). ---- */
 
 interface Suggestion {
   kind: "saved" | "recent" | "contact";
@@ -57,8 +144,8 @@ interface Suggestion {
 const suggestOpen = ref(false);
 const suggestIndex = ref(-1);
 const suggestContacts = ref<Suggestion[]>([]);
-/** Which input owns the panel — null when focus is elsewhere. */
-const activeField = ref<"desktop" | "phone" | null>(null);
+/** Whether the (single, every-breakpoint) search field owns the panel. */
+const searchActive = ref(false);
 
 const suggestions = computed<Suggestion[]>(() => {
   const query = mail.searchText.trim();
@@ -94,7 +181,7 @@ let suggestSeq = 0;
 watch(
   () => mail.searchText,
   (text) => {
-    if (!activeField.value) {
+    if (!searchActive.value) {
       suggestOpen.value = false;
       suggestContacts.value = [];
       return;
@@ -111,7 +198,7 @@ watch(
     suggestTimer = setTimeout(async () => {
       try {
         const result = await getBackend().searchContacts(rest, 0);
-        if (seq !== suggestSeq || !activeField.value) return;
+        if (seq !== suggestSeq || !searchActive.value) return;
         suggestContacts.value = result.contacts.slice(0, 5).map((c) => ({
           kind: "contact" as const,
           label: c.displayName,
@@ -126,15 +213,15 @@ watch(
   },
 );
 
-function onSearchInput(event: Event, field: "desktop" | "phone") {
-  activeField.value = field;
+function onSearchInput(event: Event) {
+  searchActive.value = true;
   mail.setSearchText((event.target as HTMLInputElement).value);
   suggestOpen.value = ((event.target as HTMLInputElement).value ?? "").trim().length > 0;
   suggestIndex.value = -1;
 }
 
-function onFocusSearchField(field: "desktop" | "phone") {
-  activeField.value = field;
+function onFocusSearchField() {
+  searchActive.value = true;
   if (mail.searchText.trim()) {
     suggestOpen.value = true;
     suggestIndex.value = -1;
@@ -144,7 +231,7 @@ function onFocusSearchField(field: "desktop" | "phone") {
 function onBlurSearchField() {
   // Picks use @mousedown.prevent, so a click lands before the blur closes.
   suggestOpen.value = false;
-  activeField.value = null;
+  searchActive.value = false;
   suggestContacts.value = [];
   suggestIndex.value = -1;
 }
@@ -153,11 +240,11 @@ function onBlurSearchField() {
  *  it unmounts BEFORE the click lands, so it never eats a click meant for
  *  the register underneath (the panel overlays the list's first rows). */
 function onDocumentPointerdown(event: PointerEvent) {
-  if (!activeField.value) return;
+  if (!searchActive.value) return;
   const target = event.target as HTMLElement | null;
   if (target?.closest('[aria-label="Search mail"], [data-testid="search-suggest"]')) return;
   closeSuggest();
-  activeField.value = null;
+  searchActive.value = false;
 }
 
 onMounted(() => {
@@ -175,7 +262,7 @@ function closeSuggest() {
 }
 
 function pickSuggestion(suggestion: Suggestion) {
-  activeField.value = null;
+  searchActive.value = false;
   closeSuggest();
   mail.setSearchText(suggestion.insert);
 }
@@ -250,20 +337,20 @@ function openDigestRow(row: MessageSummary) {
 
 const searchInput = ref<HTMLInputElement | null>(null);
 
-/** Live unread: the locally reconciled rail tally. Read/flag toggles and
- *  folder refreshes land here immediately (applyPatch → refreshUnread), so
- *  the folio never waits on the 60 s poll. The SSE value seeds the baseline
- *  (seedFolio) and drives the late-arrival stamp — it never overrides the
- *  rail. With hidden accounts this is the honest number anyway: the rail
- *  counts visible accounts only. */
-const folioUnread = computed(() => accounts.registerUnread);
+/** P3 item 11: platform-aware modifier badge — ⌘K on Apple platforms,
+ *  Ctrl K elsewhere (feature-detected once at setup). */
+const isApplePlatform = (() => {
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  const platform = (nav.userAgentData?.platform ?? nav.platform ?? "").toLowerCase();
+  return /mac|iphone|ipad|ipod/.test(platform);
+})();
+const paletteBadge = isApplePlatform ? "⌘K" : "Ctrl K";
 
-/* The pending vocabulary: until the accounts walk lands, the folio shows a
- * skeleton chip instead of a lying "0" (delayed — a fast sidecar never
- * flickers it; composables/pending.ts). */
-const folioPending = useDelayedFlag(() => accounts.loading && accounts.accounts.length === 0);
+/* 2026-12-10: the global unread pill is retired — the rail's All-mail /
+ * account / folder rows carry the counts (live-reconciled there). The
+ * late-arrival stamp below stays: it is a transient, never a tally. */
 
-/** The folio flip: the last SSE arrival shows as a stamped correction for a while. */
+/** The arrival flip: the last SSE arrival shows as a stamped correction for a while. */
 const lateEntryVisible = ref(false);
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -290,34 +377,158 @@ function clearSearch() {
   searchInput.value?.focus();
 }
 
-/** Review #15: the phone overflow's Full-text row — toggles the mode and
+/** Review #15: the phone overflow's body-search row — toggles the mode and
  *  closes the little menu (the trigger element closes its own dropdown). */
 function toggleBodySearchFromMenu(event: Event) {
   mail.toggleBodySearch();
   (event.currentTarget as HTMLElement).closest("details")?.removeAttribute("open");
 }
-
-/* WP 6.1 (review #19): the posture legend — the one chip that names what
- * this session may do (the Settings capability matrix is the detail). It
- * survives the second edition as a quiet status element of the rebuilt
- * bar; phase4-check pins its place in the header. */
-const posture = computed<{ label: string; icon: IconName; hint: string }>(() => {
-  if (compose.canSend) {
-    return { label: "send enabled", icon: "forward", hint: "The add-on lists sendMail — the composer can send directly. Organize and drafts remain available." };
-  }
-  if (mail.actionsVisible && compose.entryVisible) {
-    return { label: "drafts enabled", icon: "compose", hint: "Drafts: compose, reply, reply-all and forward save drafts. Sending stays in Thunderbird." };
-  }
-  if (mail.actionsVisible) {
-    return { label: "organize enabled", icon: "folder-in", hint: "Organize: mark read/unread, flag, move to folder, create folder. Send and drafts stay in Thunderbird." };
-  }
-  return { label: "read-only view", icon: "book", hint: "File, flag and send live in Thunderbird." };
-});
 </script>
 
 <template>
   <header class="relative z-20" role="banner">
-    <nav class="flex h-14 items-center gap-2 px-3 md:h-16 md:gap-3 md:px-4">
+    <!-- P4 item 15 (B8): the slim reader app bar (phone reader only) —
+         Back · truncated subject · the existing reader ⋯ overflow lives in
+         the sheet, so this bar stays a pure navigation chrome. -->
+    <!-- part 3: ONE phone app bar — back · prev/next · position ·
+         archive · delete · more. No subject here (the reader prints it
+         once); no separate Back/Prev/Next bar below (PhoneNav steps
+         aside while reading; the reader's labelled bottom bar owns
+         Reply/Reply all/Forward). -->
+    <nav v-if="phoneReaderChrome" class="flex h-12 items-center gap-0.5 px-[var(--inset)]" aria-label="Reader">
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm btn-circle flex-none touch-target"
+        aria-label="Back to the list"
+        title="Back"
+        @click="readerBack"
+      >
+        <IconGlyph name="arrow-left" :size="18" />
+      </button>
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm btn-circle flex-none touch-target disabled:opacity-40"
+        :disabled="!mail.prevId"
+        aria-label="Previous message"
+        title="Previous message"
+        @click="mail.selectPrev()"
+      >
+        <IconGlyph name="chevron-left" :size="17" />
+      </button>
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm btn-circle flex-none touch-target disabled:opacity-40"
+        :disabled="!mail.nextId"
+        aria-label="Next message"
+        title="Next message"
+        @click="mail.selectNext()"
+      >
+        <IconGlyph name="chevron-right" :size="17" />
+      </button>
+      <span v-if="positionLabel" class="agate min-w-0 flex-1 text-center tabular" aria-hidden="true">{{ positionLabel }}</span>
+      <span v-else class="flex-1" aria-hidden="true" />
+      <template v-if="mail.actionsVisible && mail.selectedDetail">
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm btn-circle flex-none touch-target text-base-content/80 disabled:opacity-40"
+          aria-label="Archive this message"
+          title="Archive — moves to this account's Archive folder"
+          data-testid="phone-archive-button"
+          :disabled="mail.writeBusy"
+          @click="mail.archiveItems(phoneCurrentRef)"
+        >
+          <IconGlyph name="archive" :size="17" />
+        </button>
+        <button
+          v-if="mail.canDelete && !accounts.scopeIsDiscarded"
+          type="button"
+          class="btn btn-ghost btn-sm btn-circle flex-none touch-target text-base-content/80 hover:text-error disabled:opacity-40"
+          aria-label="Delete this message (moves to Trash)"
+          title="Delete — moves to Trash"
+          :disabled="mail.writeBusy"
+          @click="mail.deleteItems(phoneCurrentRef)"
+        >
+          <IconGlyph name="trash" :size="17" />
+        </button>
+      </template>
+      <details v-if="mail.selectedDetail" ref="phoneMoreMenu" v-dismiss class="dropdown dropdown-end flex-none">
+        <summary
+          class="btn btn-ghost btn-sm btn-circle touch-target text-base-content/80"
+          aria-label="More actions"
+          title="More actions"
+        >
+          <IconGlyph name="dots" :size="17" />
+        </summary>
+        <div class="dropdown-content z-40 mt-1 w-60 rounded-[var(--radius-box)] border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]" role="menu" aria-label="More message actions">
+          <button
+            type="button"
+            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60 disabled:opacity-40"
+            role="menuitem"
+            :disabled="!mail.prevId"
+            @click.prevent="phoneFromMore(() => mail.selectPrev())"
+          >
+            <IconGlyph name="chevron-left" :size="14" />
+            Previous message
+          </button>
+          <button
+            type="button"
+            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60 disabled:opacity-40"
+            role="menuitem"
+            :disabled="!mail.nextId"
+            @click.prevent="phoneFromMore(() => mail.selectNext())"
+          >
+            <IconGlyph name="chevron-right" :size="14" />
+            Next message
+          </button>
+          <template v-if="mail.actionsVisible">
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
+              role="menuitem"
+              @click.prevent="phoneFromMore(phoneToggleRead)"
+            >
+              <IconGlyph :name="phoneIsRead ? 'mail' : 'mail-open'" :size="14" />
+              {{ phoneIsRead ? "Mark unread" : "Mark read" }}
+            </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
+              role="menuitem"
+              @click.prevent="phoneFromMore(phoneToggleFlag)"
+            >
+              <IconGlyph name="flag" :size="14" />
+              {{ phoneIsFlagged ? "Remove flag" : "Flag" }}
+            </button>
+            <div class="flex items-center px-1 py-0.5">
+              <MoveMenu :items="phoneCurrentRef" label="Move" />
+            </div>
+            <div class="flex items-center px-1 py-0.5">
+              <TagPicker :items="phoneCurrentRef" :disabled="mail.writeBusy" />
+            </div>
+          </template>
+          <button
+            v-if="phoneCanExport"
+            type="button"
+            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
+            role="menuitem"
+            @click.prevent="phoneFromMore(phoneExportEml)"
+          >
+            <IconGlyph name="download" :size="14" />
+            Export as .eml
+          </button>
+          <button
+            type="button"
+            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
+            role="menuitem"
+            @click.prevent="phoneFromMore(phonePrint)"
+          >
+            <IconGlyph name="print" :size="14" />
+            Print
+          </button>
+        </div>
+      </details>
+    </nav>
+    <nav v-else class="flex h-14 items-center gap-2 px-[var(--inset)] md:h-16 md:gap-3">
       <!-- the rail drawer toggle (the rail owns folders below lg) -->
       <button
         class="btn btn-ghost btn-sm btn-circle touch-target flex-none lg:hidden"
@@ -327,35 +538,29 @@ const posture = computed<{ label: string; icon: IconName; hint: string }>(() => 
         <IconGlyph :name="ui.railDrawerOpen ? 'close' : 'menu'" :size="18" class="text-base-content/70" />
       </button>
 
-      <!-- the wordmark: name + mark (the masthead-rule stub retired with
-           the second edition) -->
-      <div class="flex flex-none items-center gap-2" aria-hidden="true">
-        <LogoMark :size="24" />
-        <span class="hidden text-[15px] font-bold tracking-tight sm:inline">Talaria</span>
+      <!-- the wordmark block occupies the rail's width at lg+ (--rail-width),
+           so the header and the shell's left column share one vertical
+           rule. Hidden on phones: the row there is menu + search + gear. -->
+      <div class="hidden flex-none items-center gap-2.5 md:flex lg:w-[var(--rail-width)]" aria-hidden="true">
+        <LogoMark :size="26" />
+        <span class="text-[16px] font-bold tracking-tight">Talaria</span>
       </div>
 
-      <!-- the drafts composer entry (below lg only — at lg+ the rail owns
-           the compose pill) -->
-      <button
-        v-if="compose.entryVisible"
-        type="button"
-        class="btn btn-primary btn-sm h-8 gap-1.5 rounded-full px-2.5 md:px-3 lg:hidden"
-        title="New message — saves as a draft (C)"
-        @click="compose.openNew()"
-      >
-        <IconGlyph name="compose" :size="14" />
-        <span class="hidden md:inline">Compose</span>
-        <span class="md:hidden">New</span>
-      </button>
+      <!-- Compose carries no header button any more (2026-12-10): the
+           rail's solid primary owns it at lg+, the drawer at md–lg, and
+           the phone FAB (App.vue) below md. -->
 
-      <!-- search: one honest pill. Operators pass through to the sidecar;
-           `/` focuses, ⌘K is the palette's badge. `relative` anchors the
-           suggestion panel to THIS wrapper (review fix, Greptile P2: the
-           kebab regroup dropped it, so `inset-x-0 top-full` stretched the
-           panel across the whole header). -->
-      <div class="relative hidden min-w-[140px] max-w-[560px] flex-1 items-center md:flex">
-        <label
-          class="input relative h-11 w-full min-w-0 items-center gap-0 rounded-full border-transparent bg-base-300/45 pl-10 pr-4 shadow-none focus-within:border-primary/40"
+      <!-- search: ONE pill at every breakpoint — menu + pill + gear on a
+           phone, wordmark + pill + theme/gear on desktop. Operators pass
+           through to the sidecar; `/` focuses, ⌘K is the palette's badge.
+           `relative` anchors the suggestion panel to THIS wrapper (review
+           fix, Greptile P2: without it `inset-x-0 top-full` stretched the
+           panel across the whole header). The pill is a div, not a label:
+           the trailing controls are real buttons/popovers, and a label
+           would forward their clicks into the input. -->
+      <div class="relative min-w-0 max-w-[720px] flex-1">
+        <div
+          class="input search-pill relative h-11 w-full min-w-0 items-center gap-1 rounded-full border-transparent bg-base-300/45 pr-1.5 shadow-none transition-colors"
         >
           <IconGlyph
             name="search"
@@ -366,31 +571,64 @@ const posture = computed<{ label: string; icon: IconName; hint: string }>(() => 
             id="talaria-search"
             ref="searchInput"
             type="search"
-            class="grow bg-transparent px-1 text-[14px]"
-            placeholder="Search mail — from:, subject:, participant:@domain…"
+            class="search-input grow min-w-0 bg-transparent pl-8 pr-1 text-[14px]"
+            placeholder="Search mail"
             aria-label="Search mail"
             role="combobox"
             aria-autocomplete="list"
-            :aria-expanded="activeField === 'desktop' && suggestOpen && suggestions.length > 0"
+            :aria-expanded="searchActive && suggestOpen && suggestions.length > 0"
             :value="mail.searchText"
-            @input="onSearchInput($event, 'desktop')"
-            @focus="onFocusSearchField('desktop')"
+            @input="onSearchInput($event)"
+            @focus="onFocusSearchField()"
             @blur="onBlurSearchField"
             @keydown="onSearchKeydown"
           />
+          <!-- the trailing cluster, INSIDE the field: keep-search (only
+               with a query), operator help (md+), the phone body-search
+               overflow (only with a query), clear — or the palette
+               badge when the field is idle -->
+          <span v-if="mail.searchText.trim()" class="flex flex-none items-center">
+            <SaveSearchControl />
+          </span>
+          <span class="hidden flex-none items-center md:flex">
+            <SearchOperatorHelp />
+          </span>
+          <details v-if="mail.searchText" v-dismiss class="dropdown dropdown-end flex-none md:hidden">
+            <summary
+              class="btn btn-ghost btn-sm btn-circle m-0.5 list-none [&::-webkit-details-marker]:hidden"
+              aria-label="More search options"
+              title="More search options"
+            >
+              <IconGlyph name="menu" :size="14" />
+            </summary>
+            <div class="dropdown-content z-30 mt-1 w-56 rounded-box border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]" role="menu" aria-label="Search options">
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
+                :class="mail.bodySearch ? 'bg-primary/10 font-medium' : 'text-base-content/70'"
+                role="menuitemcheckbox"
+                :aria-checked="mail.bodySearch"
+                title="Search message bodies — via the index; slower"
+                @click.prevent="toggleBodySearchFromMenu"
+              >
+                <IconGlyph name="search" :size="13" />
+                Search message bodies
+              </button>
+            </div>
+          </details>
           <button
             v-if="mail.searchText"
-            class="btn btn-ghost btn-xs btn-circle flex-none"
+            class="btn btn-ghost btn-xs btn-circle touch-target flex-none [--hit-inset:-6px]"
             aria-label="Clear search"
             @click="clearSearch"
           >
             <IconGlyph name="close" :size="13" />
           </button>
-          <span v-else class="kbd kbd-sm pointer-events-none absolute right-3 hidden font-sans text-xs lg:inline-flex">⌘K</span>
-        </label>
+          <span v-else class="kbd kbd-sm pointer-events-none mr-1.5 hidden flex-none font-sans text-xs lg:inline-flex">{{ paletteBadge }}</span>
+        </div>
         <!-- WP 2.14: the suggestion panel (combobox listbox) -->
         <div
-          v-if="activeField === 'desktop' && suggestOpen && suggestions.length > 0"
+          v-if="searchActive && suggestOpen && suggestions.length > 0"
           class="absolute inset-x-0 top-full z-30 overflow-hidden rounded-box border border-base-300 bg-base-100 py-1 shadow-[0_8px_28px_var(--sheet-shadow)]"
           role="listbox"
           aria-label="Search suggestions"
@@ -418,49 +656,33 @@ const posture = computed<{ label: string; icon: IconName; hint: string }>(() => 
         </div>
       </div>
 
-      <!-- Full text: the body-search mode toggle (kept beside the search —
-           it changes what the query means, stage2 pins the interaction).
-           Item C: icon-only; the title text keeps the pinned "Full text"
-           stem, aria-label names it, .touch-target keeps the hit floor. -->
-      <button
-        type="button"
-        class="btn btn-ghost btn-sm hidden h-9 w-9 flex-none rounded-full p-0 md:inline-flex touch-target"
-        :class="mail.bodySearch ? 'bg-primary/10 !text-current' : 'text-base-content/70'"
-        :aria-pressed="mail.bodySearch"
-        :aria-label="'Full text'"
-        :disabled="!mail.searchText"
-        title="Full text — searches bodies via the index; slower. Needs a search term."
-        @click="mail.toggleBodySearch()"
-      >
-        <IconGlyph name="file-text" :size="16" />
-      </button>
-      <!-- Save-search + operator help: desktop-only (review fix, Greptile
-           P2 — they sat outside the md-only search wrapper and duplicated
-           the phone rows). `md:contents` keeps them in the nav's flex flow
-           at md+ with no wrapper box. -->
-      <div class="hidden md:contents">
-        <SaveSearchControl />
-        <SearchOperatorHelp />
-      </div>
-
-      <!-- folio: date, live unread tally, late-entries stamp. The stamp
-           stays above md — on phones the arrival toast carries the news
-           and the bar must never clip the theme control. -->
+      <!-- right cluster: theme + settings are the permanent residents;
+           everything else here is conditional (status chip only when a
+           probe runs or the last answer failed, the digest only when new
+           mail arrived since the last visit, the late-arrival stamp for
+           12 s). The body-search toggle lives as a labelled chip in the
+           list head while a query is active (P3 item 12); on phones its
+           overflow rides inside the search pill instead. -->
       <div class="ml-auto flex min-w-0 flex-none items-center gap-1.5 md:gap-2">
-        <!-- item C: the connection status chip (moved up from the rail
-             footer) — dot + line + the re-check control, exact copy parity.
-             Before the folio so the tally pill stays at the visual end of
-             the cluster. On phones the line truncates to the dot. -->
+        <!-- item C: the connection status chip — CONDITIONAL since the
+             2026-12-10 overhaul (showStatusChip): it appears only while a
+             probe is in flight or the last answer was unhealthy, with the
+             exact copy parity of the old always-on chip. Desktop only;
+             on phones the ConnectionBanner below the header names the
+             failure states. -->
         <span
-          class="flex min-w-0 flex-none items-center gap-1.5 rounded-full border border-base-300 bg-base-100 px-2 py-1"
+          v-if="showStatusChip"
+          class="hidden min-w-0 flex-none items-center gap-1.5 rounded-full border border-base-300 bg-base-100 px-2 py-1 md:flex"
           :title="statusLine.label"
+          data-testid="status-chip"
+          role="status"
         >
           <span
             class="status flex-none"
             :class="healthChecking ? 'status-neutral' : statusLine.ok ? 'status-success' : 'status-error'"
             aria-hidden="true"
           />
-          <span class="agate hidden max-w-[16ch] truncate lg:inline">{{ statusLine.label }}</span>
+          <span class="agate hidden max-w-[16ch] truncate lg:inline">{{ healthChecking ? "Checking…" : statusLine.label }}</span>
           <span class="sr-only">{{ statusLine.label }}</span>
           <button
             type="button"
@@ -472,18 +694,11 @@ const posture = computed<{ label: string; icon: IconName; hint: string }>(() => 
             <IconGlyph name="refresh" :size="12" :class="healthChecking ? 'animate-spin' : ''" />
           </button>
         </span>
-        <!-- WP 6.1: the posture legend — icon-only since the compaction
-             (item C); phase4 reads "drafts enabled" from the header's
-             textContent, which the sr-only span keeps in the DOM. -->
-        <span
-          class="badge badge-ghost badge-sm hidden gap-1 !font-normal md:inline-flex touch-target [--hit-inset:-6px]"
-          :title="posture.hint"
-        >
-          <IconGlyph :name="posture.icon" :size="14" class="text-base-content/70" />
-          <span class="sr-only">{{ posture.label }}</span>
-        </span>
-        <!-- WP 1.9: the "new since last visit" slip -->
-        <details v-if="digest.rows.length > 0" ref="digestMenu" v-dismiss class="dropdown dropdown-end">
+        <!-- P3 item 11 (B3/A13): the posture badge retired — the
+             capability story lives in Settings → Diagnostics only. -->
+        <!-- WP 1.9: the "new since last visit" slip (md+ only — the phone
+             header row is menu + search + gear, nothing else) -->
+        <details v-if="digest.rows.length > 0" ref="digestMenu" v-dismiss class="dropdown dropdown-end hidden md:block">
           <summary
             class="badge badge-soft badge-primary agate cursor-pointer list-none gap-1 !font-semibold"
             :aria-label="`${digest.rows.length} messages arrived since your last visit`"
@@ -507,30 +722,10 @@ const posture = computed<{ label: string; icon: IconName; hint: string }>(() => 
               </span>
             </button>
             <p v-if="digest.rows.length > 8" class="agate px-2 pb-1 pt-1 text-base-content/65">
-              and {{ digest.rows.length - 8 }} more — newest first in the register.
+              and {{ digest.rows.length - 8 }} more — newest first in the list.
             </p>
           </div>
         </details>
-        <!-- folio pending: the tally chip's own shape while the accounts
-             walk runs — never a false "0" -->
-        <span
-          v-if="folioPending"
-          class="skeleton h-[26px] w-16 rounded-full"
-          aria-hidden="true"
-          data-testid="folio-pending"
-        />
-        <span
-          v-else-if="accounts.accounts.length > 0"
-          class="flex items-center gap-1.5 rounded-full border border-base-300 bg-base-100 px-2.5 py-1"
-          title="Unread across all accounts (Trash and Junk excluded)"
-        >
-          <span class="unread-dot" aria-hidden="true" />
-          <span class="tabular text-[12px] font-semibold">{{ groupCount(folioUnread) }}</span>
-          <!-- round 2 finding 6b: the bare number carried no context — the
-               word rides along from md up; the phone keeps the compact chip -->
-          <span class="agate hidden md:inline">unread</span>
-          <span class="sr-only">unread messages</span>
-        </span>
         <span
           v-if="lateEntryVisible && lateDelta > 0"
           :key="mail.lastMailEventAt"
@@ -540,114 +735,24 @@ const posture = computed<{ label: string; icon: IconName; hint: string }>(() => 
           <IconGlyph name="mail" :size="12" />
           +{{ lateDelta }} · {{ clockTime(mail.lastMailEvent!.ts) }}
         </span>
-        <PushControl />
-        <ThemeMenu />
+        <PushControl class="hidden md:inline-flex" />
+        <!-- P3 item 11: the theme button is desktop-only chrome —
+             phones reach Theme in Settings (and the palette). -->
+        <ThemeMenu class="hidden md:block" />
+        <!-- the gear: on phones it is the row's third resident (menu +
+             search + gear); at md+ it shares the cluster with Theme. -->
         <button
           type="button"
-          class="btn btn-ghost btn-sm btn-square h-8 w-8 flex-none rounded-full"
+          class="btn btn-ghost btn-sm btn-square touch-target inline-flex h-9 w-9 flex-none rounded-full [--hit-inset:-4px]"
           :class="ui.activeView === 'settings' ? 'bg-primary/10 text-primary' : 'text-base-content/70'"
           :aria-current="ui.activeView === 'settings' ? 'page' : undefined"
           aria-label="Settings"
           title="Settings"
           @click="ui.openView('settings')"
         >
-          <IconGlyph name="gear" :size="15" />
+          <IconGlyph name="gear" :size="16" />
         </button>
       </div>
     </nav>
-
-    <!-- phone: full-width search row -->
-    <div class="relative px-3 pb-2 pt-1 md:hidden">
-      <div class="relative flex w-full items-center">
-        <label
-          class="input relative h-10 min-w-0 flex-1 items-center gap-0 rounded-full border-transparent bg-base-300/45 pl-10 pr-4 shadow-none focus-within:border-primary/40"
-        >
-          <IconGlyph
-            name="search"
-            :size="16"
-            class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-base-content/55"
-          />
-          <input
-            id="talaria-search-phone"
-            type="search"
-            class="grow bg-transparent px-1 text-[14px]"
-            placeholder="Search mail — from:, subject:…"
-            aria-label="Search mail"
-            role="combobox"
-            aria-autocomplete="list"
-            :aria-expanded="activeField === 'phone' && suggestOpen && suggestions.length > 0"
-            :value="mail.searchText"
-            @input="onSearchInput($event, 'phone')"
-            @focus="onFocusSearchField('phone')"
-            @blur="onBlurSearchField"
-            @keydown="onSearchKeydown"
-          />
-          <button
-            v-if="mail.searchText"
-            class="btn btn-ghost btn-xs btn-circle flex-none"
-            aria-label="Clear search"
-            @click="clearSearch"
-          >
-            <IconGlyph name="close" :size="13" />
-          </button>
-        </label>
-        <!-- WP 2.14: the suggestion panel (phone row) -->
-        <div
-          v-if="activeField === 'phone' && suggestOpen && suggestions.length > 0"
-          class="absolute inset-x-0 top-full z-30 overflow-hidden rounded-box border border-base-300 bg-base-100 py-1 shadow-[0_8px_28px_var(--sheet-shadow)]"
-          role="listbox"
-          aria-label="Search suggestions"
-          data-testid="search-suggest"
-        >
-          <button
-            v-for="(suggestion, index) in suggestions"
-            :key="suggestion.kind + suggestion.insert"
-            type="button"
-            role="option"
-            :aria-selected="index === suggestIndex"
-            class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
-            :class="index === suggestIndex ? 'bg-base-300/60' : ''"
-            @mousedown.prevent="pickSuggestion(suggestion)"
-            @mousemove="suggestIndex = index"
-          >
-            <IconGlyph
-              :name="suggestion.kind === 'contact' ? 'people' : suggestion.kind === 'saved' ? 'bookmark' : 'search'"
-              :size="12"
-              class="flex-none text-base-content/55"
-            />
-            <span class="min-w-0 flex-1 truncate">{{ suggestion.label }}</span>
-            <span class="agate max-w-[16ch] flex-none truncate text-base-content/65">{{ suggestion.detail }}</span>
-          </button>
-        </div>
-        <SaveSearchControl />
-        <SearchOperatorHelp />
-        <!-- review #15: the phone search row keeps its width — Full text
-             (a text button that squeezed the query mid-token) lives in
-             this overflow, reachable whenever a term is typed -->
-        <details v-if="mail.searchText" v-dismiss class="dropdown dropdown-end flex-none md:hidden">
-          <summary
-            class="btn btn-ghost btn-sm btn-circle m-0.5 list-none [&::-webkit-details-marker]:hidden"
-            aria-label="More search options"
-            title="More search options"
-          >
-            <IconGlyph name="menu" :size="14" />
-          </summary>
-          <div class="dropdown-content z-30 mt-1 w-56 rounded-box border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]" role="menu" aria-label="Search options">
-            <button
-              type="button"
-              class="flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
-              :class="mail.bodySearch ? 'bg-primary/10 font-medium active-rule' : 'text-base-content/70'"
-              role="menuitemcheckbox"
-              :aria-checked="mail.bodySearch"
-              title="Full text — searches bodies via the index; slower"
-              @click.prevent="toggleBodySearchFromMenu"
-            >
-              <IconGlyph name="search" :size="13" />
-              Full text (bodies)
-            </button>
-          </div>
-        </details>
-      </div>
-    </div>
   </header>
 </template>

@@ -15,6 +15,7 @@ import { ACCOUNT_PALETTE_SIZE, parseUnsubscribeInfo } from "./real-backend";
 import { base64ToBytes } from "./mime";
 import { fetchMessagePayload } from "./body-cache";
 import { useSettingsStore } from "../stores/settings";
+import { PartialUpdateError } from "../stores/mail";
 import type {
   Account,
   AttachmentInfo,
@@ -1289,8 +1290,12 @@ export function __talariaMockArrive(options?: { scoped?: boolean }): void {
 
 export interface MockBackendOptions {
   /** Overrides the probe fixture (tests/harnesses). Filtered against the
-   *  seam's hard-forbidden list; the default stays the live mirror. */
+   *  seam's hard-forbidden list; the default stays the honest mirror. */
   tools?: string[];
+  /** P2 item 9: fail updateMessages AFTER this many applied items,
+   *  throwing a PartialUpdateError carrying the applied ids. Undefined =
+   *  never fails. Tests-only injection of the chunked-batch failure. */
+  failUpdatesAfter?: number;
 }
 
 export function createMockBackend(options: MockBackendOptions = {}): MailBackend {
@@ -2073,7 +2078,18 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
       let updated = 0;
       const notFound: string[] = [];
       let warning: string | undefined;
+      // P2 item 9: the applied ids so far — an injected failure throws a
+      // PartialUpdateError carrying them, mirroring the real backend's
+      // chunked-batch contract (the store rolls back only the rest).
+      const appliedIds: string[] = [];
+      const failAfter = options.failUpdatesAfter;
       for (const item of items) {
+        if (failAfter !== undefined && appliedIds.length >= failAfter) {
+          throw new PartialUpdateError(
+            "Demo batch failure — everything before this applied.",
+            appliedIds,
+          );
+        }
         const row = compiled.messages.get(item.id);
         if (!row || row.summary.folderPath !== item.folderPath) {
           notFound.push(item.id);
@@ -2117,6 +2133,7 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
           row.summary.tags = [...tags];
         }
         updated += 1;
+        appliedIds.push(item.id);
       }
       recomputeTallies();
       lastUnread = countUnread();

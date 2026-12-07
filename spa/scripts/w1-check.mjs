@@ -58,8 +58,16 @@ async function discoverTestFolder() {
 const TEST_PATH = await discoverTestFolder();
 result.steps.testFolder = "discovered";
 
+/* The rail's All-mail tally (the header folio pill retired 2026-12-10). */
 const folioText = () =>
-  page.$eval("header span.tabular", (el) => el.textContent?.trim()).catch(() => null);
+  page
+    .evaluate(() => {
+      const btn = [...document.querySelectorAll("aside button")].find((b) =>
+        (b.textContent ?? "").trim().startsWith("All mail"),
+      );
+      return btn?.querySelector("span.tabular")?.textContent?.trim() ?? null;
+    })
+    .catch(() => null);
 let victimSubject = "";
 /** The moved/restored mail's OWN row (by subject) — never "whatever row is
  *  first": after the sidebar reorder the register shows needle-matching
@@ -259,7 +267,7 @@ for (let attempt = 0; attempt < 3 && !moveFeedback; attempt++) {
       toastSeen = await page
         .$eval(".toast", (el) => el.textContent?.trim().slice(0, 80))
         .catch(() => "");
-      if (toastSeen.includes("Filed entry under")) moveFeedback = true;
+      if (/Moved (?:\d+ )?messages? to /.test(toastSeen)) moveFeedback = true;
     }
     if (!moveFeedback) {
       const count = await page

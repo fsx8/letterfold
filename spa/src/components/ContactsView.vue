@@ -135,8 +135,8 @@ function composeTo() {
 <template>
   <section class="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Contacts">
     <!-- page head -->
-    <div class="flex h-10 flex-none items-center gap-2 border-b border-base-300 px-3">
-      <h2 class="flex-none text-[15px] font-semibold tracking-[-0.01em]">Contacts</h2>
+    <div class="flex min-h-12 flex-none flex-wrap items-center gap-2 border-b border-base-300 px-[var(--inset)] py-1.5">
+      <h2 class="flex-none text-[18px] font-semibold tracking-[-0.01em]">Contacts</h2>
       <!-- the re-search line rides the tally's slot (nothing inside the
            300 ms window) -->
       <span v-if="searchPending" class="pending-line flex-none" role="status" data-testid="contacts-pending">
@@ -179,13 +179,13 @@ function composeTo() {
            over the loaded page; the search field covers everything beyond) -->
       <div
         v-if="contacts.books.length > 1 || availableInitials.length > 0"
-        class="flex flex-none flex-wrap items-center gap-1 border-b border-base-300 px-3 py-1"
+        class="flex flex-none flex-wrap items-center gap-1 border-b border-base-300 px-[var(--inset)] py-1.5"
       >
         <button
           v-if="contacts.books.length > 1"
           type="button"
           class="badge h-6 cursor-pointer px-2 agate"
-          :class="contacts.activeBook === null ? 'bg-primary/10 !text-current font-medium active-rule' : 'badge-ghost text-base-content/70'"
+          :class="contacts.activeBook === null ? 'bg-primary/10 !text-current font-medium' : 'badge-ghost text-base-content/70'"
           :aria-pressed="contacts.activeBook === null"
           @click="contacts.setBook(null)"
         >
@@ -197,7 +197,7 @@ function composeTo() {
           :key="book.id"
           type="button"
           class="badge h-6 cursor-pointer px-2 agate"
-          :class="contacts.activeBook === book.id ? 'bg-primary/10 !text-current font-medium active-rule' : 'badge-ghost text-base-content/70'"
+          :class="contacts.activeBook === book.id ? 'bg-primary/10 !text-current font-medium' : 'badge-ghost text-base-content/70'"
           :aria-pressed="contacts.activeBook === book.id"
           :title="book.name"
           @click="contacts.setBook(book.id)"
@@ -218,7 +218,7 @@ function composeTo() {
             type="button"
             class="inline-flex h-7 w-[13px] cursor-pointer items-center justify-center rounded-sm agate touch-target [--hit-inset:-8px]"
             :class="initialFilter === letter
-              ? 'bg-primary/10 !text-current font-medium active-rule'
+              ? 'bg-primary/10 !text-current font-medium'
               : availableInitials.includes(letter)
                 ? 'text-base-content/70 hover:bg-base-300/50'
                 : 'pointer-events-none opacity-30'"
@@ -291,7 +291,7 @@ function composeTo() {
             v-for="contact in visibleContacts"
             :key="contact.id"
             class="grid w-full grid-cols-[32px_1fr] items-center gap-x-2 border-b border-base-300 px-3 py-2 text-left"
-            :class="contacts.selectedId === contact.id ? 'bg-base-300/70' : 'hover:bg-base-300/50'"
+            :class="contacts.selectedId === contact.id ? 'bg-primary/10' : 'hover:bg-base-300/50'"
             role="option"
             :aria-selected="contacts.selectedId === contact.id"
             @click="contacts.select(contact.id)"
@@ -362,7 +362,7 @@ function composeTo() {
           <p class="text-[13px] text-base-content/70">{{ contacts.detailError }}</p>
         </div>
 
-        <article v-else-if="contacts.selectedDetail" class="record-sheet mx-2 my-2 rounded-field px-5 py-4 md:mx-2">
+        <article v-else-if="contacts.selectedDetail" class="record-sheet mx-2 my-2 rounded-[var(--radius-box)] border border-base-300 px-5 py-4 md:mx-2">
           <div class="flex items-center gap-3">
             <span
               class="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-base-300 text-[14px] font-bold text-base-content/70"
@@ -409,7 +409,7 @@ function composeTo() {
           <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-base-300 pt-3">
             <!-- the full-width line above the buttons: a long book name
                  must never wrap three lines inside the squeezed flex box -->
-            <span class="agate w-full min-w-0 truncate sm:w-auto sm:max-w-[60%] sm:flex-1" :title="contacts.selectedDetail.addressBookName">Filed under {{ contacts.selectedDetail.addressBookName }}</span>
+            <span class="agate w-full min-w-0 truncate sm:w-auto sm:max-w-[60%] sm:flex-1" :title="contacts.selectedDetail.addressBookName">In {{ contacts.selectedDetail.addressBookName }}</span>
             <!-- WP 2.18: compose-to (the sheet's Send stays probe-gated) -->
             <button
               v-if="compose.entryVisible && (contacts.selectedDetail.emails.length > 0 || contacts.selectedDetail.email)"
@@ -424,7 +424,7 @@ function composeTo() {
             <button
               v-if="contacts.selectedDetail.emails.length > 0"
               class="btn btn-outline btn-sm h-7 gap-1 px-2.5"
-              title="Show all mail from this contact in the register"
+              title="Show all mail from this contact"
               @click="showMail"
             >
               <IconGlyph name="search" :size="13" />
@@ -433,7 +433,7 @@ function composeTo() {
             <button
               v-if="domainOf"
               class="btn btn-ghost btn-sm h-7 gap-1 px-2.5 text-base-content/70"
-              :title="`Search every record from @${domainOf}`"
+              :title="`Search every message from @${domainOf}`"
               @click="searchDomain"
             >
               <IconGlyph name="people" :size="13" />

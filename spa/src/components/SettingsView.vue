@@ -17,9 +17,8 @@ import { useCapabilitiesStore } from "../stores/capabilities";
 import { useComposeStore } from "../stores/compose";
 import { useMailStore } from "../stores/mail";
 import { useToastStore } from "../stores/toast";
-import { useSettingsStore, type AccountLabelMode, type Density, type ReaderTextScale, type SearchScope } from "../stores/settings";
+import { useSettingsStore, type AccountLabelMode, type AfterMoveSelect, type Density, type ReaderTextScale, type SearchScope, type SwipeAction } from "../stores/settings";
 import { isSessionExpiredError, useConnectionStore } from "../stores/connection";
-import { themeEntry } from "../theming";
 import { useUiStore } from "../stores/ui";
 
 /**
@@ -177,10 +176,10 @@ const TOOL_GROUPS: Array<{ label: string; rows: ToolRow[] }> = [
     rows: [
       { name: "listAccounts", label: "List accounts" },
       { name: "listFolders", label: "List folders" },
-      { name: "searchMessages", label: "Search the register" },
-      { name: "getMessage", label: "Read a record" },
-      { name: "getMessages", label: "Batch-read records" },
-      { name: "getRecentMessages", label: "Recent entries digest" },
+      { name: "searchMessages", label: "Search messages" },
+      { name: "getMessage", label: "Read a message" },
+      { name: "getMessages", label: "Batch-read messages" },
+      { name: "getRecentMessages", label: "Recent messages digest" },
       { name: "getAccountAccess", label: "Account access" },
     ],
   },
@@ -298,6 +297,21 @@ const densities: Array<{ value: Density; label: string; hint: string }> = [
   { value: "compact", label: "Compact", hint: "Tighter rows, previews hidden" },
 ];
 
+/* ---- P1 item 2: after-move selection + P4 item 17: swipe actions ---- */
+
+const afterMoveModes: Array<{ value: AfterMoveSelect; label: string; hint: string }> = [
+  { value: "next", label: "Next message", hint: "Walk down the list as you triage (at the end: the previous row)" },
+  { value: "previous", label: "Previous message", hint: "Walk upward after acting" },
+  { value: "list", label: "Back to the list", hint: "Close the reader after acting" },
+];
+
+const swipeActions: Array<{ value: SwipeAction; label: string }> = [
+  { value: "archive", label: "Archive" },
+  { value: "delete", label: "Delete (Trash)" },
+  { value: "read", label: "Read / unread" },
+  { value: "none", label: "Nothing" },
+];
+
 /* ---- Tier 2 (WP 2.23) ---- */
 
 const proseScales: Array<{ value: ReaderTextScale; label: string; hint: string }> = [
@@ -310,8 +324,8 @@ const proseScales: Array<{ value: ReaderTextScale; label: string; hint: string }
 
 const scopeModes: Array<{ value: SearchScope; label: string; hint: string }> = [
   { value: "all", label: "All mail", hint: "Every visible account — Trash and Junk skipped. The default." },
-  { value: "account", label: "Current account", hint: "Whatever the register rail has selected" },
-  { value: "folder", label: "Current folder", hint: "The folder the rail is filed under (All mail when none)" },
+  { value: "account", label: "Current account", hint: "Whatever the rail has selected" },
+  { value: "folder", label: "Current folder", hint: "The folder the rail shows (All mail when none)" },
 ];
 
 /* ---- WP 4.3: the push enrichment opt-in (a push-capable backend only) ---- */
@@ -388,40 +402,44 @@ const posture = computed<"read-only" | "organize" | "organize-drafts" | "organiz
   return compose.available && settings.showComposer ? "organize-drafts" : "organize";
 });
 
-/* ---- Item 6 (owner feedback): the Appearance group COLLAPSES by
- *  default; its summary names the current choices so the collapsed card
- *  still answers "what am I looking at". ---- */
-const appearanceOpen = ref(false);
+/* ---- P5 item 19 (B7): Appearance renders EXPANDED like its sibling
+ *  cards (the collapsed-with-summary pattern is retired). ---- */
 
-const densityLabel = computed(() => densities.find((d) => d.value === settings.density)?.label ?? settings.density);
-const themeName = computed(() => themeEntry(settings.resolvedThemeId)?.name ?? settings.resolvedThemeId);
-const appearanceSummary = computed(
-  () => `Theme: ${themeName.value} · Density: ${densityLabel.value}`,
-);
+/** P3 item 11: the one-line capability headline (was the header badge's
+ *  sr-only text; phase4 pins its new home here). */
+const postureLine = computed(() => {
+  if (compose.canSend) return "Session posture: send enabled — the composer can send directly; organize and drafts remain available.";
+  if (mail.actionsVisible && compose.entryVisible) return "Session posture: drafts enabled — compose, reply, reply-all and forward save drafts; sending stays in Thunderbird.";
+  if (mail.actionsVisible) return "Session posture: organize enabled — mark read/unread, flag, move, create folder; send and drafts stay in Thunderbird.";
+  return "Session posture: read-only view — organize, drafts and send stay in Thunderbird.";
+});
+
 </script>
 
 <template>
   <section class="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Settings">
     <!-- page head -->
-    <div class="flex h-10 flex-none items-center gap-2 border-b border-base-300 px-3">
+    <div class="flex min-h-12 flex-none items-center gap-2 border-b border-base-300 px-[var(--inset)]">
       <button
         type="button"
         class="btn btn-ghost btn-sm gap-1 px-2 lg:hidden"
-        aria-label="Back to the register"
+        aria-label="Back to mail"
         @click="ui.openView('mail')"
       >
         <IconGlyph name="arrow-left" :size="14" />
       </button>
-      <h2 class="flex-none text-[15px] font-semibold tracking-[-0.01em]">Settings</h2>
+      <h2 class="flex-none text-[18px] font-semibold tracking-[-0.01em]">Settings</h2>
       <span class="badge badge-ghost badge-sm agate ml-auto font-normal">
         v{{ appVersion }}
       </span>
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth">
-      <div class="mx-auto flex w-full max-w-[920px] gap-8 px-4 pb-10 pt-4">
+      <div class="flex w-full gap-4 px-[var(--inset)] pb-10 pt-4 lg:gap-6">
         <!-- the sticky section nav (second edition): sections are titled
-             panels, the nav answers "where can I what?" at a glance -->
+             panels, the nav answers "where can I what?" at a glance.
+             P5 item 19 (B7): the nav hugs the panel's left padding (no
+             extra 400 px gutter at 1440); content runs ~720px wide. -->
         <nav class="sticky top-4 hidden h-fit w-40 flex-none flex-col gap-0.5 lg:flex" aria-label="Settings sections">
           <button
             v-for="section in settingsSections"
@@ -434,22 +452,14 @@ const appearanceSummary = computed(
             {{ section.label }}
           </button>
         </nav>
-        <div class="flex w-full min-w-0 flex-col">
-        <!-- Appearance — COLLAPSED by default (item 6): the summary names
-             the current theme and density so the closed card still says
-             what it holds. -->
-        <details id="settings-appearance" class="card scroll-mt-4 border border-base-300 bg-base-100" :open="appearanceOpen || undefined" data-testid="appearance-group">
-          <summary
-            class="card-body cursor-pointer list-none gap-1 p-4 md:p-5 [&::-webkit-details-marker]:hidden"
-            aria-label="Appearance — expand or collapse"
-            @click.prevent="appearanceOpen = !appearanceOpen"
-          >
+        <div class="flex w-full min-w-0 max-w-[880px] flex-col">
+        <!-- Appearance — expanded like its siblings (P5 item 19, B7). -->
+        <div id="settings-appearance" class="card scroll-mt-4 border border-base-300 bg-base-100" data-testid="appearance-group">
+          <div class="card-body gap-1 p-4 md:p-5">
             <div class="flex items-center gap-2">
-              <IconGlyph name="chevron-down" :size="13" :class="appearanceOpen ? '' : '-rotate-90'" class="text-base-content/55 transition-transform" />
               <h3 class="card-title flex-1 text-[13px] font-semibold">Appearance</h3>
             </div>
-            <p class="agate pl-6 text-base-content/65" data-testid="appearance-summary">{{ appearanceSummary }}</p>
-          </summary>
+          </div>
           <div class="card-body gap-4 border-t border-base-300 p-4 md:p-5">
             <!-- theme -->
             <fieldset class="space-y-2">
@@ -462,7 +472,7 @@ const appearanceSummary = computed(
             <!-- account labels -->
             <fieldset class="space-y-2">
               <legend class="text-[12.5px] font-medium">Account labels</legend>
-              <p class="agate">How accounts are named in the register rail.</p>
+              <p class="agate">How accounts are named in the rail.</p>
               <div class="space-y-1.5">
                 <label
                   v-for="mode in labelModes"
@@ -470,7 +480,7 @@ const appearanceSummary = computed(
                   class="flex cursor-pointer items-start gap-2.5 rounded-field border px-3 py-2 transition-colors"
                   :class="
                     settings.accountLabelMode === mode.value
-                      ? 'border-base-300 bg-primary/10 active-rule'
+                      ? 'border-base-300 bg-primary/10'
                       : 'border-base-300 hover:bg-base-300/50'
                   "
                 >
@@ -502,7 +512,7 @@ const appearanceSummary = computed(
                   class="flex cursor-pointer items-center gap-2.5 rounded-field border px-3 py-2 transition-colors"
                   :class="
                     settings.density === option.value
-                      ? 'border-base-300 bg-primary/10 active-rule'
+                      ? 'border-base-300 bg-primary/10'
                       : 'border-base-300 hover:bg-base-300/50'
                   "
                 >
@@ -585,7 +595,7 @@ const appearanceSummary = computed(
               />
             </label>
           </div>
-        </details>
+        </div>
 
         <!-- Reading & mail (item 6): the reader and the actions the
              register offers, one group. -->
@@ -596,7 +606,7 @@ const appearanceSummary = computed(
             <!-- WP 2.23: the reader's prose scale — the register never scales -->
             <fieldset class="space-y-2">
               <legend class="text-[12.5px] font-medium">Reading text size</legend>
-              <p class="agate">Scales the reader and composer body only — the register keeps its columns.</p>
+              <p class="agate">Scales the reader and composer body only — the message list keeps its size.</p>
               <div class="flex flex-wrap gap-2">
                 <label
                   v-for="option in proseScales"
@@ -604,7 +614,7 @@ const appearanceSummary = computed(
                   class="flex cursor-pointer items-center gap-2.5 rounded-field border px-3 py-2 transition-colors"
                   :class="
                     settings.readerTextScale === option.value
-                      ? 'border-base-300 bg-primary/10 active-rule'
+                      ? 'border-base-300 bg-primary/10'
                       : 'border-base-300 hover:bg-base-300/50'
                   "
                 >
@@ -626,6 +636,40 @@ const appearanceSummary = computed(
 
             <hr class="border-base-300" />
 
+            <!-- P1 item 2: where the selection lands after the open message
+                 moves away (move / delete / archive). -->
+            <fieldset class="space-y-2">
+              <legend class="text-[12.5px] font-medium">After moving or deleting the open message</legend>
+              <p class="agate">What the reader shows next — the neighbour keeps the triage going.</p>
+              <div class="space-y-1.5">
+                <label
+                  v-for="mode in afterMoveModes"
+                  :key="mode.value"
+                  class="flex cursor-pointer items-start gap-2.5 rounded-field border px-3 py-2 transition-colors"
+                  :class="
+                    settings.afterMoveSelect === mode.value
+                      ? 'border-base-300 bg-primary/10'
+                      : 'border-base-300 hover:bg-base-300/50'
+                  "
+                >
+                  <input
+                    class="radio radio-primary radio-sm mt-0.5"
+                    type="radio"
+                    name="talaria-after-move-select"
+                    :value="mode.value"
+                    :checked="settings.afterMoveSelect === mode.value"
+                    @change="settings.setAfterMoveSelect(mode.value)"
+                  />
+                  <span class="min-w-0">
+                    <span class="block text-[12.5px] font-medium">{{ mode.label }}</span>
+                    <span class="agate block">{{ mode.hint }}</span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+
+            <hr class="border-base-300" />
+
             <fieldset class="space-y-2" :disabled="!mail.canOrganize">
               <legend class="sr-only">Organize actions</legend>
 
@@ -634,7 +678,7 @@ const appearanceSummary = computed(
               >
                 <span class="min-w-0">
                   <span class="block text-[12.5px] font-medium">Mark as read on open</span>
-                  <span class="agate block">Opening a record files it as read after a moment; if that fails it simply stays unread.</span>
+                  <span class="agate block">Opened messages are marked read after a moment; if that fails they stay unread.</span>
                 </span>
                 <input
                   class="toggle toggle-primary toggle-sm flex-none"
@@ -682,6 +726,36 @@ const appearanceSummary = computed(
                   @change="settings.setShowComposer(($event.target as HTMLInputElement).checked)"
                 />
               </label>
+
+              <!-- P4 item 17: the phone swipe actions, per direction. -->
+              <div class="flex flex-wrap items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2">
+                <span class="min-w-0">
+                  <span class="block text-[12.5px] font-medium">Swipe left (archive by default)</span>
+                  <span class="agate block">The action a phone row's left swipe commits.</span>
+                </span>
+                <select
+                  class="select select-sm h-8 w-44 flex-none border-base-300"
+                  :value="settings.swipeLeft"
+                  aria-label="Swipe left action"
+                  @change="settings.setSwipeAction('swipeLeft', (($event.target as HTMLSelectElement).value) as SwipeAction)"
+                >
+                  <option v-for="action in swipeActions" :key="action.value" :value="action.value">{{ action.label }}</option>
+                </select>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2">
+                <span class="min-w-0">
+                  <span class="block text-[12.5px] font-medium">Swipe right (read/unread by default)</span>
+                  <span class="agate block">The action a phone row's right swipe commits.</span>
+                </span>
+                <select
+                  class="select select-sm h-8 w-44 flex-none border-base-300"
+                  :value="settings.swipeRight"
+                  aria-label="Swipe right action"
+                  @change="settings.setSwipeAction('swipeRight', (($event.target as HTMLSelectElement).value) as SwipeAction)"
+                >
+                  <option v-for="action in swipeActions" :key="action.value" :value="action.value">{{ action.label }}</option>
+                </select>
+              </div>
             </fieldset>
 
             <div v-if="!mail.canOrganize" class="alert alert-soft py-2.5" role="note">
@@ -691,25 +765,8 @@ const appearanceSummary = computed(
               </span>
             </div>
 
-            <div v-else class="alert alert-soft py-2.5" role="note">
-              <IconGlyph :name="compose.available && settings.showComposer ? 'compose' : 'folder-in'" :size="16" class="text-base-content/55" />
-              <span class="text-[12.5px]">
-                <template v-if="compose.available && settings.showComposer">
-                  <strong class="font-semibold">Organize and drafts are on</strong> — moves, folders,
-                  flags, delete-to-Trash and draft composition from the register and the reader.
-                  {{
-                    capabilities.hasTool("sendMail")
-                      ? "Send is live: the composer hands mail to Thunderbird directly."
-                      : "Sending follows what the Thunderbird add-on lists — where it doesn't list send, the composer stays drafts-only."
-                  }}
-                </template>
-                <template v-else>
-                  <strong class="font-semibold">Organize is on</strong> — moves, folders and
-                  flags are available from the register and the reader. Deletion remains
-                  Thunderbird-only: trash, junk and drafts are never offered as move targets.
-                </template>
-              </span>
-            </div>
+            <!-- P5 item 19: the redundant "Organize and drafts are on…"
+                 callout retired — the three toggles say what they do. -->
           </div>
         </div>
 
@@ -721,7 +778,7 @@ const appearanceSummary = computed(
 
             <fieldset class="space-y-2">
               <legend class="text-[12.5px] font-medium">Search scope</legend>
-              <p class="agate">Where a typed query is filed — the chip next to the results shows it.</p>
+              <p class="agate">Where searches look — the chip next to the results shows it.</p>
               <div class="space-y-1.5">
                 <label
                   v-for="mode in scopeModes"
@@ -729,7 +786,7 @@ const appearanceSummary = computed(
                   class="flex cursor-pointer items-start gap-2.5 rounded-field border px-3 py-2 transition-colors"
                   :class="
                     settings.searchScope === mode.value
-                      ? 'border-base-300 bg-primary/10 active-rule'
+                      ? 'border-base-300 bg-primary/10'
                       : 'border-base-300 hover:bg-base-300/50'
                   "
                 >
@@ -767,7 +824,7 @@ const appearanceSummary = computed(
             >
               <span class="min-w-0">
                 <span class="block text-[12.5px] font-medium">Always load remote images</span>
-                <span class="agate block">Render external images in every record without asking. Tracking pixels declared at 2 px or smaller are never requested; pixels that only reveal their size on load are removed from the record.</span>
+                <span class="agate block">Render external images in every message without asking. Tracking pixels declared at 2 px or smaller are never requested; pixels that only reveal their size on load are removed from the message.</span>
               </span>
               <input
                 class="toggle toggle-primary toggle-sm flex-none"
@@ -795,8 +852,8 @@ const appearanceSummary = computed(
             </label>
 
             <p class="agate">
-              Default: images are blocked per record with a “Load images” button —
-              consent lasts for the session, then the record asks again.
+              Default: images are blocked per message with a “Load images” button —
+              consent lasts for the session, then the message asks again.
             </p>
 
             <!-- Owner decision (item 7): the per-sender-domain whitelist —
@@ -829,13 +886,13 @@ const appearanceSummary = computed(
               </div>
               <p class="agate text-base-content/65">
                 Exact domain match only — github.com never covers mail.github.com.
-                Removing an entry asks for consent again on the next record.
+                Removing a domain asks for consent again on the next message.
               </p>
             </div>
             <p v-else class="agate text-base-content/65">
-              No sender is remembered yet — “Always allow from …” in the record sheet
+              No sender is remembered yet — “Always allow from …” in the message view
               adds a domain here. Its images then load without asking, tracked pixels
-              included; remove an entry to ask again.
+              included; remove a domain to ask again.
             </p>
 
             <!-- WP 4.3: the push enrichment opt-in (count-only is the default) -->
@@ -846,7 +903,7 @@ const appearanceSummary = computed(
             >
               <span class="min-w-0">
                 <span class="block text-[12.5px] font-medium">Sender and subject in push notifications</span>
-                <span class="agate block">Push notifications normally carry an unread count only. Turn this on to include the sender and subject — this text is visible on the lock screen before you unlock the device. Clicking the notification opens that record.</span>
+                <span class="agate block">Push notifications normally carry an unread count only. Turn this on to include the sender and subject — this text is visible on the lock screen before you unlock the device. Clicking the notification opens that message.</span>
               </span>
               <input
                 class="toggle toggle-primary toggle-sm flex-none"
@@ -859,7 +916,7 @@ const appearanceSummary = computed(
             </label>
             <p v-if="canRichPush" class="agate">
               Default: count only. The choice applies to this browser's push subscription
-              and updates the stored record right away.
+              and updates the stored choice right away.
             </p>
 
             <!-- WP 4.5: the offline body cache opt-in (privacy: bodies
@@ -869,20 +926,20 @@ const appearanceSummary = computed(
               class="flex cursor-pointer items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
             >
               <span class="min-w-0">
-                <span class="block text-[12.5px] font-medium">Keep opened records for offline</span>
-                <span class="agate block">Opened records stay readable without a connection (PWA on a phone, flaky links). The record texts persist in this browser's profile storage — up to 100 entries, oldest evicted. Filing or deleting a record clears its copy; switching this off clears all of them.</span>
+                <span class="block text-[12.5px] font-medium">Keep opened messages for offline</span>
+                <span class="agate block">Opened messages stay readable without a connection (PWA on a phone, flaky links). The message texts persist in this browser's profile storage — up to 100 messages, oldest evicted. Moving or deleting a message clears its copy; switching this off clears all of them.</span>
               </span>
               <input
                 class="toggle toggle-primary toggle-sm flex-none"
                 type="checkbox"
                 :checked="settings.offlineBodyCache"
-                :aria-label="settings.offlineBodyCache ? 'Opened records are kept for offline' : 'Opened records are not kept offline'"
+                :aria-label="settings.offlineBodyCache ? 'Opened messages are kept for offline' : 'Opened messages are not kept offline'"
                 data-testid="offline-body-toggle"
                 @change="settings.setOfflineBodyCache(($event.target as HTMLInputElement).checked)"
               />
             </label>
             <p class="agate">
-              Default: off — records always come from the register. The cache holds the
+              Default: off — messages always come from the server. The cache holds the
               records as Thunderbird stored them; image consent still applies on every
               render, online and offline.
             </p>
@@ -896,7 +953,7 @@ const appearanceSummary = computed(
             <h3 class="card-title text-[13px] font-semibold">Incoming rules</h3>
             <p class="agate">
               The mail filters Thunderbird applies on arrival — the ones marked
-              “manual” answer the register’s “Run filters” button.
+              “manual” answer the list head’s “Run filters” button.
             </p>
 
             <div class="overflow-x-auto">
@@ -950,7 +1007,7 @@ const appearanceSummary = computed(
           <div class="card-body gap-4 p-4 md:p-5">
             <h3 class="card-title text-[13px] font-semibold">Accounts</h3>
             <p class="agate">
-              Hidden accounts drop out of the rail, the register and the tallies —
+              Hidden accounts drop out of the rail, the message list and the tallies —
               in this browser only. Thunderbird keeps indexing them; a search or
               the live tally can still surface their mail elsewhere. Every
               per-account choice below is stored on this device — the sidecar
@@ -1032,7 +1089,7 @@ const appearanceSummary = computed(
                         type="button"
                         class="btn btn-ghost btn-xs h-5 agate"
                         :aria-pressed="overrideHue(account) === undefined"
-                        :class="overrideHue(account) === undefined ? 'bg-primary/10 font-medium active-rule' : 'text-base-content/70'"
+                        :class="overrideHue(account) === undefined ? 'bg-primary/10 font-medium' : 'text-base-content/70'"
                         title="Auto — the palette color this account was assigned"
                         @click="settings.setAccountOverride(account.id, { hue: undefined })"
                       >
@@ -1048,7 +1105,7 @@ const appearanceSummary = computed(
                         type="button"
                         class="btn btn-ghost btn-xs h-7 agate"
                         :aria-pressed="!overrideIcon(account)"
-                        :class="!overrideIcon(account) ? 'bg-primary/10 font-medium active-rule' : 'text-base-content/70'"
+                        :class="!overrideIcon(account) ? 'bg-primary/10 font-medium' : 'text-base-content/70'"
                         title="Auto — detect the provider from the address"
                         @click="settings.setAccountOverride(account.id, { icon: undefined })"
                       >
@@ -1058,7 +1115,7 @@ const appearanceSummary = computed(
                         type="button"
                         class="btn btn-ghost btn-xs h-7 agate"
                         :aria-pressed="overrideIcon(account) === 'letter'"
-                        :class="overrideIcon(account) === 'letter' ? 'bg-primary/10 font-medium active-rule' : 'text-base-content/70'"
+                        :class="overrideIcon(account) === 'letter' ? 'bg-primary/10 font-medium' : 'text-base-content/70'"
                         title="Always the initial letter on the color chip"
                         @click="settings.setAccountOverride(account.id, { icon: 'letter' })"
                       >
@@ -1071,7 +1128,7 @@ const appearanceSummary = computed(
                         class="btn btn-ghost btn-xs h-7 w-7 p-0"
                         :aria-pressed="overrideIcon(account) === provider"
                         :aria-label="`${PROVIDER_NAMES[provider]} icon for ${settings.accountLabel(account)}`"
-                        :class="overrideIcon(account) === provider ? 'bg-primary/10 active-rule' : ''"
+                        :class="overrideIcon(account) === provider ? 'bg-primary/10' : ''"
                         :title="PROVIDER_NAMES[provider]"
                         @click="setIcon(account, provider)"
                       >
@@ -1092,7 +1149,7 @@ const appearanceSummary = computed(
                         type="button"
                         class="btn btn-xs join-item agate"
                         :aria-pressed="markReadState(account) === state"
-                        :class="markReadState(account) === state ? 'bg-primary/10 font-medium active-rule' : 'text-base-content/70'"
+                        :class="markReadState(account) === state ? 'bg-primary/10 font-medium' : 'text-base-content/70'"
                         @click="setMarkRead(account, state)"
                       >
                         {{ state === "default" ? "Default" : state === "on" ? "On" : "Off" }}
@@ -1157,13 +1214,13 @@ const appearanceSummary = computed(
                 />
                 <span class="min-w-0 flex-1 text-[12.5px]">
                   <template v-if="isMock">
-                    Demo register — the data lives in this browser tab's memory; nothing
+                    Demo data — the mail lives in this browser tab's memory; nothing
                     talks to Thunderbird.
                   </template>
                   <template v-else-if="health?.commonpost?.reachable">
                     The Thunderbird bridge answers. <span class="tabular text-base-content/70">Checked {{ healthAge }}.</span>
                   </template>
-                  <template v-else-if="health">The Thunderbird bridge is not answering — the register reads stale copies where it has them.</template>
+                  <template v-else-if="health">The Thunderbird bridge is not answering — saved copies are shown where they exist.</template>
                   <template v-else>Checking the connection…</template>
                 </span>
                 <button
@@ -1246,7 +1303,7 @@ const appearanceSummary = computed(
                  honest tool names (review #19: no tier codes, no jargon
                  chips — the top bar's posture chip is the one legend). -->
             <div>
-              <h3 class="mb-1 text-[13px] font-semibold">What this register may do</h3>
+              <h3 class="mb-1 text-[13px] font-semibold">What this session may do</h3>
               <p class="agate mb-2">
                 Read, organize, compose and delete — each row lights up when the
                 Thunderbird add-on lists the tool. Anything turned off there stays off here.
@@ -1296,10 +1353,18 @@ const appearanceSummary = computed(
               <p v-else-if="capabilities.probeFailed" class="agate">
                 The capability probe could not be read — the matrix stays empty rather than guessing.
               </p>
-              <p v-else class="agate" role="status">Asking the register what it may do…</p>
+              <p v-else class="agate" role="status">Checking what Thunderbird allows…</p>
             </div>
 
             <hr class="border-base-300" />
+
+            <!-- P3 item 11: the header's posture badge retired — the
+                 session's capability headline lives HERE (one place). -->
+            <div class="space-y-1">
+              <p class="agate" data-testid="diagnostics-posture">
+                {{ postureLine }}
+              </p>
+            </div>
 
             <!-- the honest posture notes (the About card, folded in; the
                  version badge lives in the page head) -->

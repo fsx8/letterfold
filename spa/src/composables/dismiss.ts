@@ -55,10 +55,18 @@ function closeAll() {
 }
 
 /** True while an overlay owns the keyboard — exactly App.vue's Escape
- *  chain (composer → palette → shortcuts → rail drawer → phone reader). */
-function overlayOwnsKeyboard(): boolean {
+ *  chain (composer → palette → shortcuts → rail drawer → phone reader).
+ *  P5 item 21 (A11): an open dropdown INSIDE the phone reader is the
+ *  exception — it closes on Escape BEFORE the reader's back action, so
+ *  a panel under the reader section exempts its own Escape from the
+ *  blanket phone-reader claim (the next press reaches the back action). */
+function overlayOwnsKeyboard(target: EventTarget | null): boolean {
   const ui = useUiStore();
   const compose = useComposeStore();
+  if (ui.phoneView === "reader" && target instanceof Node && ui.activeView === "mail") {
+    const reader = document.querySelector('section[aria-label="Message reader"]');
+    if (reader?.contains(target)) return false;
+  }
   return (
     compose.open ||
     ui.paletteOpen ||
@@ -79,7 +87,7 @@ function onDocumentPointerdown(event: PointerEvent) {
 
 function onDocumentKeydown(event: KeyboardEvent) {
   if (event.key !== "Escape" || tracked.size === 0) return;
-  if (overlayOwnsKeyboard()) return;
+  if (overlayOwnsKeyboard(event.target)) return;
   const open = [...tracked].filter((el) => el.open);
   if (open.length === 0) return;
   const target = topMost && open.includes(topMost) ? topMost : open[open.length - 1]!;
