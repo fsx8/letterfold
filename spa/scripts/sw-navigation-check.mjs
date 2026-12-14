@@ -27,8 +27,8 @@
  * Runs its own origin server on :5177. Zero page errors expected.
  */
 import { spawnSync } from "node:child_process";
-import { createServer } from "node:http";
 import { readFileSync, readdirSync, statSync } from "node:fs";
+import { createServer } from "node:http";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -50,7 +50,11 @@ function findChrome() {
     join(process.env.HOME ?? "/root", ".cache", "ms-playwright");
   for (const entry of readdirSync(cacheRoot)) {
     if (!entry.startsWith("chromium-")) continue;
-    for (const arch of ["chrome-linux64", "chrome-linux", "chrome-linux-arm64"]) {
+    for (const arch of [
+      "chrome-linux64",
+      "chrome-linux",
+      "chrome-linux-arm64",
+    ]) {
       try {
         readdirSync(join(cacheRoot, entry, arch));
         return join(cacheRoot, entry, arch, "chrome");
@@ -63,7 +67,7 @@ function findChrome() {
 }
 
 /* ---- the mock build (self-contained, like offline-body-check) ---- */
-const build = spawnSync("pnpm", ["exec", "vite", "build", "--logLevel", "warn"], {
+const build = spawnSync("pnpm", ["exec", "vp", "build", "--logLevel", "warn"], {
   cwd: spaDir,
   env: { ...process.env, VITE_BACKEND: "mock" },
   stdio: "inherit",
@@ -92,7 +96,9 @@ const origin = createServer((req, res) => {
   const path = decodeURIComponent(new URL(req.url, BASE).pathname);
   if (path === "/login") {
     res.writeHead(200, { "content-type": MIME[".html"] });
-    res.end('<html><body data-testid="access-login"><p>Sign in to continue</p></body></html>');
+    res.end(
+      '<html><body data-testid="access-login"><p>Sign in to continue</p></body></html>',
+    );
     return;
   }
   if (path === "/protected") {
@@ -108,7 +114,9 @@ const origin = createServer((req, res) => {
     const timer = setTimeout(() => {
       if (!res.destroyed && !res.writableEnded) {
         res.writeHead(200, { "content-type": MIME[".html"] });
-        res.end('<html><body data-testid="stall-responded">too late</body></html>');
+        res.end(
+          '<html><body data-testid="stall-responded">too late</body></html>',
+        );
       }
     }, 30_000);
     timer.unref?.();
@@ -124,11 +132,21 @@ const origin = createServer((req, res) => {
     // nonce 1; a network-first reload must show 2, 3, … — the old
     // CacheFirst shell would repeat 1 forever.
     nonce += 1;
-    res.writeHead(200, { "content-type": MIME[".html"], "cache-control": "no-cache" });
-    res.end(indexHtml.replace("</head>", `<meta name="${MARKER}" content="${nonce}"></head>`));
+    res.writeHead(200, {
+      "content-type": MIME[".html"],
+      "cache-control": "no-cache",
+    });
+    res.end(
+      indexHtml.replace(
+        "</head>",
+        `<meta name="${MARKER}" content="${nonce}"></head>`,
+      ),
+    );
     return;
   }
-  res.writeHead(200, { "content-type": MIME[extname(target)] ?? "application/octet-stream" });
+  res.writeHead(200, {
+    "content-type": MIME[extname(target)] ?? "application/octet-stream",
+  });
   res.end(readFileSync(target));
 });
 function statSyncSafe(p) {
@@ -146,10 +164,13 @@ const browser = await chromium.launch({
   executablePath: findChrome(),
   args: ["--no-sandbox"],
 });
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const context = await browser.newContext({
+  viewport: { width: 1440, height: 900 },
+});
 const page = await context.newPage();
 page.on("pageerror", (err) => {
-  if (!isBenignPageError(String(err))) result.errors.push(String(err).slice(0, 140));
+  if (!isBenignPageError(String(err)))
+    result.errors.push(String(err).slice(0, 140));
 });
 
 /* ---- 1. install + control ---- */
@@ -157,9 +178,12 @@ await page.goto(BASE, { waitUntil: "networkidle" });
 let controlled = false;
 for (let attempt = 0; attempt < 3 && !controlled; attempt++) {
   try {
-    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, {
-      timeout: attempt === 0 ? 30_000 : 15_000,
-    });
+    await page.waitForFunction(
+      () => navigator.serviceWorker.controller !== null,
+      {
+        timeout: attempt === 0 ? 30_000 : 15_000,
+      },
+    );
     controlled = true;
   } catch {
     if (attempt < 2) await page.reload({ waitUntil: "networkidle" });
@@ -170,9 +194,12 @@ if (!controlled) {
   process.exit(1);
 }
 result.steps.swControlsPage = true;
-await page.waitForFunction(() => navigator.serviceWorker.ready.then(() => true), {
-  timeout: 30_000,
-});
+await page.waitForFunction(
+  () => navigator.serviceWorker.ready.then(() => true),
+  {
+    timeout: 30_000,
+  },
+);
 
 const nonceOf = () =>
   page
@@ -203,7 +230,9 @@ const loginShown = await page
     return false;
   });
 result.steps.loginRedirectRenders = loginShown;
-await page.screenshot({ path: join(SHOTS, "sw-login-not-masked.png") }).catch(() => {});
+await page
+  .screenshot({ path: join(SHOTS, "sw-login-not-masked.png") })
+  .catch(() => {});
 
 /* ---- 4. offline: the precache still boots the shell ----
  * The fallback serves the PRECACHED index.html — it carries no nonce
@@ -238,7 +267,9 @@ await context.setOffline(false);
  * late body has no #app, so the mount assertion below cannot pass,
  * and the elapsed check proves the fallback beat the stall answer). */
 const stallStart = Date.now();
-await page.goto(`${BASE}/stall`, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+await page
+  .goto(`${BASE}/stall`, { waitUntil: "domcontentloaded", timeout: 45_000 })
+  .catch(() => {});
 const stallShellBoots = await page
   .waitForFunction(
     () => (document.querySelector("#app")?.children.length ?? 0) > 0,
@@ -258,11 +289,18 @@ const stallShellBoots = await page
     return false;
   });
 const stallElapsedMs = Date.now() - stallStart;
-const stallResponded = await page.locator('[data-testid="stall-responded"]').count().catch(() => 0);
-console.log(`[sw-nav] stalled navigation settled after ${stallElapsedMs}ms (stall answer due at 30000ms)`);
+const stallResponded = await page
+  .locator('[data-testid="stall-responded"]')
+  .count()
+  .catch(() => 0);
+console.log(
+  `[sw-nav] stalled navigation settled after ${stallElapsedMs}ms (stall answer due at 30000ms)`,
+);
 result.steps.stalledNavigationFallsBack =
   stallShellBoots && stallElapsedMs < 30_000 && stallResponded === 0;
-await page.screenshot({ path: join(SHOTS, "sw-stall-fallback.png") }).catch(() => {});
+await page
+  .screenshot({ path: join(SHOTS, "sw-stall-fallback.png") })
+  .catch(() => {});
 
 finish("sw-navigation-check", result);
 await browser.close();

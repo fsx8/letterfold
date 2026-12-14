@@ -4,7 +4,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /**
- * talaria — web-push (VAPID) for the Talaria PWA, Phase 4.
+ * letterfold — web-push (VAPID) for the Letterfold PWA, Phase 4.
  *
  * Holds the VAPID identity (keys arrive via compose env, never exposed beyond
  * `GET /push/public-key`, which only ever answers with the PUBLIC key), keeps
@@ -13,14 +13,14 @@
  *
  * Delivery model:
  *   - Subscriptions are stored under `<app dir>/data/push-subscriptions.json`
- *     (override with TALARIA_PUSH_DB). In the deployed container the app
+ *     (override with LETTERFOLD_PUSH_DB). In the deployed container the app
  *     dir is /app and /app/data is the compose volume — subscriptions
  *     survive `--force-recreate` and image updates; a volume-less install
  *     loses them on replacement, and re-enabling is a one-click action.
  *   - A push service answering 404/410 means the subscription is gone
  *     (browser expired it, permission revoked, site unregistered) — the
  *     subscription is pruned on sight. Any other failure is logged and kept.
- *   - No keys configured (TALARIA_VAPID_* empty) => every route degrades to an
+ *   - No keys configured (LETTERFOLD_VAPID_* empty) => every route degrades to an
  *     explicit "not configured" answer and nothing else changes.
  */
 import fs from 'node:fs';
@@ -31,11 +31,11 @@ import { anyRichSubscriptions, subscriptionRecord } from './push-payload.js';
 
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DB_PATH =
-  process.env.TALARIA_PUSH_DB ?? path.join(APP_ROOT, 'data', 'push-subscriptions.json');
-const PUBLIC_KEY = process.env.TALARIA_VAPID_PUBLIC_KEY ?? '';
-const PRIVATE_KEY = process.env.TALARIA_VAPID_PRIVATE_KEY ?? '';
+  process.env.LETTERFOLD_PUSH_DB ?? path.join(APP_ROOT, 'data', 'push-subscriptions.json');
+const PUBLIC_KEY = process.env.LETTERFOLD_VAPID_PUBLIC_KEY ?? '';
+const PRIVATE_KEY = process.env.LETTERFOLD_VAPID_PRIVATE_KEY ?? '';
 /** Contact string push services attach to the VAPID claims. */
-const SUBJECT = process.env.TALARIA_PUSH_SUBJECT ?? 'mailto:admin@example.com';
+const SUBJECT = process.env.LETTERFOLD_PUSH_SUBJECT ?? 'mailto:admin@example.com';
 
 let configured = false;
 
@@ -45,12 +45,14 @@ export function initPush() {
     try {
       setVapidDetails(SUBJECT, PUBLIC_KEY, PRIVATE_KEY);
       configured = true;
-      console.log('[talaria] web-push configured (VAPID key present)');
+      console.log('[letterfold] web-push configured (VAPID key present)');
     } catch (err) {
-      console.error(`[talaria] web-push setup failed: ${err?.message ?? err}`);
+      console.error(`[letterfold] web-push setup failed: ${err?.message ?? err}`);
     }
   } else {
-    console.warn('[talaria] web-push disabled — TALARIA_VAPID_PUBLIC_KEY/PRIVATE_KEY not set');
+    console.warn(
+      '[letterfold] web-push disabled — LETTERFOLD_VAPID_PUBLIC_KEY/PRIVATE_KEY not set',
+    );
   }
 }
 
@@ -84,7 +86,7 @@ function saveSubscriptions(list) {
     fs.writeFileSync(tmp, `${JSON.stringify(list, null, 1)}\n`);
     fs.renameSync(tmp, DB_PATH);
   } catch (err) {
-    console.error(`[talaria] push store write failed (${DB_PATH}): ${err?.message ?? err}`);
+    console.error(`[letterfold] push store write failed (${DB_PATH}): ${err?.message ?? err}`);
   }
 }
 
@@ -120,7 +122,7 @@ export function addSubscription(body) {
   const list = loadSubscriptions().filter((s) => s.endpoint !== body.endpoint);
   list.push(subscriptionRecord(body, new Date().toISOString()));
   saveSubscriptions(list);
-  console.log(`[talaria] push subscription stored (${list.length} total)`);
+  console.log(`[letterfold] push subscription stored (${list.length} total)`);
   return { ok: true };
 }
 
@@ -185,7 +187,7 @@ export async function notifyAll(payload, richPayload) {
         } else {
           failed += 1;
           console.warn(
-            `[talaria] push delivery failed (${statusCode ?? 'no status'}): ${err?.message ?? err}`,
+            `[letterfold] push delivery failed (${statusCode ?? 'no status'}): ${err?.message ?? err}`,
           );
         }
       }
@@ -194,8 +196,8 @@ export async function notifyAll(payload, richPayload) {
   if (gone.length > 0) {
     const endpoints = new Set(gone);
     saveSubscriptions(loadSubscriptions().filter((s) => !endpoints.has(s.endpoint)));
-    console.log(`[talaria] pruned ${gone.length} gone push subscription(s)`);
+    console.log(`[letterfold] pruned ${gone.length} gone push subscription(s)`);
   }
-  console.log(`[talaria] push fan-out: ${sent} sent, ${pruned} pruned, ${failed} failed`);
+  console.log(`[letterfold] push fan-out: ${sent} sent, ${pruned} pruned, ${failed} failed`);
   return { sent, pruned, failed };
 }

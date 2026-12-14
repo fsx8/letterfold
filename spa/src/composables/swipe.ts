@@ -28,16 +28,26 @@ export const SWIPE_DOMINANCE = 1.2;
 /** The visual travel clamp — the row content never slides further. */
 export const SWIPE_TRAVEL_PX = 48;
 
-export const INITIAL_SWIPE: SwipeTrackerState = { engaged: false, abandoned: false, dx: 0 };
+export const INITIAL_SWIPE: SwipeTrackerState = {
+  engaged: false,
+  abandoned: false,
+  dx: 0,
+};
 
-export function swipeMove(state: SwipeTrackerState, dx: number, dy: number): SwipeTrackerState {
+export function swipeMove(
+  state: SwipeTrackerState,
+  dx: number,
+  dy: number,
+): SwipeTrackerState {
   if (state.abandoned) return state;
   if (state.engaged) return { ...state, dx };
   const absX = Math.abs(dx);
   const absY = Math.abs(dy);
   if (absX < SWIPE_ENGAGE_PX && absY < SWIPE_ENGAGE_PX) return state; // long-press territory
   // Engage only when horizontal travel dominates.
-  return absX > SWIPE_DOMINANCE * absY ? { ...state, engaged: true, dx } : { ...state, abandoned: true };
+  return absX > SWIPE_DOMINANCE * absY
+    ? { ...state, engaged: true, dx }
+    : { ...state, abandoned: true };
 }
 
 export function swipeShouldCommit(dx: number): boolean {

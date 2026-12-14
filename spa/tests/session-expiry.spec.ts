@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it, beforeEach } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { describe, expect, it, beforeEach } from "vitest";
 import {
   BackendError,
   SESSION_ERROR_TEXT,
@@ -22,13 +22,15 @@ import {
  *  while LAN probes of the same sidecar were green). The detection is one
  *  pure predicate + one sticky store flag. */
 
-const ORIGIN = "https://talaria.example";
+const ORIGIN = "https://letterfold.example";
 
 function responseOf(
   body: string,
   init: { contentType?: string; url?: string; redirected?: boolean } = {},
 ): Response {
-  const headers = new Headers(init.contentType ? { "content-type": init.contentType } : {});
+  const headers = new Headers(
+    init.contentType ? { "content-type": init.contentType } : {},
+  );
   const res = new Response(body, { headers });
   if (init.url !== undefined) {
     Object.defineProperty(res, "url", { value: init.url });
@@ -41,7 +43,9 @@ function responseOf(
 
 describe("isAccessLoginResponse", () => {
   it("classifies an HTML answer as the access login page", () => {
-    const res = responseOf("<html>Sign in</html>", { contentType: "text/html" });
+    const res = responseOf("<html>Sign in</html>", {
+      contentType: "text/html",
+    });
     expect(isAccessLoginResponse(res, ORIGIN)).toBe(true);
   });
 
@@ -56,12 +60,18 @@ describe("isAccessLoginResponse", () => {
   });
 
   it("the belt: a redirected cross-origin answer classifies even untyped", () => {
-    const res = responseOf("login", { url: "https://team.cloudflareaccess.com/login", redirected: true });
+    const res = responseOf("login", {
+      url: "https://team.cloudflareaccess.com/login",
+      redirected: true,
+    });
     expect(isAccessLoginResponse(res, ORIGIN)).toBe(true);
   });
 
   it("a same-origin redirect is not the gate", () => {
-    const res = responseOf("moved", { url: `${ORIGIN}/somewhere`, redirected: true });
+    const res = responseOf("moved", {
+      url: `${ORIGIN}/somewhere`,
+      redirected: true,
+    });
     expect(isAccessLoginResponse(res, ORIGIN)).toBe(false);
   });
 });
@@ -81,8 +91,14 @@ describe("the session classification on BackendError", () => {
   });
 
   it("isSessionExpiredError is true only for the session kind", () => {
-    expect(isSessionExpiredError(new BackendError(SESSION_ERROR_TEXT, false, "session"))).toBe(true);
-    expect(isSessionExpiredError(new BackendError("backend down", true, "backend"))).toBe(false);
+    expect(
+      isSessionExpiredError(
+        new BackendError(SESSION_ERROR_TEXT, false, "session"),
+      ),
+    ).toBe(true);
+    expect(
+      isSessionExpiredError(new BackendError("backend down", true, "backend")),
+    ).toBe(false);
     expect(isSessionExpiredError(new Error("plain"))).toBe(false);
     expect(isSessionExpiredError(null)).toBe(false);
   });

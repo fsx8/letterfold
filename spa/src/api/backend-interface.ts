@@ -123,7 +123,7 @@ export interface AttachmentPayload {
 
 /** The unsubscribe routes a message advertises (List-Unsubscribe). */
 export interface UnsubscribeInfo {
-  /** A mailto: one-click address — Talaria prefills a DRAFT, never sends. */
+  /** A mailto: one-click address — Letterfold prefills a DRAFT, never sends. */
   mailto?: string;
   /** An https:// unsubscribe page (opens in a new tab). */
   https?: string;
@@ -289,7 +289,9 @@ export interface MailBackend {
   /** Cheap scoped counters (WP 1.8): `countOnly` totals without rows —
    *  `{ count, incomplete }`, never totalMatches. Optional: consumers
    *  feature-detect and fall back to an honest "—" instead. */
-  countMessages?(query: MessageQuery): Promise<{ count: number; incomplete: boolean }>;
+  countMessages?(
+    query: MessageQuery,
+  ): Promise<{ count: number; incomplete: boolean }>;
   /** The recents digest (WP 1.9): same envelope/rows as searchMessages,
    *  from the addon's getRecentMessages (TTL-cached, write-flushed).
    *  Optional — the digest popover hides when absent. */
@@ -298,9 +300,15 @@ export interface MailBackend {
   /** The full conversation a message belongs to (flat, chronological-ready). */
   getThread(id: string, folderPath: string): Promise<SearchResult>;
   /** Batch-read full records; per-item failures are tolerated. */
-  getMessages(items: Array<{ id: string; folderPath: string }>): Promise<MessageDetail[]>;
+  getMessages(
+    items: Array<{ id: string; folderPath: string }>,
+  ): Promise<MessageDetail[]>;
   /** Fetch the continuation of a truncated body (`bodyOffset` paging). */
-  getMessageBodyChunk(id: string, folderPath: string, offset: number): Promise<BodyChunk>;
+  getMessageBodyChunk(
+    id: string,
+    folderPath: string,
+    offset: number,
+  ): Promise<BodyChunk>;
   /* ---- Stage 2: read-for-export tier (no server-side write, no new tools) ----
    * Both methods page the addon's `getMessage rawSource` answer client-side;
    * present only when the backend can serve it (real sidecar + honest mock).
@@ -308,19 +316,30 @@ export interface MailBackend {
   /** The full raw RFC 2822 source of one message (.eml export). */
   getMessageSource?(id: string, folderPath: string): Promise<MessageSource>;
   /** One attachment's exact bytes (extracted from the raw source). */
-  getAttachment?(id: string, folderPath: string, attachment: AttachmentInfo): Promise<AttachmentPayload>;
+  getAttachment?(
+    id: string,
+    folderPath: string,
+    attachment: AttachmentInfo,
+  ): Promise<AttachmentPayload>;
   /** The message's raw headers + parsed unsubscribe routes (WP 2.2/2.3).
    *  One lazy call per open; consumers feature-detect. */
   getMessageHeaders?(id: string, folderPath: string): Promise<MessageHeaders>;
   /** The message's inline (cid:) images as a Content-ID → bytes map
    *  (WP 2.1). Optional; the reader splices blob URLs post-sanitize. */
-  getMessageInlineImages?(id: string, folderPath: string): Promise<InlineImages["images"]>;
+  getMessageInlineImages?(
+    id: string,
+    folderPath: string,
+  ): Promise<InlineImages["images"]>;
   listAddressBooks(): Promise<AddressBook[]>;
   /** Search the address books. `addressBookId` (WP 2.18, optional) scopes
    *  the search to one book — the addon tool arg is `addressBookId`
    *  (confirmed against the live tools/list); backends pass it through
    *  when present and search every book when absent. */
-  searchContacts(query: string, offset?: number, addressBookId?: string): Promise<ContactSearchResult>;
+  searchContacts(
+    query: string,
+    offset?: number,
+    addressBookId?: string,
+  ): Promise<ContactSearchResult>;
   getContact(id: string): Promise<ContactDetail>;
   listCalendars(): Promise<CalendarInfo[]>;
   /** Events in a start/end ISO range (inclusive), recurring already expanded. */
@@ -342,7 +361,10 @@ export interface MailBackend {
    * affordance renders only where the probe lists the tool; the mock
    * implements the same moves in memory). */
   /** Set read/flag on, or move, one or more messages. Batched ≤ 50 ids per call. */
-  updateMessages?(items: MessageRef[], patch: MessagePatch): Promise<UpdateResult>;
+  updateMessages?(
+    items: MessageRef[],
+    patch: MessagePatch,
+  ): Promise<UpdateResult>;
   /** Create a subfolder under `parentPath`; `path` is null until IMAP confirms. */
   createFolder?(parentPath: string, name: string): Promise<CreateFolderResult>;
   /** Pull one folder's new mail from the server (listFolders refresh —
@@ -360,7 +382,11 @@ export interface MailBackend {
   listSavedSearches?(): Promise<Folder[]>;
   /** Create a saved search (virtual folder) — one scope folder + one
    *  "subject contains" condition, the honest minimal template. */
-  createSavedSearch?(name: string, scopePaths: string[], conditions: SavedSearchCondition[]): Promise<CreateFolderResult>;
+  createSavedSearch?(
+    name: string,
+    scopePaths: string[],
+    conditions: SavedSearchCondition[],
+  ): Promise<CreateFolderResult>;
   /* ---- W2 drafts composer (Round 3, Stage 3) ----
    * Every compose path files into the identity's Drafts folder via
    * saveDraft (the addon's reply/forward compose tools are refused by the
@@ -373,16 +399,27 @@ export interface MailBackend {
    *  `keepQuote` only applies with draftId: false replaces the whole body
    *  (WYSIWYG), true replaces just the typed text and keeps Thunderbird's
    *  cite line, quote and signature (autosave of reply/forward drafts). */
-  saveDraft?(fields: DraftFields, draftId?: string, keepQuote?: boolean): Promise<DraftResult>;
+  saveDraft?(
+    fields: DraftFields,
+    draftId?: string,
+    keepQuote?: boolean,
+  ): Promise<DraftResult>;
   /** Save a reply to a message as a draft (replyAll widens the recipients).
    *  DORMANT against the real backend: the addon's replyToMessage
    *  mode:"draft" hangs on IMAP (like forwardMessage) and wedges the whole
    *  compose service — the composer saves replies client-side via
    *  saveDraft instead. Kept for when the addon fixes its compose tools. */
-  replyDraft?(target: ComposeTarget, fields: DraftFields, replyAll: boolean): Promise<DraftResult>;
+  replyDraft?(
+    target: ComposeTarget,
+    fields: DraftFields,
+    replyAll: boolean,
+  ): Promise<DraftResult>;
   /** Save a forward of a message as a draft (original content + attachments added by Thunderbird).
    *  DORMANT against the real backend — same upstream hang as replyDraft. */
-  forwardDraft?(target: ComposeTarget, fields: DraftFields): Promise<DraftResult>;
+  forwardDraft?(
+    target: ComposeTarget,
+    fields: DraftFields,
+  ): Promise<DraftResult>;
   /** Whether the backend actually serves the draft tier (lazy probe, cached by the caller). */
   hasComposeTools?(): Promise<boolean>;
   /** The capability report (WP 6.1): enabled tools + account access, from
@@ -401,10 +438,10 @@ export interface MailBackend {
    *  register is scoped to that folder. The backend maps the folder kind
    *  onto the tool. */
   emptyFolder?(folderPath: string): Promise<{ ok: boolean }>;
- /** Resolves the sidecar's health, or THROWS a session-kind BackendError
-     *  when an access-gate login page answered instead (real mode only —
-     *  the mock always resolves). Callers wrap in try/catch. */
-      getHealth(): Promise<HealthInfo>;
+  /** Resolves the sidecar's health, or THROWS a session-kind BackendError
+   *  when an access-gate login page answered instead (real mode only —
+   *  the mock always resolves). Callers wrap in try/catch. */
+  getHealth(): Promise<HealthInfo>;
   /** WP 4.7: the sidecar's answer-cache stats (no payloads) for the
    *  Settings About widget. Optional — consumers feature-detect and hide
    *  the widget where the backend doesn't answer. */

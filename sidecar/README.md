@@ -1,4 +1,4 @@
-# talaria — the sidecar
+# letterfold — the sidecar
 
 A small Node.js service (Fastify, two dependencies) that sits between the PWA
 and Thunderbird: it serves the built SPA, reverse-proxies the commonpost
@@ -30,12 +30,12 @@ browser ──HTTPS──▶ authenticating proxy ──▶ sidecar ──HTTP(l
 ## Web push
 
 Generate VAPID keys once (`npx web-push generate-vapid-keys`) and pass them
-via `TALARIA_VAPID_PUBLIC_KEY` / `TALARIA_VAPID_PRIVATE_KEY`. The **private key
+via `LETTERFOLD_VAPID_PUBLIC_KEY` / `LETTERFOLD_VAPID_PRIVATE_KEY`. The **private key
 lives only in this process**; the SPA fetches the public key from
 `/push/public-key`. Every unread-count change (the SSE `mail` poll) also fans
 a `{unread, ts}` payload out to all stored subscriptions; gone subscriptions
 (push service answers 404/410) are pruned automatically. Subscriptions live
-in `data/push-subscriptions.json` (gitignored) — point `TALARIA_PUSH_DB` at a
+in `data/push-subscriptions.json` (gitignored) — point `LETTERFOLD_PUSH_DB` at a
 persistent volume if they should survive container recreation.
 
 ## Security model
@@ -65,7 +65,7 @@ SPA-falls-back for `/api/*` or `/push/*`.
   anyway (parses `content[0].text`, ignores trailing text items).
 - Unread probe (SSE poller): `searchMessages {query:"", unreadOnly:true,
   countOnly:true, maxResults:1}` — headers only, one integer back. Override
-  with `TALARIA_POLL_CALL` (JSON, e.g. to scope to a `folderPath`).
+  with `LETTERFOLD_POLL_CALL` (JSON, e.g. to scope to a `folderPath`).
 
 ## Environment
 
@@ -75,14 +75,14 @@ SPA-falls-back for `/api/*` or `/push/*`.
 | `HOST`                                                         | `0.0.0.0`                                | listen host                                                          |
 | `COMMONPOST_MCP_TOKEN`                                         | —                                        | **required**; Bearer token for the add-on                            |
 | `COMMONPOST_PORTS`                                             | `8780-8789`                              | probe/failover range                                                 |
-| `TALARIA_BRIDGE_HEADER`                                        | `0.20.0; packaging=file`                 | bridge-version header value                                          |
-| `TALARIA_MCP_PROTOCOL`                                         | `2025-06-18`                             | MCP protocolVersion offered                                          |
+| `LETTERFOLD_BRIDGE_HEADER`                                     | `0.20.0; packaging=file`                 | bridge-version header value                                          |
+| `LETTERFOLD_MCP_PROTOCOL`                                      | `2025-06-18`                             | MCP protocolVersion offered                                          |
 | `SSE_HEARTBEAT_MS` / `SSE_POLL_MS`                             | `15000` / `60000`                        | SSE timers                                                           |
-| `TALARIA_POLL_CALL`                                            | unread probe above                       | full `{name, arguments}` override                                    |
-| `TALARIA_PUBLIC_DIR`                                           | `./public`                               | static root (point at a bind-mounted SPA build to deploy by rebuild) |
-| `TALARIA_VAPID_PUBLIC_KEY` / `TALARIA_VAPID_PRIVATE_KEY`       | — (push disabled without them)           | VAPID identity for web-push                                          |
-| `TALARIA_PUSH_SUBJECT`                                         | `mailto:admin@example.com`               | contact string carried in VAPID claims                               |
-| `TALARIA_PUSH_DB`                                              | `<app dir>/data/push-subscriptions.json` | subscription store (gitignored)                                      |
+| `LETTERFOLD_POLL_CALL`                                         | unread probe above                       | full `{name, arguments}` override                                    |
+| `LETTERFOLD_PUBLIC_DIR`                                        | `./public`                               | static root (point at a bind-mounted SPA build to deploy by rebuild) |
+| `LETTERFOLD_VAPID_PUBLIC_KEY` / `LETTERFOLD_VAPID_PRIVATE_KEY` | — (push disabled without them)           | VAPID identity for web-push                                          |
+| `LETTERFOLD_PUSH_SUBJECT`                                      | `mailto:admin@example.com`               | contact string carried in VAPID claims                               |
+| `LETTERFOLD_PUSH_DB`                                           | `<app dir>/data/push-subscriptions.json` | subscription store (gitignored)                                      |
 | `HEALTH_CACHE_MS`, `RPC_TIMEOUT_MS`, `BODY_LIMIT`, `LOG_LEVEL` | `5000`, `20000`, `8 MiB`, `info`         | tuning                                                               |
 
 ## Development

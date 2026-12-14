@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it } from "vitest";
 import { fuzzyScore } from "../src/composables/fuzzyMatch";
 import {
   actionItems,
@@ -36,9 +36,11 @@ describe("fuzzyScore (WP 2.21, round-2 anchoring)", () => {
     expect(fuzzyScore("sea", "Unseasonal")).toBe(-1); // s…e…a inside a word
     expect(fuzzyScore("density", "Theme: Garden")).toBe(-1); // the finding's case
     expect(fuzzyScore("density", "Theme: Lemonade")).toBe(-1);
-    expect(fuzzyScore("density", "Theme: Talaria Day")).toBe(-1);
+    expect(fuzzyScore("density", "Theme: Letterfold Day")).toBe(-1);
     // a later WORD-START landing still matches
-    expect(fuzzyScore("den", "Theme: Garden — dense hedges")).toBeGreaterThan(0);
+    expect(fuzzyScore("den", "Theme: Garden — dense hedges")).toBeGreaterThan(
+      0,
+    );
   });
 
   it("rewards contiguous runs over gaps", () => {
@@ -57,13 +59,15 @@ describe("fuzzyScore (WP 2.21, round-2 anchoring)", () => {
   it("drops scattered-luck totals below the score floor", () => {
     // a single mid-label word-start letter scores under MIN_SCORE — the
     // source contributes nothing (the palette must not list 30 themes for "d")
-    expect(fuzzyScore("d", "Theme: Talaria Day")).toBe(-1);
+    expect(fuzzyScore("d", "Theme: Letterfold Day")).toBe(-1);
     expect(fuzzyScore("d", "Density: Compact")).toBeGreaterThan(0); // a real hit
   });
 
   it("is case-insensitive and unicode-safe", () => {
     expect(fuzzyScore("RECH", "Rechnung 24816")).toBeGreaterThan(0);
-    expect(fuzzyScore("druck", "Druckfreigabe für die Banner")).toBeGreaterThan(0);
+    expect(fuzzyScore("druck", "Druckfreigabe für die Banner")).toBeGreaterThan(
+      0,
+    );
     expect(fuzzyScore("übe", "Überweisung")).toBeGreaterThan(0);
   });
 
@@ -85,7 +89,9 @@ describe("palette ranking (round 2, finding 5 — the REAL pool)", () => {
     const firstDensity = labels.findIndex((l) => l.startsWith("Density:"));
     expect(firstDensity).toBe(0); // Density: Comfortable tops the list
     expect(firstTheme === -1 || firstDensity < firstTheme).toBe(true); // themes rank below (or absent)
-    expect(results.filter((r) => r.label.startsWith("Density:")).length).toBe(2);
+    expect(results.filter((r) => r.label.startsWith("Density:")).length).toBe(
+      2,
+    );
   });
 
   it("'garden' lands the Garden theme", () => {
@@ -104,10 +110,14 @@ describe("palette ranking (round 2, finding 5 — the REAL pool)", () => {
     const needle = "zzzqv";
     expect(rankedItems(staticPool(), needle)).toHaveLength(0);
     const fallback = fallbackItems(needle);
-    const actionCount = actionItems().filter((i) => i.section === "Actions").length;
+    const actionCount = actionItems().filter(
+      (i) => i.section === "Actions",
+    ).length;
     expect(fallback).toHaveLength(actionCount + 1);
     expect(fallback.at(-1)?.label).toBe(`Search mail for “${needle}”`);
-    expect(fallback.every((i) => i.section === "Actions" || i.section === "Search")).toBe(true);
+    expect(
+      fallback.every((i) => i.section === "Actions" || i.section === "Search"),
+    ).toBe(true);
   });
 
   it("density items exist as commands (the source the pin needs)", () => {

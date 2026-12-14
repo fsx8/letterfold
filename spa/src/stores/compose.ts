@@ -2,12 +2,21 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { defineStore } from "pinia";
 import DOMPurify from "dompurify";
+import { defineStore } from "pinia";
 import { getBackend } from "../api";
+import type {
+  ComposeTarget,
+  DraftAttachment,
+  DraftFields,
+  Recipient,
+} from "../api/backend-interface";
 import { base64FromBytes } from "../api/mime";
-import type { ComposeTarget, DraftAttachment, DraftFields, Recipient } from "../api/backend-interface";
-import type { AttachmentInfo, MessageDetail, MessageSummary } from "../api/types";
+import type {
+  AttachmentInfo,
+  MessageDetail,
+  MessageSummary,
+} from "../api/types";
 import { fullDate, parseAddress } from "../composables/format";
 import { useAccountsStore } from "./accounts";
 import { useCapabilitiesStore } from "./capabilities";
@@ -66,7 +75,10 @@ function stripForbiddenLeftovers(html: string): string {
     .replace(/<script[\s\S]*?<\/script\s*>/gi, "")
     .replace(/<style[\s\S]*?<\/style\s*>/gi, "")
     .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/href\s*=\s*(?:"javascript:[^"]*"|'javascript:[^']*'|javascript:[^\s>]*)/gi, 'href="#"');
+    .replace(
+      /href\s*=\s*(?:"javascript:[^"]*"|'javascript:[^']*'|javascript:[^\s>]*)/gi,
+      'href="#"',
+    );
 }
 
 /** WP 5.2: the composer sanitizer. Draft bodies may carry data:image/*
@@ -79,7 +91,8 @@ export function sanitizeComposerBody(html: string): string {
   const clean = DOMPurify.sanitize(html, {
     FORBID_TAGS: ["style", "form", "input", "link", "meta"],
     FORBID_ATTR: ["style", "srcset"],
-    ALLOWED_URI_REGEXP: /^(?:https?|mailto|data:image\/(?:png|gif|jpeg|webp);base64,)/i,
+    ALLOWED_URI_REGEXP:
+      /^(?:https?|mailto|data:image\/(?:png|gif|jpeg|webp);base64,)/i,
   });
   try {
     const doc = new DOMParser().parseFromString(clean, "text/html");
@@ -90,7 +103,8 @@ export function sanitizeComposerBody(html: string): string {
       if (/^(https?:)?\/\/|^(?:https?):/i.test(src)) img.removeAttribute("src");
     }
     for (const a of [...doc.querySelectorAll("a[href]")]) {
-      if (/^\s*data:/i.test(a.getAttribute("href") ?? "")) a.removeAttribute("href");
+      if (/^\s*data:/i.test(a.getAttribute("href") ?? ""))
+        a.removeAttribute("href");
     }
     return stripForbiddenLeftovers(doc.body.innerHTML);
   } catch {
@@ -111,9 +125,15 @@ function quoteDate(iso: string): string {
  *  ESCAPED TEXT (pre-wrap via <br /> joins) — quoting their raw source as
  *  HTML put literal `**` markers into drafts and could swallow `<` as
  *  markup. */
-function quoteBodyHtml(detail: { body: string; bodyFormat: MessageDetail["bodyFormat"]; bodyTruncated: boolean }): { html: string; truncated: boolean } {
+function quoteBodyHtml(detail: {
+  body: string;
+  bodyFormat: MessageDetail["bodyFormat"];
+  bodyTruncated: boolean;
+}): { html: string; truncated: boolean } {
   const cap = (html: string): string =>
-    html.length > FORWARD_QUOTE_MAX ? `${html.slice(0, FORWARD_QUOTE_MAX)} …` : html;
+    html.length > FORWARD_QUOTE_MAX
+      ? `${html.slice(0, FORWARD_QUOTE_MAX)} …`
+      : html;
   if (detail.bodyFormat === "html") {
     // Same sanitizer posture as the reader: no scripts, no remote images.
     const quoted = stripForbiddenLeftovers(
@@ -126,7 +146,10 @@ function quoteBodyHtml(detail: { body: string; bodyFormat: MessageDetail["bodyFo
     return { html: cap(quoted), truncated: detail.bodyTruncated };
   }
   const text = escapeText(detail.body.trim());
-  return { html: cap(`<p>${text.replaceAll("\n", "<br />")}</p>`), truncated: detail.bodyTruncated };
+  return {
+    html: cap(`<p>${text.replaceAll("\n", "<br />")}</p>`),
+    truncated: detail.bodyTruncated,
+  };
 }
 
 /** The forward quote block, built from the READER's detail (the html
@@ -134,9 +157,19 @@ function quoteBodyHtml(detail: { body: string; bodyFormat: MessageDetail["bodyFo
  *  the editor shows is exactly what the draft stores — Thunderbird renders
  *  this structure like its own inline forwards. Exported for the seam
  *  tests (quote fidelity: formatted dates, honest text quoting). */
-export function forwardQuoteHtml(detail: { author: string; date: string; subject: string; recipients: string; body: string; bodyFormat: MessageDetail["bodyFormat"]; bodyTruncated: boolean }): string {
+export function forwardQuoteHtml(detail: {
+  author: string;
+  date: string;
+  subject: string;
+  recipients: string;
+  body: string;
+  bodyFormat: MessageDetail["bodyFormat"];
+  bodyTruncated: boolean;
+}): string {
   const quoted = quoteBodyHtml(detail);
-  const truncation = quoted.truncated ? `<p>[The full original is longer — it stays in the register.]</p>` : "";
+  const truncation = quoted.truncated
+    ? `<p>[The full original is longer — it stays in the register.]</p>`
+    : "";
   return [
     "<p></p>",
     "<p>-------- Original Message --------</p>",
@@ -153,9 +186,19 @@ export function forwardQuoteHtml(detail: { author: string; date: string; subject
  *  inline form, built from the READER's detail (same posture as the
  *  forward quote — no scripts, no remote images, honest text quoting).
  *  Exported for the seam tests. */
-export function replyQuoteHtml(detail: { author: string; date: string; subject: string; recipients: string; body: string; bodyFormat: MessageDetail["bodyFormat"]; bodyTruncated: boolean }): string {
+export function replyQuoteHtml(detail: {
+  author: string;
+  date: string;
+  subject: string;
+  recipients: string;
+  body: string;
+  bodyFormat: MessageDetail["bodyFormat"];
+  bodyTruncated: boolean;
+}): string {
   const quoted = quoteBodyHtml(detail);
-  const truncation = quoted.truncated ? `<p>[The full original is longer — it stays in the register.]</p>` : "";
+  const truncation = quoted.truncated
+    ? `<p>[The full original is longer — it stays in the register.]</p>`
+    : "";
   return [
     "<p></p>",
     `<p>On ${escapeText(quoteDate(detail.date))}, ${escapeText(detail.author)} wrote:</p>`,
@@ -327,7 +370,8 @@ export const useComposeStore = defineStore("compose", {
       this.resetFields();
       this.mode = "new";
       this.target = null;
-      this.from = first?.identities.find((i) => i.isDefault)?.email ?? first?.email ?? "";
+      this.from =
+        first?.identities.find((i) => i.isDefault)?.email ?? first?.email ?? "";
       this.open = true;
     },
 
@@ -341,7 +385,8 @@ export const useComposeStore = defineStore("compose", {
       this.resetFields();
       this.mode = "new";
       this.target = null;
-      this.from = first?.identities.find((i) => i.isDefault)?.email ?? first?.email ?? "";
+      this.from =
+        first?.identities.find((i) => i.isDefault)?.email ?? first?.email ?? "";
       this.to = recipient.email ? [recipient] : [];
       this.open = true;
     },
@@ -368,11 +413,20 @@ export const useComposeStore = defineStore("compose", {
         for (const piece of recipientsOf(detail.recipients)) {
           (to.some((t) => t.email === piece.email) ? cc : to).push(piece);
         }
-        cc.push(...recipientsOf(detail.ccList).filter((r) => !to.some((t) => t.email === r.email) && !cc.some((c) => c.email === r.email)));
+        cc.push(
+          ...recipientsOf(detail.ccList).filter(
+            (r) =>
+              !to.some((t) => t.email === r.email) &&
+              !cc.some((c) => c.email === r.email),
+          ),
+        );
       }
       this.resetFields();
       this.mode = all ? "replyAll" : "reply";
-      this.target = { id: detail.id, folderPath: summary.folderPath || detail.folderPath };
+      this.target = {
+        id: detail.id,
+        folderPath: summary.folderPath || detail.folderPath,
+      };
       this.targetSubject = detail.subject;
       this.targetAuthor = detail.author;
       this.targetDate = detail.date;
@@ -427,7 +481,10 @@ export const useComposeStore = defineStore("compose", {
       if (this.isDraftsRow(summary.folderPath)) return;
       this.resetFields();
       this.mode = "forward";
-      this.target = { id: detail.id, folderPath: summary.folderPath || detail.folderPath };
+      this.target = {
+        id: detail.id,
+        folderPath: summary.folderPath || detail.folderPath,
+      };
       this.targetSubject = detail.subject;
       this.targetAuthor = detail.author;
       this.targetDate = detail.date;
@@ -441,14 +498,19 @@ export const useComposeStore = defineStore("compose", {
       // WP 5.1: the original's attachments join the forward (read-only
       // bytes pulled through the seam; the sheet's note stays when none
       // could be copied).
-      void this.loadAttachmentsFrom({ id: detail.id, folderPath: summary.folderPath || detail.folderPath, attachments: detail.attachments });
+      void this.loadAttachmentsFrom({
+        id: detail.id,
+        folderPath: summary.folderPath || detail.folderPath,
+        attachments: detail.attachments,
+      });
     },
 
     /** Open a Drafts-folder row back in the composer (draftId update path). */
     async openDraft(id: string) {
       const mail = useMailStore();
       if (!this.entryVisible || this.open) return;
-      const summary = mail.messages.find((m) => m.id === id) ?? mail.selectedSummary;
+      const summary =
+        mail.messages.find((m) => m.id === id) ?? mail.selectedSummary;
       if (!summary) return;
       this.resetFields();
       this.mode = "draft";
@@ -467,7 +529,11 @@ export const useComposeStore = defineStore("compose", {
           detail = await getBackend().getMessage(id, summary.folderPath);
         } catch (cause) {
           this.open = false;
-          useToastStore().err(cause instanceof Error ? cause.message : "The draft could not be opened.");
+          useToastStore().err(
+            cause instanceof Error
+              ? cause.message
+              : "The draft could not be opened.",
+          );
           return;
         }
       }
@@ -486,7 +552,11 @@ export const useComposeStore = defineStore("compose", {
       this.conflictBypass = false;
       // WP 5.1: the draft's stored attachments rejoin the editable list.
       if (detail.attachments.length > 0) {
-        void this.loadAttachmentsFrom({ id: detail.id, folderPath: summary.folderPath, attachments: detail.attachments });
+        void this.loadAttachmentsFrom({
+          id: detail.id,
+          folderPath: summary.folderPath,
+          attachments: detail.attachments,
+        });
       }
     },
 
@@ -530,7 +600,9 @@ export const useComposeStore = defineStore("compose", {
         });
       }
       if (this.attachmentsTotalOf(proposed) > ATTACH_TOTAL_MAX) {
-        toast.err("Attachments are over the 20 MB total limit — drop a file or send smaller ones.");
+        toast.err(
+          "Attachments are over the 20 MB total limit — drop a file or send smaller ones.",
+        );
         return false;
       }
       this.attachments = proposed;
@@ -539,7 +611,10 @@ export const useComposeStore = defineStore("compose", {
     },
 
     attachmentsTotalOf(list: DraftAttachment[]): number {
-      return list.reduce((sum, a) => sum + Math.floor((a.content.length * 3) / 4), 0);
+      return list.reduce(
+        (sum, a) => sum + Math.floor((a.content.length * 3) / 4),
+        0,
+      );
     },
 
     removeAttachment(name: string) {
@@ -550,15 +625,27 @@ export const useComposeStore = defineStore("compose", {
     /** Pull an original's attachments into the list (forward-with-
      *  attachments): bytes via the read-for-export seam, then base64.
      *  Failures are honest — the composer note stays visible instead. */
-    async loadAttachmentsFrom(detail: { id: string; folderPath: string; attachments: AttachmentInfo[] }) {
+    async loadAttachmentsFrom(detail: {
+      id: string;
+      folderPath: string;
+      attachments: AttachmentInfo[];
+    }) {
       const backend = getBackend();
-      if (typeof backend.getAttachment !== "function" || detail.attachments.length === 0) return;
+      if (
+        typeof backend.getAttachment !== "function" ||
+        detail.attachments.length === 0
+      )
+        return;
       this.attachmentsLoading = true;
       try {
         const pulled: DraftAttachment[] = [];
         for (const attachment of detail.attachments) {
           try {
-            const { bytes } = await backend.getAttachment!(detail.id, detail.folderPath, attachment);
+            const { bytes } = await backend.getAttachment!(
+              detail.id,
+              detail.folderPath,
+              attachment,
+            );
             pulled.push({
               name: attachment.name,
               contentType: attachment.contentType,
@@ -591,12 +678,14 @@ export const useComposeStore = defineStore("compose", {
       if (this.autoTimer) clearTimeout(this.autoTimer);
       this.autoTimer = setTimeout(() => {
         this.autoTimer = null;
-        if (this.open && this.dirty && !this.saving) void this.save({ manual: false });
+        if (this.open && this.dirty && !this.saving)
+          void this.save({ manual: false });
       }, AUTO_SAVE_MS);
     },
     /** Editor focus lost — flush now rather than in 20 s. */
     flushOnBlur() {
-      if (this.open && this.dirty && !this.saving) void this.save({ manual: false });
+      if (this.open && this.dirty && !this.saving)
+        void this.save({ manual: false });
     },
 
     /* ---- saving ---- */
@@ -624,7 +713,9 @@ export const useComposeStore = defineStore("compose", {
      *  racing the Save button, or Close racing a blur flush) queues behind
      *  the in-flight save and reports ITS result — never a synthetic
      *  failure. */
-    async save(opts: { manual?: boolean; thenClose?: boolean } = {}): Promise<boolean> {
+    async save(
+      opts: { manual?: boolean; thenClose?: boolean } = {},
+    ): Promise<boolean> {
       if (!this.open) return false;
       if (this.saving) {
         return this.inflightSave ? await this.inflightSave : false;
@@ -637,7 +728,9 @@ export const useComposeStore = defineStore("compose", {
       return result;
     },
 
-    async performSave(opts: { manual?: boolean; thenClose?: boolean } = {}): Promise<boolean> {
+    async performSave(
+      opts: { manual?: boolean; thenClose?: boolean } = {},
+    ): Promise<boolean> {
       if (!this.open || this.saving) return false;
       const backend = getBackend();
       if (typeof backend.saveDraft !== "function") return false;
@@ -650,20 +743,23 @@ export const useComposeStore = defineStore("compose", {
       // overwrite (one bypass). The probe runs strictly BEFORE the write,
       // behind the save() inflight serialization.
       if (
-        !manual
-        && this.mode === "draft"
-        && this.draftId
-        && this.draftFolderPath
-        && !this.saveError
-        && !this.conflictBypass
-        && this.serverSnapshot
-        && Date.now() - this.draftOpenedAt >= 5_000
+        !manual &&
+        this.mode === "draft" &&
+        this.draftId &&
+        this.draftFolderPath &&
+        !this.saveError &&
+        !this.conflictBypass &&
+        this.serverSnapshot &&
+        Date.now() - this.draftOpenedAt >= 5_000
       ) {
         try {
-          const server = await backend.getMessage(this.draftId, this.draftFolderPath);
+          const server = await backend.getMessage(
+            this.draftId,
+            this.draftFolderPath,
+          );
           const drifted =
-            server.subject !== this.serverSnapshot.subject
-            || server.body !== this.serverSnapshot.body;
+            server.subject !== this.serverSnapshot.subject ||
+            server.body !== this.serverSnapshot.body;
           if (drifted) {
             this.confirm = "conflict";
             return false; // the write is blocked until the user answers
@@ -703,7 +799,10 @@ export const useComposeStore = defineStore("compose", {
         if (opts.thenClose) this.close();
         return true;
       } catch (cause) {
-        this.saveError = cause instanceof Error ? cause.message : "The draft could not be saved.";
+        this.saveError =
+          cause instanceof Error
+            ? cause.message
+            : "The draft could not be saved.";
         if (manual) toast.err(this.saveError);
         return false;
       } finally {
@@ -740,7 +839,9 @@ export const useComposeStore = defineStore("compose", {
           this.dirty = false;
         } catch (cause) {
           useToastStore().err(
-            cause instanceof Error ? cause.message : "The Thunderbird version could not be reloaded — yours stays open.",
+            cause instanceof Error
+              ? cause.message
+              : "The Thunderbird version could not be reloaded — yours stays open.",
           );
           return;
         }
@@ -757,7 +858,8 @@ export const useComposeStore = defineStore("compose", {
      */
     async send(): Promise<boolean> {
       const backend = getBackend();
-      if (!this.open || typeof backend.sendMail !== "function" || !this.canSend) return false;
+      if (!this.open || typeof backend.sendMail !== "function" || !this.canSend)
+        return false;
       // The editor's blur flush may fire as the Send button takes focus —
       // let that save land (its result IS the draft we want to send), then
       // proceed on the settled state.
@@ -788,7 +890,8 @@ export const useComposeStore = defineStore("compose", {
           bcc: this.bcc,
           subject: this.subject,
           body: this.body,
-          attachments: this.attachments.length > 0 ? this.attachments : undefined,
+          attachments:
+            this.attachments.length > 0 ? this.attachments : undefined,
         });
         if (!result.success) {
           this.sendState = "failed";
@@ -799,7 +902,9 @@ export const useComposeStore = defineStore("compose", {
         if (result.warning) toast.err(`Note: ${result.warning}`);
         this.sendState = "sent";
         this.sentAt = Date.now();
-        toast.ok(`Sent · ${new Date(this.sentAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`);
+        toast.ok(
+          `Sent · ${new Date(this.sentAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`,
+        );
         // 3. file the redundant draft to Trash (the Sent copy is durable).
         // BEST-EFFORT and outside the send's try-block on purpose: the mail
         // IS sent — a filing failure must never flip sendState to "failed"
@@ -811,9 +916,15 @@ export const useComposeStore = defineStore("compose", {
           const trash = accounts.trashOfFolderPath(draftFolderPath);
           if (trash) {
             try {
-              await mail.moveTo([{ id: draftId, folderPath: draftFolderPath }], trash, { undoable: false });
+              await mail.moveTo(
+                [{ id: draftId, folderPath: draftFolderPath }],
+                trash,
+                { undoable: false },
+              );
             } catch {
-              toast.err("Sent — filing the draft copy failed. The draft stays in Drafts.");
+              toast.err(
+                "Sent — filing the draft copy failed. The draft stays in Drafts.",
+              );
             }
           }
         }
@@ -821,7 +932,8 @@ export const useComposeStore = defineStore("compose", {
         return true;
       } catch (cause) {
         this.sendState = "failed";
-        this.sendError = cause instanceof Error ? cause.message : "The send failed.";
+        this.sendError =
+          cause instanceof Error ? cause.message : "The send failed.";
         toast.err(this.sendError);
         return false;
       }
@@ -830,12 +942,14 @@ export const useComposeStore = defineStore("compose", {
     /** Close (keeps the draft): let an in-flight autosave land first, then
      *  save if dirty. The confirm dialog only asks for REAL reasons — a
      *  failed save, or edits the draft does not hold (uncommitted recipient
-     *  text). A save that merely raced this close never claims failure. */    async attemptClose() {
+     *  text). A save that merely raced this close never claims failure. */ async attemptClose() {
       if (this.confirm) return;
       if (this.saving && this.inflightSave) {
         try {
           await this.inflightSave;
-        } catch { /* the retry below reports honestly */ }
+        } catch {
+          /* the retry below reports honestly */
+        }
       }
       if (!this.open) return; // the save path already closed (thenClose)
       if (this.dirty) {
@@ -861,7 +975,10 @@ export const useComposeStore = defineStore("compose", {
     setRecipientPending(key: string, pending: boolean) {
       const has = this.pendingRecipients.includes(key);
       if (pending && !has) this.pendingRecipients.push(key);
-      if (!pending && has) this.pendingRecipients = this.pendingRecipients.filter((k) => k !== key);
+      if (!pending && has)
+        this.pendingRecipients = this.pendingRecipients.filter(
+          (k) => k !== key,
+        );
     },
 
     /** Discard: existing draft → move to Trash via the W1 move path. */
@@ -880,7 +997,9 @@ export const useComposeStore = defineStore("compose", {
           await mail.moveTo([{ id, folderPath }], trash, { undoable: false });
           return;
         }
-        toast.err("The Trash folder of this account is unknown — discard it in Thunderbird.");
+        toast.err(
+          "The Trash folder of this account is unknown — discard it in Thunderbird.",
+        );
       }
     },
 
@@ -941,16 +1060,22 @@ export const useComposeStore = defineStore("compose", {
 
     /** The identity of the account the message was addressed to — the From
      *  a reply should carry (Thunderbird applies the same rule server-side). */
-    receivingIdentity(detail: { recipients: string; author: string }, folderPath: string): string {
+    receivingIdentity(
+      detail: { recipients: string; author: string },
+      folderPath: string,
+    ): string {
       const accounts = useAccountsStore();
       const accountId = accounts.accountOfFolder(folderPath);
       const account = accounts.accounts.find((a) => a.id === accountId);
-      const email = account?.identities.find((i) => i.isDefault)?.email ?? account?.email;
+      const email =
+        account?.identities.find((i) => i.isDefault)?.email ?? account?.email;
       if (email) return email;
       // Cross-folder fallback: scan the recipients for a known self address.
       for (const piece of detail.recipients.split(/[,;]+/)) {
         const parsed = parseAddress(piece.trim());
-        const hit = [...accounts.selfAddresses].find((self) => self === parsed.email.toLowerCase());
+        const hit = [...accounts.selfAddresses].find(
+          (self) => self === parsed.email.toLowerCase(),
+        );
         if (hit) return hit;
       }
       return accounts.visibleAccounts[0]?.email ?? "";

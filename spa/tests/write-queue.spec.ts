@@ -1,10 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Folder, MessageSummary } from "../src/api/types";
 import { useAccountsStore } from "../src/stores/accounts";
 import { useMailStore } from "../src/stores/mail";
-import { useToastStore } from "../src/stores/toast";
 import { afterMoveTargetId, PartialUpdateError } from "../src/stores/mail";
-import type { Folder, MessageSummary } from "../src/api/types";
+import { useToastStore } from "../src/stores/toast";
 
 /**
  * P1 item 1 (bug A1) + P1 item 2 (bug A2) + P2 item 9 (bug A9): the write
@@ -18,7 +18,9 @@ import type { Folder, MessageSummary } from "../src/api/types";
  */
 
 const queueState = {
-  instance: null as ReturnType<typeof import("../src/api/mock-backend")["createMockBackend"]> | null,
+  instance: null as ReturnType<
+    (typeof import("../src/api/mock-backend"))["createMockBackend"]
+  > | null,
   failAfter: undefined as number | undefined,
 };
 
@@ -26,7 +28,9 @@ vi.mock("../src/api/mock-backend", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../src/api/mock-backend")>();
   return {
     ...mod,
-    createMockBackend: (options?: Parameters<typeof mod.createMockBackend>[0]) => {
+    createMockBackend: (
+      options?: Parameters<typeof mod.createMockBackend>[0],
+    ) => {
       if (!queueState.instance) {
         queueState.instance = mod.createMockBackend({
           ...options,
@@ -70,7 +74,9 @@ describe("the write queue (P1 item 1, bug A1)", () => {
     const accounts = useAccountsStore();
     const a = mail.messages[0]!;
     const b = mail.messages[1]!;
-    const newsletter = accounts.visibleFolders.find((f) => f.name === "Newsletter")!;
+    const newsletter = accounts.visibleFolders.find(
+      (f) => f.name === "Newsletter",
+    )!;
     // Fire both without awaiting the first — the old writeBusy gate
     // silently dropped the second action.
     void mail.setFlagged([{ id: a.id, folderPath: a.folderPath }], true);
@@ -79,7 +85,9 @@ describe("the write queue (P1 item 1, bug A1)", () => {
     // Server truth = a fresh search, not the optimistic store.
     const fresh = await backend.searchMessages({ text: "", maxResults: 200 });
     expect(fresh.messages.find((m) => m.id === a.id)?.flagged).toBe(true);
-    expect(fresh.messages.find((m) => m.id === b.id)?.folderPath).toBe(newsletter.path);
+    expect(fresh.messages.find((m) => m.id === b.id)?.folderPath).toBe(
+      newsletter.path,
+    );
     expect(mail.pendingWrites).toBe(0);
   });
 
@@ -110,15 +118,27 @@ describe("the write queue (P1 item 1, bug A1)", () => {
     const mail = await seedMail();
     const accounts = useAccountsStore();
     // The first register row may be a draft entry (drafts aren't movable).
-    const target = mail.messages.find((m) => !m.folderPath.endsWith("/Drafts"))!;
-    const newsletter = accounts.visibleFolders.find((f) => f.name === "Newsletter")!;
+    const target = mail.messages.find(
+      (m) => !m.folderPath.endsWith("/Drafts"),
+    )!;
+    const newsletter = accounts.visibleFolders.find(
+      (f) => f.name === "Newsletter",
+    )!;
     const archive = accounts.visibleFolders.find((f) => f.name === "Archive")!;
     // Two moves enqueued in order — the final destination is the LAST call's.
-    void mail.moveTo([{ id: target.id, folderPath: target.folderPath }], newsletter);
-    await mail.moveTo([{ id: target.id, folderPath: newsletter.path }], archive);
+    void mail.moveTo(
+      [{ id: target.id, folderPath: target.folderPath }],
+      newsletter,
+    );
+    await mail.moveTo(
+      [{ id: target.id, folderPath: newsletter.path }],
+      archive,
+    );
     await mail.whenWritesSettle();
     const fresh = await backend.searchMessages({ text: "", maxResults: 200 });
-    expect(fresh.messages.find((m) => m.id === target.id)?.folderPath).toBe(archive.path);
+    expect(fresh.messages.find((m) => m.id === target.id)?.folderPath).toBe(
+      archive.path,
+    );
   });
 });
 
@@ -154,7 +174,9 @@ describe("partial batch failure (P2 item 9, bug A9)", () => {
     await seedMail();
     queueState.failAfter = 1;
     const result = await backend.searchMessages({ text: "", maxResults: 5 });
-    const ids = result.messages.slice(0, 3).map((m: MessageSummary) => ({ id: m.id, folderPath: m.folderPath }));
+    const ids = result.messages
+      .slice(0, 3)
+      .map((m: MessageSummary) => ({ id: m.id, folderPath: m.folderPath }));
     let caught: unknown = null;
     try {
       await backend.updateMessages!(ids, { read: true });
@@ -172,7 +194,9 @@ describe("partial batch failure (P2 item 9, bug A9)", () => {
       expect(after.messages.find((m) => m.id === id)?.read).toBe(true);
     }
     // ...and the unapplied ones did not.
-    const unapplied = ids.map((i) => i.id).filter((id) => !applied.includes(id));
+    const unapplied = ids
+      .map((i) => i.id)
+      .filter((id) => !applied.includes(id));
     for (const id of unapplied) {
       expect(after.messages.find((m) => m.id === id)?.read).toBe(false);
     }

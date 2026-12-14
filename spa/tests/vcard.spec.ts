@@ -2,12 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { foldVcardLine, vcardOf } from "../src/composables/vcard";
+import { beforeEach, describe, expect, it } from "vitest";
 import { createMockBackend } from "../src/api/mock-backend";
-import { useContactsStore } from "../src/stores/contacts";
 import type { ContactDetail } from "../src/api/types";
+import { foldVcardLine, vcardOf } from "../src/composables/vcard";
+import { useContactsStore } from "../src/stores/contacts";
 
 /** WP 2.18: the vCard export — structure, escaping, RFC 6350 folding at
  *  75 octets, honest omission of empty fields — and the contacts store
@@ -83,8 +83,12 @@ describe("vcardOf (WP 2.18)", () => {
   });
 
   it("falls back through displayName → first+last → placeholder for FN", () => {
-    expect(vcardOf(detail({ displayName: "", firstName: "A", lastName: "B" }))).toContain("FN:A B");
-    expect(vcardOf(detail({ displayName: "", firstName: "", lastName: "" }))).toContain("FN:(unnamed)");
+    expect(
+      vcardOf(detail({ displayName: "", firstName: "A", lastName: "B" })),
+    ).toContain("FN:A B");
+    expect(
+      vcardOf(detail({ displayName: "", firstName: "", lastName: "" })),
+    ).toContain("FN:(unnamed)");
   });
 });
 
@@ -130,7 +134,9 @@ describe("contacts store — the addressBookId thread (WP 2.18)", () => {
     const pinned = await backend.searchContacts("", 0, books[0]!.id);
     expect(pinned.contacts.length).toBeGreaterThan(0);
     expect(pinned.contacts.length).toBeLessThan(everyBook.contacts.length);
-    expect(pinned.contacts.every((c) => c.addressBookId === books[0]!.id)).toBe(true);
+    expect(pinned.contacts.every((c) => c.addressBookId === books[0]!.id)).toBe(
+      true,
+    );
   });
 
   it("setBook re-runs the current query against the pinned book", async () => {
@@ -141,7 +147,9 @@ describe("contacts store — the addressBookId thread (WP 2.18)", () => {
     await contacts.setBook(contacts.books[0]!.id);
     expect(contacts.activeBook).toBe(contacts.books[0]!.id);
     expect(contacts.contacts.length).toBeLessThan(total);
-    expect(contacts.contacts.every((c) => c.addressBookId === contacts.books[0]!.id)).toBe(true);
+    expect(
+      contacts.contacts.every((c) => c.addressBookId === contacts.books[0]!.id),
+    ).toBe(true);
     await contacts.setBook(null);
     expect(contacts.contacts.length).toBe(total);
   });

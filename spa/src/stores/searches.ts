@@ -45,12 +45,12 @@ export interface SavedSearchCapture {
   scopeFolder?: string | null;
 }
 
-const STORAGE_KEY = "talaria.searches";
+const STORAGE_KEY = "letterfold.searches";
 const MAX_SEARCHES = 30;
 
 /* ---- WP 2.14: the recent-query ring ---- */
 
-const RECENTS_KEY = "talaria.search-recents";
+const RECENTS_KEY = "letterfold.search-recents";
 const MAX_RECENTS = 8;
 
 function loadRecents(): string[] {
@@ -90,11 +90,17 @@ function isValidSnapshot(value: unknown): SavedSearch[] {
       id: row.id,
       name: row.name.trim().slice(0, 60),
       query: row.query,
-      createdAt: typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString(),
+      createdAt:
+        typeof row.createdAt === "string"
+          ? row.createdAt
+          : new Date().toISOString(),
     };
-    if (row.unreadOnly === true || row.unreadOnly === false) captured.unreadOnly = row.unreadOnly;
-    if (row.flaggedOnly === true || row.flaggedOnly === false) captured.flaggedOnly = row.flaggedOnly;
-    if (row.scopeFolder === null || typeof row.scopeFolder === "string") captured.scopeFolder = row.scopeFolder;
+    if (row.unreadOnly === true || row.unreadOnly === false)
+      captured.unreadOnly = row.unreadOnly;
+    if (row.flaggedOnly === true || row.flaggedOnly === false)
+      captured.flaggedOnly = row.flaggedOnly;
+    if (row.scopeFolder === null || typeof row.scopeFolder === "string")
+      captured.scopeFolder = row.scopeFolder;
     out.push(captured);
   }
   return out.slice(0, MAX_SEARCHES);
@@ -133,7 +139,9 @@ export const useSearchesStore = defineStore("searches", {
   getters: {
     /** Newest first — the rail lists the freshest bookmark on top. */
     sorted(state): SavedSearch[] {
-      return [...state.items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return [...state.items].sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      );
     },
   },
 
@@ -141,7 +149,11 @@ export const useSearchesStore = defineStore("searches", {
     /** Save (or rename-overwrite) a query under a display name. The
      *  optional capture rides both paths: a fresh entry stores it, and an
      *  existing same-query entry updates it (rename-overwrite semantics). */
-    add(name: string, query: string, captured?: SavedSearchCapture): SavedSearch | null {
+    add(
+      name: string,
+      query: string,
+      captured?: SavedSearchCapture,
+    ): SavedSearch | null {
       const trimmedName = name.trim().slice(0, 60);
       const trimmedQuery = query.trim();
       if (!trimmedName || !trimmedQuery) return null;
@@ -149,9 +161,12 @@ export const useSearchesStore = defineStore("searches", {
       if (existing) {
         existing.name = trimmedName;
         if (captured) {
-          if (captured.unreadOnly !== undefined) existing.unreadOnly = captured.unreadOnly;
-          if (captured.flaggedOnly !== undefined) existing.flaggedOnly = captured.flaggedOnly;
-          if (captured.scopeFolder !== undefined) existing.scopeFolder = captured.scopeFolder;
+          if (captured.unreadOnly !== undefined)
+            existing.unreadOnly = captured.unreadOnly;
+          if (captured.flaggedOnly !== undefined)
+            existing.flaggedOnly = captured.flaggedOnly;
+          if (captured.scopeFolder !== undefined)
+            existing.scopeFolder = captured.scopeFolder;
         }
         persist(this.items);
         return existing;
@@ -162,9 +177,15 @@ export const useSearchesStore = defineStore("searches", {
         name: trimmedName,
         query: trimmedQuery,
         createdAt: new Date().toISOString(),
-        ...(captured?.unreadOnly !== undefined ? { unreadOnly: captured.unreadOnly } : {}),
-        ...(captured?.flaggedOnly !== undefined ? { flaggedOnly: captured.flaggedOnly } : {}),
-        ...(captured?.scopeFolder !== undefined ? { scopeFolder: captured.scopeFolder } : {}),
+        ...(captured?.unreadOnly !== undefined
+          ? { unreadOnly: captured.unreadOnly }
+          : {}),
+        ...(captured?.flaggedOnly !== undefined
+          ? { flaggedOnly: captured.flaggedOnly }
+          : {}),
+        ...(captured?.scopeFolder !== undefined
+          ? { scopeFolder: captured.scopeFolder }
+          : {}),
       };
       this.items.push(entry);
       persist(this.items);
@@ -182,7 +203,10 @@ export const useSearchesStore = defineStore("searches", {
     recordRecent(query: string) {
       const trimmed = query.trim();
       if (!trimmed) return;
-      this.recentQueries = [trimmed, ...this.recentQueries.filter((q) => q !== trimmed)].slice(0, MAX_RECENTS);
+      this.recentQueries = [
+        trimmed,
+        ...this.recentQueries.filter((q) => q !== trimmed),
+      ].slice(0, MAX_RECENTS);
       persistRecents(this.recentQueries);
     },
 
@@ -208,7 +232,9 @@ export const useSearchesStore = defineStore("searches", {
       if (entry.flaggedOnly !== undefined) mail.flaggedOnly = entry.flaggedOnly;
       if (entry.scopeFolder !== undefined) {
         accounts.scopeFolder =
-          entry.scopeFolder !== null && accounts.folderByPath(entry.scopeFolder) ? entry.scopeFolder : null;
+          entry.scopeFolder !== null && accounts.folderByPath(entry.scopeFolder)
+            ? entry.scopeFolder
+            : null;
       }
       mail.setSearchText(entry.query);
       ui.closeRailDrawer();

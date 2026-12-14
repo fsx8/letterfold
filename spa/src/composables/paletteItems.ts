@@ -14,15 +14,15 @@
  */
 
 import type { IconName } from "../components/IconGlyph.vue";
-import { fuzzyScore } from "./fuzzyMatch";
-import { groupCount } from "./format";
-import { ALL_THEMES } from "../theming";
 import { useAccountsStore } from "../stores/accounts";
 import { useComposeStore } from "../stores/compose";
 import { useMailStore } from "../stores/mail";
 import { useSearchesStore } from "../stores/searches";
 import { useSettingsStore } from "../stores/settings";
 import { useUiStore } from "../stores/ui";
+import { ALL_THEMES } from "../theming";
+import { groupCount } from "./format";
+import { fuzzyScore } from "./fuzzyMatch";
 
 export interface PaletteItem {
   section: string;
@@ -91,7 +91,10 @@ export function actionItems(): PaletteItem[] {
     items.push({
       section: "Actions",
       label: "Mark every match read",
-      hint: mail.matchCount !== null ? `${groupCount(mail.matchCount)} matches` : "the whole query",
+      hint:
+        mail.matchCount !== null
+          ? `${groupCount(mail.matchCount)} matches`
+          : "the whole query",
       icon: "check",
       run: () => {
         ui.openView("mail");
@@ -168,7 +171,10 @@ export function accountItems(): PaletteItem[] {
   return accounts.visibleAccounts.map((account) => ({
     section: "Accounts",
     label: settings.accountLabel(account),
-    hint: account.email !== settings.accountLabel(account) ? account.email : account.type.toUpperCase(),
+    hint:
+      account.email !== settings.accountLabel(account)
+        ? account.email
+        : account.type.toUpperCase(),
     icon: "people",
     run: () => void accounts.selectAccount(account.id),
   }));
@@ -223,7 +229,10 @@ export function fallbackItems(needle: string): PaletteItem[] {
  *  the tests: every item scores against the needle, sources below the
  *  scorer's floor contribute nothing, ties sort by score, the palette
  *  shows at most 12. */
-export function rankedItems(pool: PaletteItem[], needle: string): Array<PaletteItem & { score: number }> {
+export function rankedItems(
+  pool: PaletteItem[],
+  needle: string,
+): Array<PaletteItem & { score: number }> {
   return pool
     .map((item) => ({ ...item, score: fuzzyScore(needle, item.label) }))
     .filter((item) => item.score >= 0)

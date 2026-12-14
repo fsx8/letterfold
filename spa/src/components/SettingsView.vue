@@ -166,7 +166,7 @@ void capabilities.ensureProbed();
 interface ToolRow {
   name: string;
   label: string;
-  /** The disabled rows Talaria knows the addon gates off (named honestly). */
+  /** The disabled rows Letterfold knows the addon gates off (named honestly). */
   disabledLabel?: string;
 }
 
@@ -487,7 +487,7 @@ const postureLine = computed(() => {
                   <input
                     class="radio radio-primary radio-sm mt-0.5"
                     type="radio"
-                    name="talaria-account-label-mode"
+                    name="letterfold-account-label-mode"
                     :value="mode.value"
                     :checked="settings.accountLabelMode === mode.value"
                     @change="settings.setAccountLabelMode(mode.value)"
@@ -519,7 +519,7 @@ const postureLine = computed(() => {
                   <input
                     class="radio radio-primary radio-sm"
                     type="radio"
-                    name="talaria-density"
+                    name="letterfold-density"
                     :value="option.value"
                     :checked="settings.density === option.value"
                     @change="settings.setDensity(option.value)"
@@ -621,7 +621,7 @@ const postureLine = computed(() => {
                   <input
                     class="radio radio-primary radio-sm"
                     type="radio"
-                    name="talaria-reader-text-scale"
+                    name="letterfold-reader-text-scale"
                     :value="option.value"
                     :checked="settings.readerTextScale === option.value"
                     @change="settings.setReaderTextScale(option.value)"
@@ -655,7 +655,7 @@ const postureLine = computed(() => {
                   <input
                     class="radio radio-primary radio-sm mt-0.5"
                     type="radio"
-                    name="talaria-after-move-select"
+                    name="letterfold-after-move-select"
                     :value="mode.value"
                     :checked="settings.afterMoveSelect === mode.value"
                     @change="settings.setAfterMoveSelect(mode.value)"
@@ -793,7 +793,7 @@ const postureLine = computed(() => {
                   <input
                     class="radio radio-primary radio-sm mt-0.5"
                     type="radio"
-                    name="talaria-search-scope"
+                    name="letterfold-search-scope"
                     :value="mode.value"
                     :checked="settings.searchScope === mode.value"
                     @change="settings.setSearchScope(mode.value)"
@@ -1381,7 +1381,7 @@ const postureLine = computed(() => {
                 <strong class="font-semibold">Organize + drafts.</strong>
                 Read/unread, flag, move, folder creation and draft-only composition
                 (reply, reply-all, forward, new mail) are enabled. Sending is not part
-                of Talaria — drafts wait in your mailbox for Thunderbird or your phone.
+                of Letterfold — drafts wait in your mailbox for Thunderbird or your phone.
                 Deletion stays in Thunderbird.
               </span>
               <span v-else-if="posture === 'organize'" class="text-[12.5px]">

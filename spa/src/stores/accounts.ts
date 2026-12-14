@@ -7,10 +7,10 @@ import { getBackend } from "../api";
 import type { Account, BootstrapData, Folder } from "../api/types";
 import { sortFolders } from "../composables/folderOrder";
 import { tokenMapFromFolders } from "../composables/links";
+import { scheduleBootSnapshotPersist } from "./boot";
 import { useMailStore } from "./mail";
 import { useSettingsStore } from "./settings";
 import { useToastStore } from "./toast";
-import { scheduleBootSnapshotPersist } from "./boot";
 import { useUiStore } from "./ui";
 
 /**
@@ -50,14 +50,18 @@ export const useAccountsStore = defineStore("accounts", {
 
   getters: {
     selectedAccount(state): Account | null {
-      return state.accounts.find((a) => a.id === state.selectedAccountId) ?? null;
+      return (
+        state.accounts.find((a) => a.id === state.selectedAccountId) ?? null
+      );
     },
     /** The account's inbox folder — its DEFAULT view (owner feedback
      *  item 1: selecting an account scopes the register to the inbox,
      *  not to All mail). Null when the account carries none. */
-    inboxOfAccount(state): ((accountId: string) => Folder | null) {
+    inboxOfAccount(state): (accountId: string) => Folder | null {
       return (accountId: string): Folder | null =>
-        (state.foldersByAccount[accountId] ?? []).find((f) => f.kind === "inbox") ?? null;
+        (state.foldersByAccount[accountId] ?? []).find(
+          (f) => f.kind === "inbox",
+        ) ?? null;
     },
     /** Accounts that pass the per-account visibility filter (Stage 2). */
     visibleAccounts(state): Account[] {
@@ -79,7 +83,7 @@ export const useAccountsStore = defineStore("accounts", {
       return map;
     },
     /** The account a folder URI belongs to (visible accounts only), or null. */
-    accountOfFolder(): ((folderPath: string) => string | null) {
+    accountOfFolder(): (folderPath: string) => string | null {
       const map = this.visibleFolderPathAccount;
       return (folderPath: string): string | null => {
         let best: string | null = null;
@@ -95,15 +99,17 @@ export const useAccountsStore = defineStore("accounts", {
     },
     /** The account root URI (a depth-0 path minus its last segment) — the
      *  scope for "Current account" typed searches and inline folder creation. */
-    accountRootPath(state): ((accountId: string | null) => string | null) {
+    accountRootPath(state): (accountId: string | null) => string | null {
       return (accountId: string | null): string | null => {
         if (!accountId) return null;
-        const top = (state.foldersByAccount[accountId] ?? []).find((f) => f.depth === 0);
+        const top = (state.foldersByAccount[accountId] ?? []).find(
+          (f) => f.depth === 0,
+        );
         return top ? top.path.slice(0, top.path.lastIndexOf("/")) : null;
       };
     },
     /** The folder object for a URI, across every account (or null). */
-    folderByPath(state): ((path: string) => Folder | null) {
+    folderByPath(state): (path: string) => Folder | null {
       return (path: string): Folder | null => {
         for (const folders of Object.values(state.foldersByAccount)) {
           const hit = folders.find((f) => f.path === path);
@@ -120,20 +126,28 @@ export const useAccountsStore = defineStore("accounts", {
       return folder ? DISCARDED_KINDS.has(folder.kind) : false;
     },
     /** The Trash folder of the account a folder URI belongs to (or null). */
-    trashOfFolderPath(): ((folderPath: string) => Folder | null) {
+    trashOfFolderPath(): (folderPath: string) => Folder | null {
       return (folderPath: string): Folder | null => {
         const accountId = this.accountOfFolder(folderPath);
         if (!accountId) return null;
-        return (this.foldersByAccount[accountId] ?? []).find((f) => f.kind === "trash") ?? null;
+        return (
+          (this.foldersByAccount[accountId] ?? []).find(
+            (f) => f.kind === "trash",
+          ) ?? null
+        );
       };
     },
     /** WP 2.10: the Archive folder of the account a folder URI belongs to
      *  (or null — the archive action then says so honestly). */
-    archiveOfFolderPath(): ((folderPath: string) => Folder | null) {
+    archiveOfFolderPath(): (folderPath: string) => Folder | null {
       return (folderPath: string): Folder | null => {
         const accountId = this.accountOfFolder(folderPath);
         if (!accountId) return null;
-        return (this.foldersByAccount[accountId] ?? []).find((f) => f.kind === "archive") ?? null;
+        return (
+          (this.foldersByAccount[accountId] ?? []).find(
+            (f) => f.kind === "archive",
+          ) ?? null
+        );
       };
     },
     /** Every identity address of every visible account — "self" for reply-all. */
@@ -157,7 +171,9 @@ export const useAccountsStore = defineStore("accounts", {
     registerUnread(state): number {
       const visible = new Set(this.visibleAccounts.map((a) => a.id));
       let unread = 0;
-      for (const [accountId, folders] of Object.entries(state.foldersByAccount)) {
+      for (const [accountId, folders] of Object.entries(
+        state.foldersByAccount,
+      )) {
         if (!visible.has(accountId)) continue;
         for (const folder of folders) {
           if (folder.kind === "trash" || folder.kind === "junk") continue;
@@ -205,12 +221,13 @@ export const useAccountsStore = defineStore("accounts", {
      *  rebuilt on boot and after every loadFolders without extra wiring. */
     folderTokenMap(state): Map<string, string> {
       const all: Folder[] = [];
-      for (const folders of Object.values(state.foldersByAccount)) all.push(...folders);
+      for (const folders of Object.values(state.foldersByAccount))
+        all.push(...folders);
       return tokenMapFromFolders(all);
     },
     /** True when a folder has at least one direct child (the rail shows a
      *  collapse chevron only then). */
-    folderHasChildren(state): ((path: string) => boolean) {
+    folderHasChildren(state): (path: string) => boolean {
       const map = state.foldersByAccount;
       return (path: string): boolean => {
         for (const folders of Object.values(map)) {
@@ -229,15 +246,23 @@ export const useAccountsStore = defineStore("accounts", {
         const backend = getBackend();
         // The flat folder list carries accountId — accounts are not needed
         // first, so both boot calls run concurrently (Round-2 perf).
-        const [accounts] = await Promise.all([backend.listAccounts(), this.loadFolders()]);
+        const [accounts] = await Promise.all([
+          backend.listAccounts(),
+          this.loadFolders(),
+        ]);
         this.accounts = accounts;
         if (!this.selectedAccountId && this.accounts.length > 0) {
           this.selectedAccountId = this.accounts[0]!.id;
         }
       } catch (cause) {
-        this.error = cause instanceof Error ? cause.message : "Loading the accounts failed.";
-        const { isSessionExpiredError, useConnectionStore } = await import("./connection");
-        if (isSessionExpiredError(cause)) useConnectionStore().noteSessionExpired();
+        this.error =
+          cause instanceof Error
+            ? cause.message
+            : "Loading the accounts failed.";
+        const { isSessionExpiredError, useConnectionStore } =
+          await import("./connection");
+        if (isSessionExpiredError(cause))
+          useConnectionStore().noteSessionExpired();
       } finally {
         this.loading = false;
       }
@@ -273,7 +298,10 @@ export const useAccountsStore = defineStore("accounts", {
     },
 
     /** Render the persisted snapshot instantly (pre-bootstrap paint). */
-    applySnapshot(accounts: Account[], foldersByAccount: Record<string, Folder[]>) {
+    applySnapshot(
+      accounts: Account[],
+      foldersByAccount: Record<string, Folder[]>,
+    ) {
       this.accounts = accounts;
       this.foldersByAccount = foldersByAccount;
       if (!this.selectedAccountId && this.accounts.length > 0) {
@@ -292,14 +320,18 @@ export const useAccountsStore = defineStore("accounts", {
       // already the register's scope.
       const inbox = this.inboxOfAccount(id);
       const inboxPath = inbox?.path ?? null;
-      if (this.selectedAccountId === id && this.scopeFolder === inboxPath) return;
+      if (this.selectedAccountId === id && this.scopeFolder === inboxPath)
+        return;
       this.selectedAccountId = id;
       // Item 1: an account's DEFAULT view is its inbox — the register
       // scopes there (All mail stays reachable as its own row). The URL
       // follows: the scope rides the /f/<token> folder route, so a
       // reload restores account + inbox exactly.
       this.scopeFolder = inboxPath;
-      useUiStore().syncRoute("push", { messageId: undefined, viaMessage: undefined });
+      useUiStore().syncRoute("push", {
+        messageId: undefined,
+        viaMessage: undefined,
+      });
       await useMailStore().refresh();
     },
 
@@ -309,10 +341,14 @@ export const useAccountsStore = defineStore("accounts", {
       // account (the rail's tree follows the register's scope).
       if (this.scopeFolder) {
         const owner = this.accountOfFolder(this.scopeFolder);
-        if (owner && owner !== this.selectedAccountId) this.selectedAccountId = owner;
+        if (owner && owner !== this.selectedAccountId)
+          this.selectedAccountId = owner;
       }
       // WP 2.1: the scope rides the URL as a folder token.
-      useUiStore().syncRoute("push", { messageId: undefined, viaMessage: undefined });
+      useUiStore().syncRoute("push", {
+        messageId: undefined,
+        viaMessage: undefined,
+      });
       await useMailStore().refresh();
     },
 
@@ -332,7 +368,11 @@ export const useAccountsStore = defineStore("accounts", {
      *  the register. Per-folder pending state — never a global block. */
     async syncFolder(path: string): Promise<boolean> {
       const backend = getBackend();
-      if (typeof backend.refreshFolder !== "function" || this.syncingPaths.has(path)) return false;
+      if (
+        typeof backend.refreshFolder !== "function" ||
+        this.syncingPaths.has(path)
+      )
+        return false;
       const mail = useMailStore();
       const toast = useToastStore();
       this.syncingPaths.add(path);
@@ -344,7 +384,11 @@ export const useAccountsStore = defineStore("accounts", {
         toast.ok(`Checked ${name} for new mail`);
         return true;
       } catch (cause) {
-        toast.err(cause instanceof Error ? cause.message : "The folder could not be refreshed.");
+        toast.err(
+          cause instanceof Error
+            ? cause.message
+            : "The folder could not be refreshed.",
+        );
         return false;
       } finally {
         this.syncingPaths.delete(path);
@@ -388,7 +432,10 @@ export const useAccountsStore = defineStore("accounts", {
     /** Stage 2: after a per-account visibility change, drop a hidden
      *  selected account or scope so the rail never points into the dark. */
     reconcileVisibility() {
-      if (this.selectedAccountId && !this.visibleAccounts.some((a) => a.id === this.selectedAccountId)) {
+      if (
+        this.selectedAccountId &&
+        !this.visibleAccounts.some((a) => a.id === this.selectedAccountId)
+      ) {
         this.selectedAccountId = this.visibleAccounts[0]?.id ?? null;
       }
       if (this.scopeFolder && !this.accountOfFolder(this.scopeFolder)) {

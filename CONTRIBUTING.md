@@ -1,6 +1,6 @@
-# Contributing to Talaria
+# Contributing to Letterfold
 
-Thanks for your interest! Talaria is a young single-maintainer project, but
+Thanks for your interest! Letterfold is a young single-maintainer project, but
 PRs and issues are welcome.
 
 ## License & clean-room rule
@@ -17,7 +17,7 @@ PRs and issues are welcome.
 - **Read `AGENTS.md` first** — it documents the security posture, the known
   addon gotchas, and the verification discipline.
 - **Never weaken the security posture.** `sendMail` and the deletion tools
-  are double-gated: the addon's server gate comes first, Talaria's
+  are double-gated: the addon's server gate comes first, Letterfold's
   live `tools/list` probe is the second, and both were flipped open
   deliberately (owner decision, 2026-11-25, after a rollback rehearsal).
   PRs that weaken or bypass either gate — or that render send/delete
@@ -39,7 +39,7 @@ seam the real sidecar implements. `VITE_BACKEND=mock` is the dev default:
 ```sh
 cd spa
 pnpm install --frozen-lockfile
-pnpm exec vite --port 5173   # mock dev server; hot reload on save
+pnpm exec vp dev --port 5173   # mock dev server; hot reload on save
 ```
 
 Extending test data is just editing the seed corpus in
@@ -72,7 +72,7 @@ backend:
 ```sh
 cd spa
 pnpm install --frozen-lockfile
-pnpm exec vite --port 5173 &     # mock dev server (VITE_BACKEND=mock)
+pnpm exec vp dev --port 5173 &     # mock dev server (VITE_BACKEND=mock)
 node scripts/stage2-mock-check.mjs   # needs a second server on :5174
 node scripts/w1-mock-check.mjs
 node scripts/stage3-mock-check.mjs

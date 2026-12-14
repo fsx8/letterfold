@@ -58,7 +58,9 @@ export function sanitizeInlineStyle(css: string): string {
     .map((declaration) => declaration.trim())
     .filter((declaration) => {
       if (!declaration) return false;
-      return !DANGEROUS_DECLARATION.some((pattern) => pattern.test(declaration));
+      return !DANGEROUS_DECLARATION.some((pattern) =>
+        pattern.test(declaration),
+      );
     })
     .join("; ")
     .trim();

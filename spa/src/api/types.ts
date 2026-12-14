@@ -3,7 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /**
- * Talaria domain types — the vocabulary of the UI, deliberately independent
+ * Letterfold domain types — the vocabulary of the UI, deliberately independent
  * of the wire format the sidecar speaks. `api/real-backend.ts` maps the
  * sidecar's tool payloads onto these; `api/mock-backend.ts` fabricates them
  * directly. Stores and components only ever see this file.
@@ -257,7 +257,12 @@ export interface HealthInfo {
   imageTag?: string;
   /** The tools/call path's own observation (outage 2026-11-28): health's
    *  initialize probe can stay green while the bridge is wedged. */
-  bridge?: { status: "ok" | "down" | "starting"; lastOkAt?: string; lastError?: string; lastErrorAt?: string };
+  bridge?: {
+    status: "ok" | "down" | "starting";
+    lastOkAt?: string;
+    lastError?: string;
+    lastErrorAt?: string;
+  };
 }
 
 /** A synthetic demo arrival announced by the mock backend. */

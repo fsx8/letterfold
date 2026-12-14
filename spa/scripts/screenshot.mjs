@@ -20,15 +20,27 @@ import { chromium } from "playwright-core";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const base = process.env.SHOTS_BASE_URL ?? "http://localhost:5173";
-const outMain = resolve(here, process.env.SHOTS_OUT_MAIN ?? "../../docs/screenshots");
-const outReview = resolve(here, process.env.SHOTS_OUT_REVIEW ?? "../../docs/local/screenshots/review");
+const outMain = resolve(
+  here,
+  process.env.SHOTS_OUT_MAIN ?? "../../docs/screenshots",
+);
+const outReview = resolve(
+  here,
+  process.env.SHOTS_OUT_REVIEW ?? "../../docs/local/screenshots/review",
+);
 
 function findChrome() {
   if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
-  const cacheRoot = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(process.env.HOME ?? "/root", ".cache", "ms-playwright");
+  const cacheRoot =
+    process.env.PLAYWRIGHT_BROWSERS_PATH ??
+    join(process.env.HOME ?? "/root", ".cache", "ms-playwright");
   for (const entry of readdirSync(cacheRoot)) {
     if (!entry.startsWith("chromium-")) continue;
-    for (const arch of ["chrome-linux64", "chrome-linux", "chrome-linux-arm64"]) {
+    for (const arch of [
+      "chrome-linux64",
+      "chrome-linux",
+      "chrome-linux-arm64",
+    ]) {
       try {
         readdirSync(join(cacheRoot, entry, arch));
         return join(cacheRoot, entry, arch, "chrome");
@@ -44,7 +56,12 @@ async function openPage(context, width, height) {
   const page = await context.newPage();
   await page.setViewportSize({ width, height });
   await page.goto(base, { waitUntil: "networkidle" });
-  await page.waitForSelector("main [role=option], section[aria-label='Message list'] [role=option]", { timeout: 15_000 }).catch(() => {});
+  await page
+    .waitForSelector(
+      "main [role=option], section[aria-label='Message list'] [role=option]",
+      { timeout: 15_000 },
+    )
+    .catch(() => {});
   await page.waitForTimeout(600);
   return page;
 }
@@ -80,7 +97,9 @@ mkdirSync(outReview, { recursive: true });
 
 try {
   // ---- desktop 1440×900, message selected ----
-  const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const desktop = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
   const dPage = await openPage(desktop, 1440, 900);
   await selectLogoMessage(dPage);
   await dPage.screenshot({ path: join(outMain, "desktop.png") });
@@ -89,31 +108,45 @@ try {
   // review extras: dark theme + search results (the theme control is the
   // "Choose theme" details-dropdown since Round 2 — a summary trigger)
   await dPage.click('summary[aria-label="Choose theme"]');
-  await dPage.locator('[data-testid="theme-menu"] button', { hasText: "Talaria Night" }).first().click();
+  await dPage
+    .locator('[data-testid="theme-menu"] button', {
+      hasText: "Letterfold Night",
+    })
+    .first()
+    .click();
   await dPage.waitForTimeout(400);
   await dPage.screenshot({ path: join(outReview, "desktop-dark.png") });
   console.log("wrote", join(outReview, "desktop-dark.png"));
   await dPage.click('summary[aria-label="Choose theme"]');
-  await dPage.locator('[data-testid="theme-menu"] button', { hasText: "Talaria Day" }).first().click();
+  await dPage
+    .locator('[data-testid="theme-menu"] button', { hasText: "Letterfold Day" })
+    .first()
+    .click();
   await dPage.click('summary[aria-label="Choose theme"]'); // close the menu
-  await dPage.fill("#talaria-search", "from:sander-bauhaus.de");
+  await dPage.fill("#letterfold-search", "from:sander-bauhaus.de");
   await dPage.waitForTimeout(900);
   await dPage.screenshot({ path: join(outReview, "desktop-search.png") });
   console.log("wrote", join(outReview, "desktop-search.png"));
-  await dPage.fill("#talaria-search", "zzz-no-such-entry");
+  await dPage.fill("#letterfold-search", "zzz-no-such-entry");
   await dPage.waitForTimeout(900);
   await dPage.screenshot({ path: join(outReview, "desktop-empty.png") });
   console.log("wrote", join(outReview, "desktop-empty.png"));
   await desktop.close();
 
   // ---- mobile 390×844, message selected (reader view) ----
-  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const mobile = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
   const mPage = await openPage(mobile, 390, 844);
   await selectLogoMessage(mPage);
   await mPage.screenshot({ path: join(outMain, "mobile-reader.png") });
   console.log("wrote", join(outMain, "mobile-reader.png"));
   // list view too
-  await mPage.getByRole("button", { name: "Back to the list", exact: true }).click();
+  await mPage
+    .getByRole("button", { name: "Back to the list", exact: true })
+    .click();
   await mPage.waitForTimeout(400);
   await mPage.screenshot({ path: join(outMain, "mobile-list.png") });
   console.log("wrote", join(outMain, "mobile-list.png"));

@@ -30,8 +30,7 @@ function visibleTextOf(source: string): string[] {
   // Only the template section carries user-visible copy.
   const template = source.match(/<template>([\s\S]*)<\/template>/)?.[1] ?? "";
   // strip comments
-  const noComments = template
-    .replace(/<!--[\s\S]*?-->/g, "");
+  const noComments = template.replace(/<!--[\s\S]*?-->/g, "");
   // interpolations are code, not copy — drop {{ … }}
   const noInterp = noComments.replace(/\{\{[\s\S]*?\}\}/g, " ");
   // visible text nodes
@@ -41,7 +40,9 @@ function visibleTextOf(source: string): string[] {
   }
   // label-bearing attributes (aria-label, title, placeholder) — literal
   // values only; bound values (:attr="expr") are code
-  for (const match of noInterp.matchAll(/(?:\s)(aria-label|title|placeholder)="([^"]*)"/g)) {
+  for (const match of noInterp.matchAll(
+    /(?:\s)(aria-label|title|placeholder)="([^"]*)"/g,
+  )) {
     out.push(match[2]!);
   }
   return out;
@@ -49,11 +50,17 @@ function visibleTextOf(source: string): string[] {
 
 function toastStringsOf(source: string): string[] {
   const out: string[] = [];
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  for (const match of code.matchAll(/toast\.(?:ok|err|okWithAction)\(\s*(`[^`]*`|"[^"]*"|'[^']*')/g)) {
+  const code = source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+  for (const match of code.matchAll(
+    /toast\.(?:ok|err|okWithAction)\(\s*(`[^`]*`|"[^"]*"|'[^']*')/g,
+  )) {
     const literal = match[1]!;
     // strip template ${…} parts and quotes
-    out.push(literal.replace(/\$\{[^}]*\}/g, " ").replace(/^[`"']|[`"']$/g, ""));
+    out.push(
+      literal.replace(/\$\{[^}]*\}/g, " ").replace(/^[`"']|[`"']$/g, ""),
+    );
   }
   return out;
 }
@@ -77,7 +84,7 @@ describe("ui copy sweep (P3 item 10)", () => {
       }
     };
     walk(COMPONENTS);
-    expect(violations, violations.join("\n")).toEqual([]);
+    expect(violations).toEqual([]);
   });
 
   it("store toasts carry no register-metaphor nouns", () => {
@@ -91,6 +98,6 @@ describe("ui copy sweep (P3 item 10)", () => {
         }
       }
     }
-    expect(violations, violations.join("\n")).toEqual([]);
+    expect(violations).toEqual([]);
   });
 });

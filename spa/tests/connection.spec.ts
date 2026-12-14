@@ -2,10 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { BackendError } from "../src/api/real-backend";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockBackend } from "../src/api/mock-backend";
+import { BackendError } from "../src/api/real-backend";
 import { useConnectionStore, isRetryableError } from "../src/stores/connection";
 
 /** WP 2.12: the connection banner's store — stream up/down transitions,

@@ -4,7 +4,10 @@
 
 import { ref } from "vue";
 import { getBackend, type HealthInfo } from "../api";
-import { isSessionExpiredError, useConnectionStore } from "../stores/connection";
+import {
+  isSessionExpiredError,
+  useConnectionStore,
+} from "../stores/connection";
 
 /**
  * The ONE health probe. Module-level state + check function, so every
@@ -42,7 +45,8 @@ export function checkHealth(): Promise<void> {
         ),
       ]);
     } catch (cause) {
-      if (isSessionExpiredError(cause)) useConnectionStore().noteSessionExpired();
+      if (isSessionExpiredError(cause))
+        useConnectionStore().noteSessionExpired();
       health.value = { ok: false };
     } finally {
       checkedAt.value = Date.now();

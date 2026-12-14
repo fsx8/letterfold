@@ -1,10 +1,12 @@
-# Talaria
+# Letterfold
+
+*Formerly Talaria.*
 
 **An unofficial web client for Thunderbird.** A PWA webmail UI on
 top of the [commonpost](https://github.com/commonpost/thunderbird-mcp) MCP
 addon: your mail, natively rendered in any browser, on desktop and phone.
 
-Talaria is for people who run Thunderbird as their mail hub and want to
+Letterfold is for people who run Thunderbird as their mail hub and want to
 triage it from anywhere — the same folders, threads and contacts, but as a
 fast web app instead of a remote-desktop session. You can read, search,
 organize (read/flag/move/tag, delete-to-Trash with undo), compose drafts,
@@ -21,7 +23,7 @@ hidden-affordance mode (Tier 3).
 ## How it works
 
 ```
-browser (Talaria PWA)
+browser (Letterfold PWA)
    │ HTTPS, behind your authenticating proxy
    ▼
 sidecar  (Node.js + Fastify, this repo: sidecar/)
@@ -37,7 +39,7 @@ your IMAP / SMTP accounts — exactly as Thunderbird sees them
 ```
 
 Thunderbird stays the backend: its folders, its filters, its indexes, its
-credentials. Talaria renders what the commonpost addon exposes — nothing
+credentials. Letterfold renders what the commonpost addon exposes — nothing
 more, nothing less. The SPA also ships an in-memory **demo backend** with
 fictional data, so you can develop and demo the whole UI without a
 Thunderbird anywhere near it (`VITE_BACKEND=mock`).
@@ -63,14 +65,14 @@ built SPA:
 
 ```sh
 echo "COMMONPOST_MCP_TOKEN=<the addon's stable token>" >> .env
-docker compose -f sidecar/compose.example.yaml up -d talaria
+docker compose -f sidecar/compose.example.yaml up -d letterfold
 ```
 
 Generate VAPID keys once with `npx web-push generate-vapid-keys` and add
-`TALARIA_VAPID_PUBLIC_KEY` / `TALARIA_VAPID_PRIVATE_KEY` to `.env` for web
+`LETTERFOLD_VAPID_PUBLIC_KEY` / `LETTERFOLD_VAPID_PRIVATE_KEY` to `.env` for web
 push (optional — push is disabled without them). Then put the sidecar
 behind your authenticating proxy and open it from a desktop or phone
-browser. `docker compose pull talaria` updates to the latest build.
+browser. `docker compose pull letterfold` updates to the latest build.
 
 **From source**:
 
@@ -84,8 +86,8 @@ pnpm run build
 cd ../sidecar
 pnpm install --frozen-lockfile
 COMMONPOST_MCP_TOKEN=<the addon's stable token> \
-TALARIA_VAPID_PUBLIC_KEY=<public key> \
-TALARIA_VAPID_PRIVATE_KEY=<private key> \
+LETTERFOLD_VAPID_PUBLIC_KEY=<public key> \
+LETTERFOLD_VAPID_PRIVATE_KEY=<private key> \
 pnpm start                               # listens on 0.0.0.0:8942
 ```
 
@@ -95,7 +97,7 @@ Environment contract (all sidecar env vars documented in
 | Var | Meaning |
 | --- | --- |
 | `COMMONPOST_MCP_TOKEN` | **required** — the addon's stable token; the sidecar refuses to start without it |
-| `TALARIA_VAPID_PUBLIC_KEY` / `TALARIA_VAPID_PRIVATE_KEY` | VAPID identity for web push (private key never leaves the process) |
+| `LETTERFOLD_VAPID_PUBLIC_KEY` / `LETTERFOLD_VAPID_PRIVATE_KEY` | VAPID identity for web push (private key never leaves the process) |
 | `PORT` | listen port (default `8942`) |
 | `COMMONPOST_PORTS` | addon probe/failover range (default `8780-8789`) |
 
@@ -141,7 +143,7 @@ Environment contract (all sidecar env vars documented in
   A per-sender-domain whitelist can remember a sender ("Always allow from
   <domain>", Settings → Privacy); tracked pixels from whitelisted senders
   will load.
-- **Themes & settings** — 37 themes (two Talaria identities + daisyUI
+- **Themes & settings** — 37 themes (two Letterfold identities + daisyUI
   built-ins) with live switching, density, account-label mode, search
   scope, and privacy defaults on a real settings page.
 - **PWA** — installable, offline app shell, standalone on phone home
@@ -151,7 +153,7 @@ Environment contract (all sidecar env vars documented in
 
 ## Install as an app
 
-Chrome (desktop and Android): open Talaria, then use the **Install** offer in
+Chrome (desktop and Android): open Letterfold, then use the **Install** offer in
 the address bar or the ⋮ menu (**Install app** / **Add to Home screen**). The
 installed app opens in its own window without browser chrome and gets the
 offline shell, push notifications, and the unread badge. iOS has no install
@@ -212,7 +214,7 @@ Chrome's minting path varies by version and platform, and public
 reports are mixed — at least one project saw a manifest-less install
 persist even with such a bypass in place. Verify on the device: remove
 the old shortcut, reinstall, and open `chrome://webapks` — a real
-installed app shows Talaria there **with a manifest URL**; a shortcut
+installed app shows Letterfold there **with a manifest URL**; a shortcut
 fallback does not.
 
 **Behind such a proxy, know how an expired proxy session presents.** When the
@@ -236,7 +238,7 @@ you to a fresh tab that signs in and installs the current version cleanly.
 - **The commonpost token never reaches the browser.** It lives in the
   sidecar process and is attached to upstream calls server-side.
 - **Send and delete are double-gated.** The addon's server gate
-  (`user.js` disabledTools + the skipReview block) comes first; Talaria's
+  (`user.js` disabledTools + the skipReview block) comes first; Letterfold's
   UI adds the second: send/delete affordances render only where the live
   `tools/list` probe lists the tool. Both gates were opened deliberately
   for send + delete (owner decision, flipped 2026-11-25 after a rollback
@@ -305,8 +307,8 @@ and there are certainly rough edges. Issues and PRs are welcome — see
 
 [MPL-2.0](LICENSE) — file-level copyleft, Mozilla-native.
 
-**Talaria is an independent project. It is not affiliated with, endorsed by,
+**Letterfold is an independent project. It is not affiliated with, endorsed by,
 or connected to Mozilla, the Thunderbird project, or the commonpost
 project. "Thunderbird" and the Thunderbird logos are trademarks of the
-Mozilla Foundation; "Talaria" is an unofficial fan-made client and does not
+Mozilla Foundation; "Letterfold" is an unofficial fan-made client and does not
 claim any association with them.**

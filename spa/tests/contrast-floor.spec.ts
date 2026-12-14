@@ -22,8 +22,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
 import { join } from "node:path";
+import { describe, expect, it } from "vitest";
 
 /** sRGB channel → linear. */
 function linear(channel: number): number {
@@ -33,7 +33,9 @@ function linear(channel: number): number {
 
 function luminance(hex: string): number {
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)!);
-  return 0.2126 * linear(c[0]!) + 0.7152 * linear(c[1]!) + 0.0722 * linear(c[2]!);
+  return (
+    0.2126 * linear(c[0]!) + 0.7152 * linear(c[1]!) + 0.0722 * linear(c[2]!)
+  );
 }
 
 /** Ink at alpha `a` over a light ground (channel-wise composite). */
@@ -42,7 +44,10 @@ function composite(fg: string, bg: string, a: number): string {
     "#" +
     [1, 3, 5]
       .map((i) =>
-        Math.round(parseInt(fg.slice(i, i + 2), 16)! * a + parseInt(bg.slice(i, i + 2), 16)! * (1 - a)),
+        Math.round(
+          parseInt(fg.slice(i, i + 2), 16)! * a +
+            parseInt(bg.slice(i, i + 2), 16)! * (1 - a),
+        ),
       )
       .map((v) => v.toString(16).padStart(2, "0"))
       .join("")
@@ -57,18 +62,35 @@ function contrast(a: string, b: string): number {
 }
 
 /** The two tokens a text color sits on in the light identity. */
-function lightThemeTokens(): { ink: string; paper: string; ground: string; canvas: string } {
+function lightThemeTokens(): {
+  ink: string;
+  paper: string;
+  ground: string;
+  canvas: string;
+} {
   const css = readFileSync(join(__dirname, "../src/style.css"), "utf-8");
-  const block = css.slice(css.indexOf('name: "talaria-light"'), css.indexOf('name: "talaria-dark"'));
+  const block = css.slice(
+    css.indexOf('name: "letterfold-light"'),
+    css.indexOf('name: "letterfold-dark"'),
+  );
   const token = (name: string) => {
     const m = block.match(new RegExp(`--color-${name}: (#[0-9a-f]{6})`));
-    if (!m) throw new Error(`token --color-${name} not found in the talaria-light block`);
+    if (!m)
+      throw new Error(
+        `token --color-${name} not found in the letterfold-light block`,
+      );
     return m[1]!;
   };
   // the canvas lives in :root (theme-independent, dark remaps by selector)
   const canvasMatch = css.match(/--color-canvas: (#[0-9a-f]{6})/);
-  if (!canvasMatch) throw new Error("token --color-canvas not found in style.css :root");
-  return { ink: token("base-content"), paper: token("base-100"), ground: token("base-200"), canvas: canvasMatch[1]! };
+  if (!canvasMatch)
+    throw new Error("token --color-canvas not found in style.css :root");
+  return {
+    ink: token("base-content"),
+    paper: token("base-100"),
+    ground: token("base-200"),
+    canvas: canvasMatch[1]!,
+  };
 }
 
 describe("contrast floor (review #13)", () => {
@@ -81,9 +103,15 @@ describe("contrast floor (review #13)", () => {
   });
 
   it("the /65 text floor passes AA (≥ 4.5:1) over paper, base-200 and the canvas", () => {
-    expect(contrast(composite(ink, paper, 0.65), paper)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(composite(ink, ground, 0.65), ground)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(composite(ink, canvas, 0.65), canvas)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(composite(ink, paper, 0.65), paper)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(
+      contrast(composite(ink, ground, 0.65), ground),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(composite(ink, canvas, 0.65), canvas),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 
   it("the retired /55 floor fails AA — why the floor moved (pinned)", () => {
@@ -92,8 +120,12 @@ describe("contrast floor (review #13)", () => {
   });
 
   it(".agate's 66% ink passes AA (the agate meta line keeps its own floor)", () => {
-    expect(contrast(composite(ink, paper, 0.66), paper)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(composite(ink, ground, 0.66), ground)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(composite(ink, paper, 0.66), paper)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(
+      contrast(composite(ink, ground, 0.66), ground),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 
   it("components no longer carry /55 or /60 on text (icons excepted)", () => {

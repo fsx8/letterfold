@@ -1,8 +1,8 @@
 {
-  "name": "talaria",
+  "name": "letterfold",
   "version": "0.4.0",
   "private": true,
-  "description": "Talaria — the unofficial Thunderbird web client sidecar: reverse-proxies the commonpost JSON-RPC addon API, hosts the built SPA, serves SSE live events and VAPID web push.",
+  "description": "Letterfold — the unofficial Thunderbird web client sidecar: reverse-proxies the commonpost JSON-RPC addon API, hosts the built SPA, serves SSE live events and VAPID web push.",
   "license": "MPL-2.0",
   "type": "module",
   "main": "src/index.js",
@@ -15,14 +15,14 @@
     "check": "vp check"
   },
   "dependencies": {
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.9",
     "web-push": "^4.0.0"
   },
   "devDependencies": {
-    "vite-plus": "^1.8.0"
+    "vite-plus": "^1.10.0"
   },
   "engines": {
     "node": ">=26"
   },
-  "packageManager": "pnpm@12.23.0"
+  "packageManager": "pnpm@12.29.0"
 }

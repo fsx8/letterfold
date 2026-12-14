@@ -28,7 +28,7 @@ export const useCapabilitiesStore = defineStore("capabilities", {
       return state.report !== null || state.probeFailed;
     },
     /** Whether the probed tool list carries `name` (false until probed). */
-    hasTool(state): ((name: string) => boolean) {
+    hasTool(state): (name: string) => boolean {
       const tools = new Set(state.report?.tools ?? []);
       return (name: string): boolean => tools.has(name);
     },

@@ -19,7 +19,10 @@ import { onBeforeUnmount, ref, watch, type Ref } from "vue";
 export const PENDING_DELAY_MS = 300;
 
 /** The delayed-render rule, pure: has the wait earned a pending state? */
-export function pendingRevealed(elapsedMs: number, delayMs: number = PENDING_DELAY_MS): boolean {
+export function pendingRevealed(
+  elapsedMs: number,
+  delayMs: number = PENDING_DELAY_MS,
+): boolean {
   return elapsedMs >= delayMs;
 }
 
@@ -35,7 +38,8 @@ export function useDelayedFlag(
 ): Ref<boolean> {
   const revealed = ref(false);
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const read = (): boolean => (typeof source === "function" ? source() : source.value);
+  const read = (): boolean =>
+    typeof source === "function" ? source() : source.value;
   watch(
     read,
     (active) => {

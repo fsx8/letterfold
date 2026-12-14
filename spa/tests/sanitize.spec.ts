@@ -29,13 +29,19 @@ const SENTINEL = "<span></span>";
 
 describe("sanitizeInlineStyle — the style-attribute content gate", () => {
   it("keeps safe design declarations verbatim (modulo separator spacing)", () => {
-    const out = sanitizeInlineStyle("background-color:#f6f8fa;padding:16px;font-size:14px;border-radius:6px");
-    expect(out).toBe("background-color:#f6f8fa; padding:16px; font-size:14px; border-radius:6px");
+    const out = sanitizeInlineStyle(
+      "background-color:#f6f8fa;padding:16px;font-size:14px;border-radius:6px",
+    );
+    expect(out).toBe(
+      "background-color:#f6f8fa; padding:16px; font-size:14px; border-radius:6px",
+    );
   });
 
   it("keeps table-layout declarations (the email-design vocabulary)", () => {
     const css = "width:600px;max-width:100%;vertical-align:top;color:#0969da";
-    expect(sanitizeInlineStyle(css)).toBe("width:600px; max-width:100%; vertical-align:top; color:#0969da");
+    expect(sanitizeInlineStyle(css)).toBe(
+      "width:600px; max-width:100%; vertical-align:top; color:#0969da",
+    );
   });
 
   it("strips expression() script hosts", () => {
@@ -44,24 +50,36 @@ describe("sanitizeInlineStyle — the style-attribute content gate", () => {
   });
 
   it("strips javascript: url() targets", () => {
-    const out = sanitizeInlineStyle("background:url(javascript:alert(1));color:#111");
+    const out = sanitizeInlineStyle(
+      "background:url(javascript:alert(1));color:#111",
+    );
     expect(out).toBe("color:#111");
   });
 
   it("strips non-http(s) url() loads (data:/vbscript:/unknown schemes)", () => {
-    const out = sanitizeInlineStyle("background:url(data:text/html,<script>);list-style:url(vbscript:x)");
+    const out = sanitizeInlineStyle(
+      "background:url(data:text/html,<script>);list-style:url(vbscript:x)",
+    );
     expect(out).toBe("");
-    expect(sanitizeInlineStyle("background:url(https://example.com/i.png)")).toContain("https://example.com");
-    expect(sanitizeInlineStyle("background:url(/local.png)")).toContain("/local.png");
+    expect(
+      sanitizeInlineStyle("background:url(https://example.com/i.png)"),
+    ).toContain("https://example.com");
+    expect(sanitizeInlineStyle("background:url(/local.png)")).toContain(
+      "/local.png",
+    );
     expect(sanitizeInlineStyle("background:url(#anchor)")).toContain("#anchor");
   });
 
   it("strips position:fixed and position:absolute overlays (declaration-level)", () => {
-    expect(sanitizeInlineStyle("position:fixed;top:0;left:0;width:100vw;height:100vh")).toBe(
-      "top:0; left:0; width:100vw; height:100vh",
-    );
+    expect(
+      sanitizeInlineStyle(
+        "position:fixed;top:0;left:0;width:100vw;height:100vh",
+      ),
+    ).toBe("top:0; left:0; width:100vw; height:100vh");
     expect(sanitizeInlineStyle("position:absolute;top:0")).toBe("top:0");
-    expect(sanitizeInlineStyle("position:relative")).toContain("position:relative");
+    expect(sanitizeInlineStyle("position:relative")).toContain(
+      "position:relative",
+    );
   });
 
   it("strips -moz-binding and behavior", () => {
@@ -70,7 +88,9 @@ describe("sanitizeInlineStyle — the style-attribute content gate", () => {
   });
 
   it("drops empty declarations, never mangles half-ones", () => {
-    expect(sanitizeInlineStyle("color:#111;;padding:0")).toBe("color:#111; padding:0");
+    expect(sanitizeInlineStyle("color:#111;;padding:0")).toBe(
+      "color:#111; padding:0",
+    );
   });
 });
 
@@ -83,14 +103,18 @@ describe("sanitizeMailHtml — the reader body gate (stable subset)", () => {
   });
 
   it("style attributes carrying overlays come back without the overlay", () => {
-    const out = sanitizeMailHtml(`${SENTINEL}<div style="position:fixed;top:0;color:#111">x</div>`);
+    const out = sanitizeMailHtml(
+      `${SENTINEL}<div style="position:fixed;top:0;color:#111">x</div>`,
+    );
     expect(out).toContain("color:#111");
     expect(out).not.toContain("position:fixed");
     expect(out).toContain("<div"); // the element itself survives
   });
 
   it("an entirely dangerous style attribute is removed, not emptied", () => {
-    const out = sanitizeMailHtml(`${SENTINEL}<div style="position:fixed">x</div>`);
+    const out = sanitizeMailHtml(
+      `${SENTINEL}<div style="position:fixed">x</div>`,
+    );
     expect(out).not.toContain("style=");
     expect(out).toContain("<div");
   });
@@ -107,19 +131,25 @@ describe("sanitizeMailHtml — the reader body gate (stable subset)", () => {
   });
 
   it("remote images pass the SANITIZER (the consent gate decides downstream)", () => {
-    const out = sanitizeMailHtml(`${SENTINEL}<div><img src="https://tracking.example/pixel.png"></div>`);
+    const out = sanitizeMailHtml(
+      `${SENTINEL}<div><img src="https://tracking.example/pixel.png"></div>`,
+    );
     expect(out).toContain("https://tracking.example/pixel.png");
   });
 
   it("anchors get the reader hygiene (target/_blank, noopener)", () => {
-    const out = sanitizeMailHtml(`${SENTINEL}<a href="https://x.example">l</a>`);
+    const out = sanitizeMailHtml(
+      `${SENTINEL}<a href="https://x.example">l</a>`,
+    );
     expect(out).toContain('target="_blank"');
     expect(out).toContain("noopener noreferrer");
   });
 
   it("images get the privacy hygiene (lazy, no referrer)", () => {
-    const out = sanitizeMailHtml(`${SENTINEL}<div><img src="https://a.example/i.png"></div>`);
-    expect(out).toContain("referrerpolicy=\"no-referrer\"");
-    expect(out).toContain("loading=\"lazy\"");
+    const out = sanitizeMailHtml(
+      `${SENTINEL}<div><img src="https://a.example/i.png"></div>`,
+    );
+    expect(out).toContain('referrerpolicy="no-referrer"');
+    expect(out).toContain('loading="lazy"');
   });
 });

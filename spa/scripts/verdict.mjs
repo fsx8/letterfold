@@ -62,7 +62,10 @@ export function isBenignPageError(text) {
   // subresource — the real harnesses' patient flows deliberately abort
   // in-flight saves (the 90 s window), and each abort logs exactly this.
   // Real JS exceptions still arrive as pageerror events and gate.
-  return /ResizeObserver loop/i.test(text ?? "") || /Failed to load resource/i.test(text ?? "");
+  return (
+    /ResizeObserver loop/i.test(text ?? "") ||
+    /Failed to load resource/i.test(text ?? "")
+  );
 }
 
 /**
@@ -105,7 +108,9 @@ export function finishCritical(name, result, { critical = [] } = {}) {
   const resolve = (key) => {
     const direct = (steps ?? {})[key];
     if (direct !== undefined) return direct;
-    return key.split(".").reduce((node, part) => (node == null ? node : node[part]), steps);
+    return key
+      .split(".")
+      .reduce((node, part) => (node == null ? node : node[part]), steps);
   };
   const failedCritical = critical.filter((key) => resolve(key) !== true);
   if (failedCritical.length > 0 || errors.length > 0) {

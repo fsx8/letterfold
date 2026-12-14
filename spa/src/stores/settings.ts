@@ -116,8 +116,8 @@ export interface SettingsSnapshot {
   accounts: Record<string, AccountOverride>;
 }
 
-const STORAGE_KEY = "talaria.settings";
-const LEGACY_THEME_KEY = "talaria.theme";
+const STORAGE_KEY = "letterfold.settings";
+const LEGACY_THEME_KEY = "letterfold.theme";
 
 const DEFAULTS: SettingsSnapshot = {
   themeId: "system",
@@ -164,31 +164,48 @@ const OVERRIDE_ICONS: ReadonlySet<string> = new Set([
  *  (empty → dropped), hues clamped to 0–5, icons whitelist-checked.
  *  Ids without a live account are kept (absent account = defaults;
  *  they override nothing), so a stale snapshot can never break a load. */
-function normalizeAccountOverrides(raw: unknown): Record<string, AccountOverride> {
+function normalizeAccountOverrides(
+  raw: unknown,
+): Record<string, AccountOverride> {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
   const out: Record<string, AccountOverride> = {};
   for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (!id || value === null || typeof value !== "object" || Array.isArray(value)) continue;
+    if (
+      !id ||
+      value === null ||
+      typeof value !== "object" ||
+      Array.isArray(value)
+    )
+      continue;
     const v = value as Record<string, unknown>;
     const entry: AccountOverride = {};
-    if (typeof v.label === "string" && v.label.trim()) entry.label = v.label.trim();
+    if (typeof v.label === "string" && v.label.trim())
+      entry.label = v.label.trim();
     if (typeof v.hue === "number" && Number.isFinite(v.hue)) {
       entry.hue = Math.min(5, Math.max(0, Math.round(v.hue)));
     }
     if (typeof v.icon === "string" && OVERRIDE_ICONS.has(v.icon)) {
       entry.icon = v.icon as ProviderId | "letter";
     }
-    if (typeof v.markReadOnOpen === "boolean") entry.markReadOnOpen = v.markReadOnOpen;
+    if (typeof v.markReadOnOpen === "boolean")
+      entry.markReadOnOpen = v.markReadOnOpen;
     if (Object.keys(entry).length > 0) out[id] = entry;
   }
   return out;
 }
 
 function isValidThemeId(id: unknown): id is string {
-  return typeof id === "string" && (id === "system" || themeEntry(id) !== undefined);
+  return (
+    typeof id === "string" && (id === "system" || themeEntry(id) !== undefined)
+  );
 }
 
-const SWIPE_ACTIONS: ReadonlySet<string> = new Set(["archive", "delete", "read", "none"]);
+const SWIPE_ACTIONS: ReadonlySet<string> = new Set([
+  "archive",
+  "delete",
+  "read",
+  "none",
+]);
 
 function isSwipeAction(value: unknown): value is SwipeAction {
   return typeof value === "string" && SWIPE_ACTIONS.has(value);
@@ -197,14 +214,19 @@ function isSwipeAction(value: unknown): value is SwipeAction {
 function load(): SettingsSnapshot {
   try {
     // Round-1 migration: the old key held light|dark|system with no theme
-    // system — map it onto the Talaria identities once, then remove it.
+    // system — map it onto the Letterfold identities once, then remove it.
     if (!localStorage.getItem(STORAGE_KEY)) {
       const legacy = localStorage.getItem(LEGACY_THEME_KEY);
       if (legacy === "light" || legacy === "dark" || legacy === "system") {
         const migrated: SettingsSnapshot = {
           ...DEFAULTS,
           accounts: {},
-          themeId: legacy === "light" ? "talaria-light" : legacy === "dark" ? "talaria-dark" : "system",
+          themeId:
+            legacy === "light"
+              ? "letterfold-light"
+              : legacy === "dark"
+                ? "letterfold-dark"
+                : "system",
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
         localStorage.removeItem(LEGACY_THEME_KEY);
@@ -215,16 +237,34 @@ function load(): SettingsSnapshot {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SettingsSnapshot>;
       return {
-        themeId: isValidThemeId(parsed.themeId) ? parsed.themeId : DEFAULTS.themeId,
-        accountLabelMode: parsed.accountLabelMode === "identity" ? "identity" : DEFAULTS.accountLabelMode,
+        themeId: isValidThemeId(parsed.themeId)
+          ? parsed.themeId
+          : DEFAULTS.themeId,
+        accountLabelMode:
+          parsed.accountLabelMode === "identity"
+            ? "identity"
+            : DEFAULTS.accountLabelMode,
         density: parsed.density === "compact" ? "compact" : DEFAULTS.density,
-        markReadOnOpen: parsed.markReadOnOpen === undefined ? DEFAULTS.markReadOnOpen : parsed.markReadOnOpen === true,
-        showActions: parsed.showActions === undefined ? DEFAULTS.showActions : parsed.showActions === true,
-        searchScope: parsed.searchScope === "account" || parsed.searchScope === "folder" ? parsed.searchScope : DEFAULTS.searchScope,
+        markReadOnOpen:
+          parsed.markReadOnOpen === undefined
+            ? DEFAULTS.markReadOnOpen
+            : parsed.markReadOnOpen === true,
+        showActions:
+          parsed.showActions === undefined
+            ? DEFAULTS.showActions
+            : parsed.showActions === true,
+        searchScope:
+          parsed.searchScope === "account" || parsed.searchScope === "folder"
+            ? parsed.searchScope
+            : DEFAULTS.searchScope,
         alwaysLoadRemoteImages:
-          parsed.alwaysLoadRemoteImages === undefined ? DEFAULTS.alwaysLoadRemoteImages : parsed.alwaysLoadRemoteImages === true,
+          parsed.alwaysLoadRemoteImages === undefined
+            ? DEFAULTS.alwaysLoadRemoteImages
+            : parsed.alwaysLoadRemoteImages === true,
         neverAskRemoteImages:
-          parsed.neverAskRemoteImages === undefined ? DEFAULTS.neverAskRemoteImages : parsed.neverAskRemoteImages === true,
+          parsed.neverAskRemoteImages === undefined
+            ? DEFAULTS.neverAskRemoteImages
+            : parsed.neverAskRemoteImages === true,
         remoteImageDomains: Array.isArray(parsed.remoteImageDomains)
           ? [
               // Dedupe on the normalized form; normalizeWhitelistDomain drops
@@ -238,30 +278,55 @@ function load(): SettingsSnapshot {
             ]
           : DEFAULTS.remoteImageDomains,
         hiddenAccountIds: Array.isArray(parsed.hiddenAccountIds)
-          ? parsed.hiddenAccountIds.filter((id): id is string => typeof id === "string")
+          ? parsed.hiddenAccountIds.filter(
+              (id): id is string => typeof id === "string",
+            )
           : DEFAULTS.hiddenAccountIds,
-        showComposer: parsed.showComposer === undefined ? DEFAULTS.showComposer : parsed.showComposer === true,
-        showAppBadge: parsed.showAppBadge === undefined ? DEFAULTS.showAppBadge : parsed.showAppBadge === true,
+        showComposer:
+          parsed.showComposer === undefined
+            ? DEFAULTS.showComposer
+            : parsed.showComposer === true,
+        showAppBadge:
+          parsed.showAppBadge === undefined
+            ? DEFAULTS.showAppBadge
+            : parsed.showAppBadge === true,
         readerTextScale:
           parsed.readerTextScale === "s" || parsed.readerTextScale === "l"
             ? parsed.readerTextScale
             : DEFAULTS.readerTextScale,
-        richPush: parsed.richPush === undefined ? DEFAULTS.richPush : parsed.richPush === true,
+        richPush:
+          parsed.richPush === undefined
+            ? DEFAULTS.richPush
+            : parsed.richPush === true,
         offlineBodyCache:
           parsed.offlineBodyCache === undefined
             ? DEFAULTS.offlineBodyCache
             : parsed.offlineBodyCache === true,
         railCollapsedSections: Array.isArray(parsed.railCollapsedSections)
-          ? parsed.railCollapsedSections.filter((s): s is string => typeof s === "string")
+          ? parsed.railCollapsedSections.filter(
+              (s): s is string => typeof s === "string",
+            )
           : DEFAULTS.railCollapsedSections,
-        showRailVirtual: parsed.showRailVirtual === undefined ? DEFAULTS.showRailVirtual : parsed.showRailVirtual === true,
-        showRailAgenda: parsed.showRailAgenda === undefined ? DEFAULTS.showRailAgenda : parsed.showRailAgenda === true,
+        showRailVirtual:
+          parsed.showRailVirtual === undefined
+            ? DEFAULTS.showRailVirtual
+            : parsed.showRailVirtual === true,
+        showRailAgenda:
+          parsed.showRailAgenda === undefined
+            ? DEFAULTS.showRailAgenda
+            : parsed.showRailAgenda === true,
         afterMoveSelect:
-          parsed.afterMoveSelect === "next" || parsed.afterMoveSelect === "previous" || parsed.afterMoveSelect === "list"
+          parsed.afterMoveSelect === "next" ||
+          parsed.afterMoveSelect === "previous" ||
+          parsed.afterMoveSelect === "list"
             ? parsed.afterMoveSelect
             : DEFAULTS.afterMoveSelect,
-        swipeLeft: isSwipeAction(parsed.swipeLeft) ? parsed.swipeLeft : DEFAULTS.swipeLeft,
-        swipeRight: isSwipeAction(parsed.swipeRight) ? parsed.swipeRight : DEFAULTS.swipeRight,
+        swipeLeft: isSwipeAction(parsed.swipeLeft)
+          ? parsed.swipeLeft
+          : DEFAULTS.swipeLeft,
+        swipeRight: isSwipeAction(parsed.swipeRight)
+          ? parsed.swipeRight
+          : DEFAULTS.swipeRight,
         accounts: normalizeAccountOverrides(parsed.accounts),
       };
     }
@@ -286,18 +351,21 @@ export const useSettingsStore = defineStore("settings", {
   state: () => ({ ...load() }),
 
   getters: {
-    /** The concrete theme id behind the preference (system → Talaria). */
+    /** The concrete theme id behind the preference (system → Letterfold). */
     resolvedThemeId(state): string {
       return resolveThemeId(state.themeId);
     },
     isDark(state): boolean {
-      const entry = themeEntry(state.themeId === "system" ? this.resolvedThemeId : state.themeId);
+      const entry = themeEntry(
+        state.themeId === "system" ? this.resolvedThemeId : state.themeId,
+      );
       return entry?.scheme === "dark";
     },
     /** The raw per-account override, or null when the account runs on
      *  the global defaults. */
     accountOverride(state): (accountId: string) => AccountOverride | null {
-      return (accountId: string): AccountOverride | null => state.accounts[accountId] ?? null;
+      return (accountId: string): AccountOverride | null =>
+        state.accounts[accountId] ?? null;
     },
     /** The hue an account's chip paints with: the manual pin when
      *  present, else the auto-assigned palette index. */
@@ -313,7 +381,8 @@ export const useSettingsStore = defineStore("settings", {
       return (accountId: string | null): boolean => {
         if (accountId) {
           const override = state.accounts[accountId];
-          if (override && typeof override.markReadOnOpen === "boolean") return override.markReadOnOpen;
+          if (override && typeof override.markReadOnOpen === "boolean")
+            return override.markReadOnOpen;
         }
         return state.markReadOnOpen;
       };
@@ -324,9 +393,11 @@ export const useSettingsStore = defineStore("settings", {
     init() {
       this.apply();
       // While on "system", follow the OS preference live.
-      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-        if (this.themeId === "system") this.apply();
-      });
+      window
+        .matchMedia("(prefers-color-scheme: dark)")
+        .addEventListener("change", () => {
+          if (this.themeId === "system") this.apply();
+        });
     },
 
     /** Paint-side application: data-theme + density on <html>, browser chrome color,
@@ -337,15 +408,22 @@ export const useSettingsStore = defineStore("settings", {
       // WP 2.23: only .register-prose consumes this — rows and agate never scale.
       const proseSize = READER_PROSE_SIZE[this.readerTextScale];
       if (proseSize) {
-        document.documentElement.style.setProperty("--register-prose-size", proseSize);
+        document.documentElement.style.setProperty(
+          "--register-prose-size",
+          proseSize,
+        );
       } else {
         document.documentElement.style.removeProperty("--register-prose-size");
       }
       requestAnimationFrame(() => {
         try {
-          const ground = getComputedStyle(document.documentElement).getPropertyValue("--color-base-200").trim();
+          const ground = getComputedStyle(document.documentElement)
+            .getPropertyValue("--color-base-200")
+            .trim();
           if (ground) {
-            for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+            for (const meta of document.querySelectorAll(
+              'meta[name="theme-color"]',
+            )) {
               meta.setAttribute("content", ground);
             }
           }
@@ -381,7 +459,10 @@ export const useSettingsStore = defineStore("settings", {
         // Deep-copy each entry — callers mutating a snapshot must never
         // alias live state.
         accounts: Object.fromEntries(
-          Object.entries(this.accounts).map(([id, override]) => [id, { ...override }]),
+          Object.entries(this.accounts).map(([id, override]) => [
+            id,
+            { ...override },
+          ]),
         ),
       };
     },
@@ -465,7 +546,11 @@ export const useSettingsStore = defineStore("settings", {
       const next = new Set(this.railCollapsedSections);
       if (collapsed) next.add(section);
       else next.delete(section);
-      if (next.size === this.railCollapsedSections.length && [...next].every((s) => this.railCollapsedSections.includes(s))) return;
+      if (
+        next.size === this.railCollapsedSections.length &&
+        [...next].every((s) => this.railCollapsedSections.includes(s))
+      )
+        return;
       this.railCollapsedSections = [...next];
       persist(this.snapshot());
     },
@@ -542,7 +627,10 @@ export const useSettingsStore = defineStore("settings", {
      *  any spelling that normalizes to it). */
     removeSenderDomain(raw: string) {
       const domain = normalizeWhitelistDomain(raw);
-      const next = this.remoteImageDomains.filter((entry) => entry !== domain && entry !== raw.toLowerCase().replace(/^@+/, ""));
+      const next = this.remoteImageDomains.filter(
+        (entry) =>
+          entry !== domain && entry !== raw.toLowerCase().replace(/^@+/, ""),
+      );
       if (next.length === this.remoteImageDomains.length) return;
       this.remoteImageDomains = next;
       persist(this.snapshot());
@@ -554,7 +642,11 @@ export const useSettingsStore = defineStore("settings", {
      * so the caller passes the registered account count. Returns false when
      * the hide was refused (it would hide the last one).
      */
-    setAccountHidden(accountId: string, hidden: boolean, totalAccounts: number): boolean {
+    setAccountHidden(
+      accountId: string,
+      hidden: boolean,
+      totalAccounts: number,
+    ): boolean {
       const next = new Set(this.hiddenAccountIds);
       if (hidden) next.add(accountId);
       else next.delete(accountId);
@@ -570,7 +662,8 @@ export const useSettingsStore = defineStore("settings", {
     accountLabel(account: Account): string {
       const override = this.accounts[account.id]?.label;
       if (override) return override;
-      if (this.accountLabelMode === "email") return account.email || account.label;
+      if (this.accountLabelMode === "email")
+        return account.email || account.label;
       return account.label || account.email;
     },
 
@@ -582,7 +675,15 @@ export const useSettingsStore = defineStore("settings", {
      * `undefined` drops back to the default; an override that ends up
      * empty removes itself entirely (absent account = full defaults).
      */
-    setAccountOverride(accountId: string, patch: { label?: string | undefined; hue?: number | undefined; icon?: ProviderId | "letter" | undefined; markReadOnOpen?: boolean | undefined }) {
+    setAccountOverride(
+      accountId: string,
+      patch: {
+        label?: string | undefined;
+        hue?: number | undefined;
+        icon?: ProviderId | "letter" | undefined;
+        markReadOnOpen?: boolean | undefined;
+      },
+    ) {
       const next: AccountOverride = { ...this.accounts[accountId] };
       if (Object.hasOwn(patch, "label")) {
         if (patch.label === undefined) delete next.label;

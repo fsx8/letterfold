@@ -3,8 +3,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from "vitest";
-import { bucketOf, groupedRegisterRows } from "../src/composables/registerRows";
 import type { MessageSummary } from "../src/api/types";
+import { bucketOf, groupedRegisterRows } from "../src/composables/registerRows";
 
 /** WP 2.3: date-divider row pipeline — bucket boundaries, key stability
  *  across appends, and the index mapping the scrollToIndex watcher uses. */
@@ -33,13 +33,25 @@ function now(): Date {
 describe("bucketOf (WP 2.3)", () => {
   it("buckets the local day boundaries honestly", () => {
     const base = now();
-    expect(bucketOf(new Date(2026, 10, 25, 0, 1).toISOString(), base)).toBe("today");
-    expect(bucketOf(new Date(2026, 10, 25, 23, 59).toISOString(), base)).toBe("today");
-    expect(bucketOf(new Date(2026, 10, 24, 23, 59).toISOString(), base)).toBe("yesterday");
-    expect(bucketOf(new Date(2026, 10, 24, 0, 0).toISOString(), base)).toBe("yesterday");
+    expect(bucketOf(new Date(2026, 10, 25, 0, 1).toISOString(), base)).toBe(
+      "today",
+    );
+    expect(bucketOf(new Date(2026, 10, 25, 23, 59).toISOString(), base)).toBe(
+      "today",
+    );
+    expect(bucketOf(new Date(2026, 10, 24, 23, 59).toISOString(), base)).toBe(
+      "yesterday",
+    );
+    expect(bucketOf(new Date(2026, 10, 24, 0, 0).toISOString(), base)).toBe(
+      "yesterday",
+    );
     // Six days back is still "this week"; seven is "earlier".
-    expect(bucketOf(new Date(2026, 10, 19, 12, 0).toISOString(), base)).toBe("week");
-    expect(bucketOf(new Date(2026, 10, 18, 12, 0).toISOString(), base)).toBe("earlier");
+    expect(bucketOf(new Date(2026, 10, 19, 12, 0).toISOString(), base)).toBe(
+      "week",
+    );
+    expect(bucketOf(new Date(2026, 10, 18, 12, 0).toISOString(), base)).toBe(
+      "earlier",
+    );
     expect(bucketOf(new Date(2025, 0, 1).toISOString(), base)).toBe("earlier");
   });
 
@@ -61,9 +73,19 @@ describe("groupedRegisterRows (WP 2.3)", () => {
       now(),
     );
     expect(rows.map((r) => r.kind)).toEqual([
-      "divider", "message", "message", "divider", "message", "divider", "message", "divider", "message",
+      "divider",
+      "message",
+      "message",
+      "divider",
+      "message",
+      "divider",
+      "message",
+      "divider",
+      "message",
     ]);
-    const labels = rows.filter((r) => r.kind === "divider").map((r) => (r as { label: string }).label);
+    const labels = rows
+      .filter((r) => r.kind === "divider")
+      .map((r) => (r as { label: string }).label);
     expect(labels).toEqual(["Today", "Yesterday", "This week", "Earlier"]);
   });
 
@@ -74,7 +96,9 @@ describe("groupedRegisterRows (WP 2.3)", () => {
       summary("m-3", new Date(2025, 0, 2, 8, 0).toISOString()),
     ];
     const rows = groupedRegisterRows(messages, now());
-    const indexes = rows.filter((r) => r.kind === "message").map((r) => (r as { index: number }).index);
+    const indexes = rows
+      .filter((r) => r.kind === "message")
+      .map((r) => (r as { index: number }).index);
     expect(indexes).toEqual([0, 1, 2]);
   });
 
@@ -83,9 +107,14 @@ describe("groupedRegisterRows (WP 2.3)", () => {
       summary("m-1", new Date(2026, 10, 25, 9, 0).toISOString()),
       summary("m-2", new Date(2026, 10, 24, 8, 0).toISOString()),
     ];
-    const page2 = [...page1, summary("m-3", new Date(2025, 0, 2, 8, 0).toISOString())];
+    const page2 = [
+      ...page1,
+      summary("m-3", new Date(2025, 0, 2, 8, 0).toISOString()),
+    ];
     const keysOf = (rows: ReturnType<typeof groupedRegisterRows>) =>
-      rows.map((r) => (r.kind === "divider" ? `d:${r.key}` : `m:${r.summary.id}`));
+      rows.map((r) =>
+        r.kind === "divider" ? `d:${r.key}` : `m:${r.summary.id}`,
+      );
     const first = keysOf(groupedRegisterRows(page1, now()));
     const second = keysOf(groupedRegisterRows(page2, now()));
     // Every key of the first page keeps its position — the virtualizer's
@@ -100,7 +129,10 @@ describe("groupedRegisterRows (WP 2.3)", () => {
 
   it("a single bucket yields exactly one divider", () => {
     const rows = groupedRegisterRows(
-      [summary("m-1", new Date(2026, 10, 25, 9, 0).toISOString()), summary("m-2", new Date(2026, 10, 25, 8, 0).toISOString())],
+      [
+        summary("m-1", new Date(2026, 10, 25, 9, 0).toISOString()),
+        summary("m-2", new Date(2026, 10, 25, 8, 0).toISOString()),
+      ],
       now(),
     );
     expect(rows.filter((r) => r.kind === "divider")).toHaveLength(1);

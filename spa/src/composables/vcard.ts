@@ -66,7 +66,9 @@ function addressLines(detail: ContactDetail): string[] {
   for (const address of detail.addresses) {
     const value = address.value.trim();
     if (!value) continue;
-    lines.push(`ADR;TYPE=${address.type.toUpperCase()}:;;${escapeVcard(value)};;;;`);
+    lines.push(
+      `ADR;TYPE=${address.type.toUpperCase()}:;;${escapeVcard(value)};;;;`,
+    );
   }
   return lines;
 }
@@ -76,11 +78,11 @@ function addressLines(detail: ContactDetail): string[] {
  * an export says exactly what the register holds, never placeholders.
  */
 export function vcardOf(detail: ContactDetail): string {
-  const lines: string[] = [
-    "BEGIN:VCARD",
-    "VERSION:4.0",
-  ];
-  const displayName = detail.displayName.trim() || [detail.firstName, detail.lastName].filter(Boolean).join(" ").trim() || "(unnamed)";
+  const lines: string[] = ["BEGIN:VCARD", "VERSION:4.0"];
+  const displayName =
+    detail.displayName.trim() ||
+    [detail.firstName, detail.lastName].filter(Boolean).join(" ").trim() ||
+    "(unnamed)";
   lines.push(`FN:${escapeVcard(displayName)}`);
   lines.push(structuredName(detail));
   const org = textLine("ORG", detail.organization);
@@ -89,11 +91,23 @@ export function vcardOf(detail: ContactDetail): string {
   if (title) lines.push(title);
   for (const email of detail.emails) {
     const line = textLine("EMAIL;TYPE=INTERNET", email.value);
-    if (line) lines.push(line.replace("EMAIL;TYPE=INTERNET:", `EMAIL;TYPE=INTERNET,${email.type.toUpperCase()}:`));
+    if (line)
+      lines.push(
+        line.replace(
+          "EMAIL;TYPE=INTERNET:",
+          `EMAIL;TYPE=INTERNET,${email.type.toUpperCase()}:`,
+        ),
+      );
   }
   for (const phone of detail.phones) {
     const line = textLine("TEL;TYPE=VOICE", phone.value);
-    if (line) lines.push(line.replace("TEL;TYPE=VOICE:", `TEL;TYPE=VOICE,${phone.type.toUpperCase()}:`));
+    if (line)
+      lines.push(
+        line.replace(
+          "TEL;TYPE=VOICE:",
+          `TEL;TYPE=VOICE,${phone.type.toUpperCase()}:`,
+        ),
+      );
   }
   lines.push(...addressLines(detail));
   const note = textLine("NOTE", detail.note);
@@ -110,11 +124,14 @@ export function vcardOf(detail: ContactDetail): string {
 
 /** The Blob download (same pattern as the reader's .eml export). */
 export function downloadVcard(detail: ContactDetail): void {
-  const blob = new Blob([vcardOf(detail)], { type: "text/vcard;charset=utf-8" });
+  const blob = new Blob([vcardOf(detail)], {
+    type: "text/vcard;charset=utf-8",
+  });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  const safeName = detail.displayName.replace(/[^\p{L}\p{N} .-]/gu, "").trim() || "contact";
+  const safeName =
+    detail.displayName.replace(/[^\p{L}\p{N} .-]/gu, "").trim() || "contact";
   anchor.download = `${safeName}.vcf`;
   anchor.click();
   URL.revokeObjectURL(url);

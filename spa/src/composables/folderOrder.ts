@@ -49,7 +49,10 @@ function folderMap(folders: readonly Folder[]): Map<string, Folder> {
 
 /** The sort key: one [rank, name] pair per path segment, root → leaf.
  *  Junk/trash skip their ancestors (they surface at the very bottom). */
-function sortKey(folder: Folder, map: Map<string, Folder>): Array<[number, string]> {
+function sortKey(
+  folder: Folder,
+  map: Map<string, Folder>,
+): Array<[number, string]> {
   if (folder.kind === "junk" || folder.kind === "trash") {
     return [[rankOf(folder), folder.name.toLowerCase()]];
   }
@@ -68,7 +71,10 @@ function sortKey(folder: Folder, map: Map<string, Folder>): Array<[number, strin
   return keys;
 }
 
-function compareKeys(a: Array<[number, string]>, b: Array<[number, string]>): number {
+function compareKeys(
+  a: Array<[number, string]>,
+  b: Array<[number, string]>,
+): number {
   const len = Math.min(a.length, b.length);
   for (let i = 0; i < len; i++) {
     if (a[i]![0] !== b[i]![0]) return a[i]![0] - b[i]![0];
@@ -78,7 +84,11 @@ function compareKeys(a: Array<[number, string]>, b: Array<[number, string]>): nu
 }
 
 /** Pure, stable comparator over one account's folders. */
-export function compareFolders(a: Folder, b: Folder, accountFolders: readonly Folder[] = []): number {
+export function compareFolders(
+  a: Folder,
+  b: Folder,
+  accountFolders: readonly Folder[] = [],
+): number {
   const map = folderMap([...accountFolders, a, b]);
   const order = compareKeys(sortKey(a, map), sortKey(b, map));
   // Deterministic tie-break for identical keys (same name in two trees).

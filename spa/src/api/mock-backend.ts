@@ -10,12 +10,27 @@
  * VITE_BACKEND=mock selects it; the UI labels the session "Demo data".
  */
 
-import type { AttachmentPayload, ComposeTarget, CreateFolderResult, DraftFields, DraftResult, MailBackend, MessageHeaders, MessagePatch, MessageRef, MessageSource, Recipient, SavedSearchCondition, SendFields, UpdateResult } from "./backend-interface";
-import { ACCOUNT_PALETTE_SIZE, parseUnsubscribeInfo } from "./real-backend";
-import { base64ToBytes } from "./mime";
-import { fetchMessagePayload } from "./body-cache";
-import { useSettingsStore } from "../stores/settings";
 import { PartialUpdateError } from "../stores/mail";
+import { useSettingsStore } from "../stores/settings";
+import type {
+  AttachmentPayload,
+  ComposeTarget,
+  CreateFolderResult,
+  DraftFields,
+  DraftResult,
+  MailBackend,
+  MessageHeaders,
+  MessagePatch,
+  MessageRef,
+  MessageSource,
+  Recipient,
+  SavedSearchCondition,
+  SendFields,
+  UpdateResult,
+} from "./backend-interface";
+import { fetchMessagePayload } from "./body-cache";
+import { base64ToBytes } from "./mime";
+import { ACCOUNT_PALETTE_SIZE, parseUnsubscribeInfo } from "./real-backend";
 import type {
   Account,
   AttachmentInfo,
@@ -55,7 +70,14 @@ function clampToToday(ago: number): number {
 }
 
 /** The demo register's tag vocabulary (mirrors TB defaults + the seeds). */
-const KNOWN_TAGS = ["Important", "Work", "Personal", "To Do", "Later", "Travel"];
+const KNOWN_TAGS = [
+  "Important",
+  "Work",
+  "Personal",
+  "To Do",
+  "Later",
+  "Travel",
+];
 
 /** A 1×1 transparent PNG — the demo register's inline (cid:) image. */
 const PNG_1PX =
@@ -164,7 +186,8 @@ const ACCOUNT_SEEDS: AccountSeed[] = [
         recipients: "ada@wernerstudio.de",
         ago: 12 * DAY,
         read: true,
-        preview: "Liebe Ada, hier die erste Runde: drei Varianten für das Redesign des Logos…",
+        preview:
+          "Liebe Ada, hier die erste Runde: drei Varianten für das Redesign des Logos…",
         thread: "t-logo",
         body: `Liebe Ada,
 
@@ -192,8 +215,18 @@ Mareike`,
         preview:
           "Danke für die erste Runde! Die Vorstandschaft hat sich gestern zwei Stunden damit…",
         attachments: [
-          { name: "logo-varianten-r2.pdf", size: 2_417_000, contentType: "application/pdf", part: "1.2" },
-          { name: "logo-varianten-r2.png", size: 540_000, contentType: "image/png", part: "1.3" },
+          {
+            name: "logo-varianten-r2.pdf",
+            size: 2_417_000,
+            contentType: "application/pdf",
+            part: "1.2",
+          },
+          {
+            name: "logo-varianten-r2.png",
+            size: 540_000,
+            contentType: "image/png",
+            part: "1.3",
+          },
         ],
         auth: ALL_PASS,
         body: `Danke für die erste Runde, Ada!
@@ -225,7 +258,8 @@ Sander-Bauhaus Medien GmbH`,
         author: "GitHub Actions <notifications@github.com>",
         recipients: "ada@wernerstudio.de",
         ago: clampToToday(2 * HOUR + 12 * MINUTE),
-        preview: "Run #1284 failed: 2 tests in exports/pdf-export.test.ts timed out after 60 s…",
+        preview:
+          "Run #1284 failed: 2 tests in exports/pdf-export.test.ts timed out after 60 s…",
         auth: GOOGLE_PASS,
         body: `**Run #1284 failed** on \`main\` — 2 failures.
 
@@ -254,8 +288,16 @@ You are receiving this because you are a maintainer of wernerstudio/atelier-api.
         ago: 5 * HOUR,
         read: true,
         dupKey: "dup-rechnung-24816",
-        preview: "Rechnungsbetrag: 41,76 € · fällig am 30.11.2026 · SEPA-Lastschrift in 4 Tagen…",
-        attachments: [{ name: "rechnung-24816.pdf", size: 82_400, contentType: "application/pdf", part: "1" }],
+        preview:
+          "Rechnungsbetrag: 41,76 € · fällig am 30.11.2026 · SEPA-Lastschrift in 4 Tagen…",
+        attachments: [
+          {
+            name: "rechnung-24816.pdf",
+            size: 82_400,
+            contentType: "application/pdf",
+            part: "1",
+          },
+        ],
         auth: {
           authservId: "mx.hetzner.de",
           spf: { result: "pass", domain: "hetzner.de" },
@@ -288,8 +330,16 @@ Ihr Hetzner Team`,
         read: true,
         flagged: true,
         tags: ["Travel"],
-        preview: "BahnCard-Rabatt berücksichtigt · Abfahrt 09:34 ab Gleis 4 · Barkasse im DB Navigator…",
-        attachments: [{ name: "ticket-9f3k2.pdf", size: 180_200, contentType: "application/pdf", part: "1" }],
+        preview:
+          "BahnCard-Rabatt berücksichtigt · Abfahrt 09:34 ab Gleis 4 · Barkasse im DB Navigator…",
+        attachments: [
+          {
+            name: "ticket-9f3k2.pdf",
+            size: 180_200,
+            contentType: "application/pdf",
+            part: "1",
+          },
+        ],
         auth: {
           authservId: "mx.bahn.de",
           spf: { result: "pass", domain: "bahn.de" },
@@ -305,7 +355,8 @@ Ihr Hetzner Team`,
         recipients: "ada@wernerstudio.de",
         ago: 26 * HOUR,
         tags: ["Work"],
-        preview: "Wir könnten 3 Banner (200×120) auf dem neuen UV-Gerät machen — Papier würde ich…",
+        preview:
+          "Wir könnten 3 Banner (200×120) auf dem neuen UV-Gerät machen — Papier würde ich…",
         auth: ALL_PASS,
         body: `Hallo Ada,
 
@@ -330,7 +381,8 @@ Druckwerk Neukölln · Werkstraßen-Druckerei`,
         recipients: "ada@wernerstudio.de",
         ago: 3 * DAY + 1 * HOUR,
         read: true,
-        preview: "PDF-Export steht, Umlaute müssen noch ins Subset. Katalog-Import: 80 %…",
+        preview:
+          "PDF-Export steht, Umlaute müssen noch ins Subset. Katalog-Import: 80 %…",
         auth: ALL_PASS,
         body: `Moin Ada,
 
@@ -350,7 +402,8 @@ Jannis`,
         recipients: "ada@wernerstudio.de",
         ago: 4 * DAY,
         read: true,
-        preview: "This week: Monthly release 140.3.0 ships a new address book cache; plus community…",
+        preview:
+          "This week: Monthly release 140.3.0 ships a new address book cache; plus community…",
         unsub: "oneclick",
       },
       {
@@ -361,7 +414,8 @@ Jannis`,
         recipients: "ada@wernerstudio.de",
         ago: 5 * DAY + 3 * HOUR,
         read: true,
-        preview: "Ihr Paket mit 3 Positionen (Papiermuster Gmund) ist in der Zustellung…",
+        preview:
+          "Ihr Paket mit 3 Positionen (Papiermuster Gmund) ist in der Zustellung…",
       },
       {
         // The WP 4.2 demo target: a manually-run filter files it away.
@@ -371,7 +425,8 @@ Jannis`,
         author: "Durchlaufring <ablage@druckwerk-nk.example>",
         recipients: "ada@wernerstudio.de",
         ago: 7 * HOUR,
-        preview: "Bitte einsortieren — der Ablage-Ring gehört in den Newsletter-Ordner…",
+        preview:
+          "Bitte einsortieren — der Ablage-Ring gehört in den Newsletter-Ordner…",
       },
       {
         id: "m-109",
@@ -381,7 +436,8 @@ Jannis`,
         recipients: "root@wernerstudio.de",
         ago: 6 * DAY,
         read: true,
-        preview: "certbot renewal due: wernerstudio.de, www.wernerstudio.de expire 2026-12-05…",
+        preview:
+          "certbot renewal due: wernerstudio.de, www.wernerstudio.de expire 2026-12-05…",
       },
       {
         id: "m-110",
@@ -391,7 +447,8 @@ Jannis`,
         recipients: "ada@wernerstudio.de",
         ago: 7 * DAY,
         read: true,
-        preview: "Erledigt — liegt jetzt bei 14 Tagen, 62 GB. Der Spike kam vom Katalog-Import…",
+        preview:
+          "Erledigt — liegt jetzt bei 14 Tagen, 62 GB. Der Spike kam vom Katalog-Import…",
       },
       {
         id: "m-111",
@@ -414,8 +471,16 @@ Jannis`,
         ago: 5 * HOUR,
         read: true,
         dupKey: "dup-rechnung-24816",
-        preview: "Rechnungsbetrag: 41,76 € · fällig am 30.11.2026 · SEPA-Lastschrift in 4 Tagen…",
-        attachments: [{ name: "rechnung-24816.pdf", size: 82_400, contentType: "application/pdf", part: "1" }],
+        preview:
+          "Rechnungsbetrag: 41,76 € · fällig am 30.11.2026 · SEPA-Lastschrift in 4 Tagen…",
+        attachments: [
+          {
+            name: "rechnung-24816.pdf",
+            size: 82_400,
+            contentType: "application/pdf",
+            part: "1",
+          },
+        ],
       },
       {
         id: "m-112",
@@ -429,9 +494,15 @@ Jannis`,
         ago: 11 * DAY,
         read: true,
         tags: ["Work"],
-        preview: "Dienstag 10:00 Vorstand, Donnerstag Druckabnahme, Freitag Vernissage-Bau…",
+        preview:
+          "Dienstag 10:00 Vorstand, Donnerstag Druckabnahme, Freitag Vernissage-Bau…",
         attachments: [
-          { name: "atelier-termine.ics", size: 640, contentType: "text/calendar", part: "2" },
+          {
+            name: "atelier-termine.ics",
+            size: 640,
+            contentType: "text/calendar",
+            part: "2",
+          },
         ],
       },
       {
@@ -442,7 +513,8 @@ Jannis`,
         recipients: "ada@wernerstudio.de",
         ago: 13 * DAY,
         read: true,
-        preview: "Ihre Verlängerung ist bestätigt: CX42, 12 Monate ab 01.12.2026…",
+        preview:
+          "Ihre Verlängerung ist bestätigt: CX42, 12 Monate ab 01.12.2026…",
       },
       {
         id: "m-114",
@@ -452,7 +524,8 @@ Jannis`,
         recipients: "jonas@sander-bauhaus.de",
         ago: 12 * DAY,
         read: true,
-        preview: "Guten Tag Jonas, anbei die Wartungsrechnung November: 18 Std à 85 €…",
+        preview:
+          "Guten Tag Jonas, anbei die Wartungsrechnung November: 18 Std à 85 €…",
       },
       {
         id: "m-115",
@@ -462,7 +535,8 @@ Jannis`,
         recipients: "ada@wernerstudio.de",
         ago: 16 * DAY,
         read: true,
-        preview: "Rechnung ist zur Zahlung freigegeben, läuft mit der nächsten Sammelzahlung…",
+        preview:
+          "Rechnung ist zur Zahlung freigegeben, läuft mit der nächsten Sammelzahlung…",
       },
       {
         id: "m-116",
@@ -472,7 +546,8 @@ Jannis`,
         recipients: "mareike@sander-bauhaus.de",
         ago: 21 * DAY,
         read: true,
-        preview: "Zusammenfassung vom Kickoff: 84 Seiten, Umschlag 4/1, Innenteil 1/1…",
+        preview:
+          "Zusammenfassung vom Kickoff: 84 Seiten, Umschlag 4/1, Innenteil 1/1…",
       },
       {
         id: "m-117",
@@ -481,7 +556,8 @@ Jannis`,
         author: "Ada Werner <ada@wernerstudio.de>",
         recipients: "mareike@sander-bauhaus.de",
         ago: 30 * MINUTE,
-        preview: "Liebe Mareike, danke für die klare Rückmeldung — Variante C kommt am Dienstag…",
+        preview:
+          "Liebe Mareike, danke für die klare Rückmeldung — Variante C kommt am Dienstag…",
         body: `Liebe Mareike,
 
 danke für die klare Rückmeldung. Variante C kommt am Dienstag in die Abstimmung — falls der Vorstand zurückwill, bereite ich die Schraffuren von A derweil feiner auf.
@@ -498,7 +574,8 @@ Ada`,
         ago: 11 * DAY,
         read: true,
         thread: "t-logo",
-        preview: "Variante A hat den besten Charakter — ich baue die Schraffuren aber feiner…",
+        preview:
+          "Variante A hat den besten Charakter — ich baue die Schraffuren aber feiner…",
         body: `Liebe Mareike,
 
 danke für die Runde. Kurz mein Eindruck:
@@ -519,7 +596,8 @@ Ada`,
         recipients: "ada@wernerstudio.de",
         ago: 2 * DAY,
         read: true,
-        preview: "Seiten 12–40 sind freigegeben, Bildseiten folgen Mittwoch. Impressum…",
+        preview:
+          "Seiten 12–40 sind freigegeben, Bildseiten folgen Mittwoch. Impressum…",
       },
       {
         id: "m-121",
@@ -529,7 +607,8 @@ Ada`,
         recipients: "ada@wernerstudio.de",
         ago: 8 * DAY,
         read: true,
-        preview: "Für die Bildseiten brauchen wir drei Motive aus der Atelier-Serie…",
+        preview:
+          "Für die Bildseiten brauchen wir drei Motive aus der Atelier-Serie…",
       },
       {
         id: "m-122",
@@ -539,7 +618,8 @@ Ada`,
         recipients: "ada@wernerstudio.de",
         ago: 15 * DAY,
         read: true,
-        preview: "Anbei die ICC-Profile und die Beschnittvorgaben für den Katalog…",
+        preview:
+          "Anbei die ICC-Profile und die Beschnittvorgaben für den Katalog…",
       },
       {
         id: "m-123",
@@ -549,7 +629,8 @@ Ada`,
         recipients: "ada@wernerstudio.de",
         ago: 18 * DAY,
         read: true,
-        preview: "Die Protokolle und die Budgettabelle für die Sitzung im Anhang…",
+        preview:
+          "Die Protokolle und die Budgettabelle für die Sitzung im Anhang…",
       },
       {
         id: "m-130",
@@ -559,7 +640,8 @@ Ada`,
         recipients: "ada@wernerstudio.de",
         ago: 20 * HOUR,
         read: true,
-        preview: "This week: the filter revival nobody asked for, and why your kettle matters…",
+        preview:
+          "This week: the filter revival nobody asked for, and why your kettle matters…",
         unsub: "https",
         inlineCid: true,
         body: `Good morning, brewer.
@@ -579,7 +661,8 @@ than your grinder. Plus: three roasters we actually trust.`,
         recipients: "ada@wernerstudio.de",
         ago: 3 * DAY,
         read: true,
-        preview: "AMD-Update, IPv6-Deadline verschoben, und: Tastatur der Woche…",
+        preview:
+          "AMD-Update, IPv6-Deadline verschoben, und: Tastatur der Woche…",
         unsub: "mailto",
       },
       {
@@ -590,7 +673,8 @@ than your grinder. Plus: three roasters we actually trust.`,
         recipients: "ada@wernerstudio.de",
         ago: 10 * DAY,
         read: true,
-        preview: "This month: three grotesk cuts, one variable serif, and a specimen film…",
+        preview:
+          "This month: three grotesk cuts, one variable serif, and a specimen film…",
       },
       {
         id: "m-140",
@@ -599,7 +683,8 @@ than your grinder. Plus: three roasters we actually trust.`,
         author: "Parcel Release <no-reply@delivery-parcel-notify.top>",
         recipients: "ada@wernerstudio.de",
         ago: 7 * HOUR,
-        preview: "Your parcel 0034-K2 awaits customs release. Pay €1.95 within 24h to…",
+        preview:
+          "Your parcel 0034-K2 awaits customs release. Pay €1.95 within 24h to…",
         auth: SPAM_AUTH,
       },
       {
@@ -609,8 +694,13 @@ than your grinder. Plus: three roasters we actually trust.`,
         author: "International Lottery <claims@lott0-intl.biz>",
         recipients: "ada@wernerstudio.de",
         ago: 2 * DAY + 5 * HOUR,
-        preview: "Dear winner your email has been selected in our quarterly draw of 2.4…",
-        auth: { authservId: "unknown", spf: { result: "none" }, dmarc: { result: "none" } },
+        preview:
+          "Dear winner your email has been selected in our quarterly draw of 2.4…",
+        auth: {
+          authservId: "unknown",
+          spf: { result: "none" },
+          dmarc: { result: "none" },
+        },
       },
     ],
   },
@@ -634,11 +724,14 @@ than your grinder. Plus: three roasters we actually trust.`,
         recipients: "ada.werner@gmail.com",
         ago: 1 * DAY + 4 * HOUR,
         tags: ["Important"],
-        preview: "Ihr Kontoauszug 11/2026: 142 Umsätze, Saldo +2.845,10 €. Im banking-Portal…",
+        preview:
+          "Ihr Kontoauszug 11/2026: 142 Umsätze, Saldo +2.845,10 €. Im banking-Portal…",
         auth: {
           authservId: "mx.sparkasse.example",
           spf: { result: "pass", domain: "sparkasse.example" },
-          dkim: [{ result: "pass", domain: "sparkasse.example", selector: "sk" }],
+          dkim: [
+            { result: "pass", domain: "sparkasse.example", selector: "sk" },
+          ],
           dmarc: { result: "pass", domain: "sparkasse.example" },
         },
         body: `Guten Tag Ada Werner,
@@ -660,7 +753,8 @@ Ihre Stadtsparkasse`,
         author: "Google <no-reply@accounts.google.com>",
         recipients: "ada.werner@gmail.com",
         ago: 6 * HOUR,
-        preview: "A new sign-in to ada.werner@gmail.com from Firefox 140 on Linux (Berlin, DE)…",
+        preview:
+          "A new sign-in to ada.werner@gmail.com from Firefox 140 on Linux (Berlin, DE)…",
         auth: GOOGLE_PASS,
         body: `**New sign-in**
 
@@ -677,7 +771,8 @@ If not: [check activity](https://accounts.google.com) and change your password.`
         recipients: "ada.werner@gmail.com",
         ago: 2 * DAY,
         read: true,
-        preview: "Wir treffen uns am 11.12., diesmal bei Miriam. Bringst du das Brot mit?…",
+        preview:
+          "Wir treffen uns am 11.12., diesmal bei Miriam. Bringst du das Brot mit?…",
       },
       {
         id: "m-205x",
@@ -688,7 +783,8 @@ If not: [check activity](https://accounts.google.com) and change your password.`
         ago: 6 * DAY,
         read: true,
         thread: "t-markt",
-        preview: "Liebe alle, der Stand braucht noch zwei Personen für den Samstagvormittag…",
+        preview:
+          "Liebe alle, der Stand braucht noch zwei Personen für den Samstagvormittag…",
         body: `Liebe alle,
 
 der Stand auf dem Weihnachtsmarkt braucht noch **zwei Personen für den Samstagvormittag** (10–14 Uhr). Sonntag ist komplett offen.
@@ -734,7 +830,8 @@ Miriam`,
         ago: 9 * DAY,
         read: true,
         flagged: true,
-        preview: "Buchung 7XQK2L bestätigt. Hinflug 14.03.2027 10:45, Rückflug 28.03.…",
+        preview:
+          "Buchung 7XQK2L bestätigt. Hinflug 14.03.2027 10:45, Rückflug 28.03.…",
       },
       {
         id: "m-207",
@@ -744,7 +841,8 @@ Miriam`,
         recipients: "ada.werner@gmail.com",
         ago: 30 * DAY,
         read: true,
-        preview: "Speicherplatz 200 GB, 12 Monate: 59,40 € — bezahlt am 22.10.…",
+        preview:
+          "Speicherplatz 200 GB, 12 Monate: 59,40 € — bezahlt am 22.10.…",
       },
       {
         id: "m-208",
@@ -754,7 +852,8 @@ Miriam`,
         recipients: "ada.werner@gmail.com",
         ago: 34 * DAY,
         read: true,
-        preview: "Die Hütte ist fix, 240 € Anzahlung ist überwiesen. Liste der…",
+        preview:
+          "Die Hütte ist fix, 240 € Anzahlung ist überwiesen. Liste der…",
       },
       {
         id: "m-209",
@@ -764,7 +863,8 @@ Miriam`,
         recipients: "ada.werner@gmail.com",
         ago: 40 * DAY,
         read: true,
-        preview: "Ihre letzte Tetanus-Impfung liegt 11 Jahre zurück. Termin online…",
+        preview:
+          "Ihre letzte Tetanus-Impfung liegt 11 Jahre zurück. Termin online…",
       },
       {
         id: "m-210",
@@ -774,7 +874,8 @@ Miriam`,
         recipients: "ada.werner@gmail.com",
         ago: 44 * DAY,
         read: true,
-        preview: "Abo-Abrechnung BahnCard 25: 41,25 € monatlich, nächste Abbuchung…",
+        preview:
+          "Abo-Abrechnung BahnCard 25: 41,25 € monatlich, nächste Abbuchung…",
       },
     ],
   },
@@ -799,7 +900,8 @@ Miriam`,
         ccList: "alle@feldverein.org",
         ago: 3 * HOUR,
         tags: ["Important"],
-        preview: "Kuchen-Plan: Ada (Apfel), Rainer (Zwetschgen), Tuana (Rhubarb). Grill übernimmt…",
+        preview:
+          "Kuchen-Plan: Ada (Apfel), Rainer (Zwetschgen), Tuana (Rhubarb). Grill übernimmt…",
         auth: {
           authservId: "mx.feldverein.org",
           spf: { result: "pass", domain: "feldverein.org" },
@@ -830,8 +932,16 @@ Tuana`,
         recipients: "vorstand@feldverein.org",
         ago: 1 * DAY,
         read: true,
-        attachments: [{ name: "rechnung-88412.pdf", size: 44_800, contentType: "application/pdf", part: "1" }],
-        preview: "Rechnung 88412, bezahlt auf das Vereinskonto, Position: Außenarmatur…",
+        attachments: [
+          {
+            name: "rechnung-88412.pdf",
+            size: 44_800,
+            contentType: "application/pdf",
+            part: "1",
+          },
+        ],
+        preview:
+          "Rechnung 88412, bezahlt auf das Vereinskonto, Position: Außenarmatur…",
       },
       {
         id: "m-303",
@@ -841,7 +951,8 @@ Tuana`,
         recipients: "vorstand@feldverein.org",
         ago: 9 * DAY,
         read: true,
-        preview: "Anwesend: alle. TOP 1 Wasserhahn, TOP 2 Gartenfest, TOP 3 Saatgut…",
+        preview:
+          "Anwesend: alle. TOP 1 Wasserhahn, TOP 2 Gartenfest, TOP 3 Saatgut…",
       },
       {
         id: "m-304",
@@ -851,7 +962,8 @@ Tuana`,
         recipients: "vorstand@feldverein.org",
         ago: 14 * DAY,
         read: true,
-        preview: "Wir bestellen wieder bei der Genossenschaft — diesmal Sorten für…",
+        preview:
+          "Wir bestellen wieder bei der Genossenschaft — diesmal Sorten für…",
       },
       {
         id: "m-305",
@@ -861,7 +973,8 @@ Tuana`,
         recipients: "vorstand@feldverein.org",
         ago: 20 * DAY,
         read: true,
-        preview: "Karte ist beantragt, PIN kommt getrennt. Unterschriftsberechtigung…",
+        preview:
+          "Karte ist beantragt, PIN kommt getrennt. Unterschriftsberechtigung…",
       },
       {
         id: "m-306",
@@ -871,7 +984,8 @@ Tuana`,
         recipients: "vorstand@feldverein.org",
         ago: 25 * DAY,
         read: true,
-        preview: "Die 12 Laubsäcke sind abgeholt. Kompostplatz bleibt bis Dezember…",
+        preview:
+          "Die 12 Laubsäcke sind abgeholt. Kompostplatz bleibt bis Dezember…",
       },
       {
         id: "m-307",
@@ -881,7 +995,8 @@ Tuana`,
         recipients: "vorstand@feldverein.org",
         ago: 30 * DAY,
         read: true,
-        preview: "Stand heute: 24 Mitglieder haben noch nicht überwiesen. Liste…",
+        preview:
+          "Stand heute: 24 Mitglieder haben noch nicht überwiesen. Liste…",
       },
     ],
   },
@@ -891,7 +1006,17 @@ Tuana`,
 
 interface CompiledMessage {
   summary: MessageSummary;
-  detail: Omit<MessageDetail, "id" | "folderPath" | "subject" | "author" | "recipients" | "ccList" | "date" | "tags">;
+  detail: Omit<
+    MessageDetail,
+    | "id"
+    | "folderPath"
+    | "subject"
+    | "author"
+    | "recipients"
+    | "ccList"
+    | "date"
+    | "tags"
+  >;
 }
 
 function compile(): {
@@ -912,7 +1037,12 @@ function compile(): {
       type: seed.type,
       colorIndex: index % ACCOUNT_PALETTE_SIZE,
       identities: [
-        { id: `${seed.id}-id1`, email: seed.email, name: seed.label || seed.email, isDefault: true },
+        {
+          id: `${seed.id}-id1`,
+          email: seed.email,
+          name: seed.label || seed.email,
+          isDefault: true,
+        },
       ],
     });
     const pathByFolder = new Map<string, string>();
@@ -922,7 +1052,8 @@ function compile(): {
     const depthPaths = new Map<number, string>();
     depthPaths.set(-1, `imap://${encodeURIComponent(seed.email)}@mail.example`);
     for (const folderSeed of seed.folders) {
-      const parent = depthPaths.get(folderSeed.depth - 1) ?? depthPaths.get(-1)!;
+      const parent =
+        depthPaths.get(folderSeed.depth - 1) ?? depthPaths.get(-1)!;
       const path = `${parent}/${folderSeed.name}`;
       depthPaths.set(folderSeed.depth, path);
       pathByFolder.set(folderSeed.name, path);
@@ -938,7 +1069,8 @@ function compile(): {
       });
     }
     for (const m of seed.messages) {
-      const folderPath = pathByFolder.get(m.folder) ?? pathByFolder.get("Inbox")!;
+      const folderPath =
+        pathByFolder.get(m.folder) ?? pathByFolder.get("Inbox")!;
       const date = new Date(now - m.ago).toISOString();
       const plainBody = m.body ?? generatedBody(m);
       // Demo drafts open in the composer too (drafts register → Tiptap),
@@ -959,7 +1091,8 @@ function compile(): {
           flagged: m.flagged ?? false,
           tags: m.tags ?? [],
           preview: m.preview,
-          hasAttachments: m.attachments && m.attachments.length > 0 ? true : undefined,
+          hasAttachments:
+            m.attachments && m.attachments.length > 0 ? true : undefined,
         },
         detail: {
           body: isDraftSeed
@@ -998,8 +1131,18 @@ function generatedBody(seed: Seed): string {
 /* ---------- Phase 4 demo data: contacts, agenda ---------- */
 
 const CONTACT_BOOKS = [
-  { addressBookId: "jsaddrbook://abook.sqlite", name: "Personal Address Book", readOnly: false, default: true },
-  { addressBookId: "jsaddrbook://history.sqlite", name: "Collected Addresses", readOnly: false, default: false },
+  {
+    addressBookId: "jsaddrbook://abook.sqlite",
+    name: "Personal Address Book",
+    readOnly: false,
+    default: true,
+  },
+  {
+    addressBookId: "jsaddrbook://history.sqlite",
+    name: "Collected Addresses",
+    readOnly: false,
+    default: false,
+  },
 ];
 
 interface ContactSeed {
@@ -1010,7 +1153,12 @@ interface ContactSeed {
   lastName?: string;
   emails: string[];
   phones?: Array<{ type: string; number: string }>;
-  addresses?: Array<{ type: string; street?: string; city?: string; postalCode?: string }>;
+  addresses?: Array<{
+    type: string;
+    street?: string;
+    city?: string;
+    postalCode?: string;
+  }>;
   organization?: string;
   title?: string;
   note?: string;
@@ -1048,9 +1196,19 @@ const CONTACT_SEEDS: ContactSeed[] = [
     firstName: "Zeynep",
     lastName: "Aydın",
     emails: ["zeynep@druckwerk-nk.de"],
-    phones: [{ type: "work", number: "+49 30 63901728" }, { type: "mobile", number: "+49 176 44223009" }],
+    phones: [
+      { type: "work", number: "+49 30 63901728" },
+      { type: "mobile", number: "+49 176 44223009" },
+    ],
     organization: "Druckwerk Neukölln",
-    addresses: [{ type: "work", street: "Werkstraße 12", city: "Berlin", postalCode: "12043" }],
+    addresses: [
+      {
+        type: "work",
+        street: "Werkstraße 12",
+        city: "Berlin",
+        postalCode: "12043",
+      },
+    ],
     note: "UV-Großformat seit 2026. Papierbestellungen bis Freitag 12 Uhr für die Folgewoche.",
   },
   {
@@ -1106,13 +1264,36 @@ const CONTACT_SEEDS: ContactSeed[] = [
 ];
 
 const CALENDAR_SEEDS = [
-  { id: "cal-atelier", name: "Atelier", supportsEvents: true, supportsTasks: true, disabled: false },
-  { id: "cal-holidays", name: "Feiertage", supportsEvents: true, supportsTasks: false, disabled: false },
-  { id: "cal-archive", name: "Archiv (lokal)", supportsEvents: true, supportsTasks: true, disabled: true },
+  {
+    id: "cal-atelier",
+    name: "Atelier",
+    supportsEvents: true,
+    supportsTasks: true,
+    disabled: false,
+  },
+  {
+    id: "cal-holidays",
+    name: "Feiertage",
+    supportsEvents: true,
+    supportsTasks: false,
+    disabled: false,
+  },
+  {
+    id: "cal-archive",
+    name: "Archiv (lokal)",
+    supportsEvents: true,
+    supportsTasks: true,
+    disabled: true,
+  },
 ];
 
 /** An event at `day` offset from today, `hour`:{minute} local, lasting minutes. */
-function at(day: number, hour?: number, minute = 0, durationMinutes = 60): { start: string; end: string; allDay: boolean } {
+function at(
+  day: number,
+  hour?: number,
+  minute = 0,
+  durationMinutes = 60,
+): { start: string; end: string; allDay: boolean } {
   const start = new Date();
   start.setDate(start.getDate() + day);
   if (hour === undefined) {
@@ -1126,23 +1307,96 @@ function at(day: number, hour?: number, minute = 0, durationMinutes = 60): { sta
   return { start: start.toISOString(), end: end.toISOString(), allDay: false };
 }
 
-const EVENT_SEEDS: Array<{ id: string; calendarId: string; title: string; location?: string; slot: ReturnType<typeof at>; recurring?: boolean; status?: "tentative" | "confirmed" | "cancelled"; showAs?: "busy" | "free"; reminders?: number[] }> = [
-  { id: "e-vorstand", calendarId: "cal-atelier", title: "Vorstandssitzung — Logo R2", location: "Atelier / Meet", slot: at(0, 10, 0, 90), status: "confirmed", showAs: "busy", reminders: [15] },
-  { id: "e-druck", calendarId: "cal-atelier", title: "Druckabnahme Banner", location: "Druckwerk Neukölln", slot: at(0, 14, 0, 90), status: "tentative", showAs: "busy" },
-  { id: "e-geburtstag", calendarId: "cal-atelier", title: "Tuana hat Geburtstag", slot: at(0), recurring: true, showAs: "free" },
-  { id: "e-essen", calendarId: "cal-atelier", title: "Familienessen", slot: at(4, 12, 30, 120) },
+const EVENT_SEEDS: Array<{
+  id: string;
+  calendarId: string;
+  title: string;
+  location?: string;
+  slot: ReturnType<typeof at>;
+  recurring?: boolean;
+  status?: "tentative" | "confirmed" | "cancelled";
+  showAs?: "busy" | "free";
+  reminders?: number[];
+}> = [
+  {
+    id: "e-vorstand",
+    calendarId: "cal-atelier",
+    title: "Vorstandssitzung — Logo R2",
+    location: "Atelier / Meet",
+    slot: at(0, 10, 0, 90),
+    status: "confirmed",
+    showAs: "busy",
+    reminders: [15],
+  },
+  {
+    id: "e-druck",
+    calendarId: "cal-atelier",
+    title: "Druckabnahme Banner",
+    location: "Druckwerk Neukölln",
+    slot: at(0, 14, 0, 90),
+    status: "tentative",
+    showAs: "busy",
+  },
+  {
+    id: "e-geburtstag",
+    calendarId: "cal-atelier",
+    title: "Tuana hat Geburtstag",
+    slot: at(0),
+    recurring: true,
+    showAs: "free",
+  },
+  {
+    id: "e-essen",
+    calendarId: "cal-atelier",
+    title: "Familienessen",
+    slot: at(4, 12, 30, 120),
+  },
   // TODAY evening — the cancelled chip must render on the DEFAULT agenda
   // page for every run date (at +5 it fell outside the week window unless
   // the run happened on a Monday/Tuesday — a date-dependent flake the
   // verdict contract exposed).
-  { id: "e-vernissage", calendarId: "cal-atelier", title: "Vernissage Katalog", location: "Sander-Bauhaus Foyer", slot: at(0, 18, 0, 180), status: "cancelled", reminders: [30, 10] },
-  { id: "e-advent", calendarId: "cal-holidays", title: "Erster Advent", slot: at(5) },
+  {
+    id: "e-vernissage",
+    calendarId: "cal-atelier",
+    title: "Vernissage Katalog",
+    location: "Sander-Bauhaus Foyer",
+    slot: at(0, 18, 0, 180),
+    status: "cancelled",
+    reminders: [30, 10],
+  },
+  {
+    id: "e-advent",
+    calendarId: "cal-holidays",
+    title: "Erster Advent",
+    slot: at(5),
+  },
 ];
 
 const TASK_SEEDS = [
-  { id: "t-saatgut", calendarId: "cal-atelier", title: "Saatgut-Bestellung stellen", dueInDays: 5, completed: false, priority: 5 },
-  { id: "t-bildrechte", calendarId: "cal-atelier", title: "Bildrechte Ruster klären", dueInDays: 2, completed: false, priority: 1 },
-  { id: "t-rechnung", calendarId: "cal-atelier", title: "Wasserhahn-Rechnung einreichen", dueInDays: -3, completed: true, priority: 9 },
+  {
+    id: "t-saatgut",
+    calendarId: "cal-atelier",
+    title: "Saatgut-Bestellung stellen",
+    dueInDays: 5,
+    completed: false,
+    priority: 5,
+  },
+  {
+    id: "t-bildrechte",
+    calendarId: "cal-atelier",
+    title: "Bildrechte Ruster klären",
+    dueInDays: 2,
+    completed: false,
+    priority: 1,
+  },
+  {
+    id: "t-rechnung",
+    calendarId: "cal-atelier",
+    title: "Wasserhahn-Rechnung einreichen",
+    dueInDays: -3,
+    completed: true,
+    priority: 9,
+  },
 ];
 
 /* ---------- operator-aware mock search ---------- */
@@ -1179,7 +1433,8 @@ function parseQuery(query: string): ParsedQuery {
     if (op) {
       const key = op[1]!.toLowerCase() as keyof Omit<ParsedQuery, "words">;
       const value = op[2].replace(/^"|"$/g, "");
-      parsed[key] = key === "subject" ? `${parsed[key] ?? ""} ${value}`.trim() : value;
+      parsed[key] =
+        key === "subject" ? `${parsed[key] ?? ""} ${value}`.trim() : value;
       leadOperator = null;
       continue;
     }
@@ -1206,7 +1461,10 @@ function isDraftFolder(folderPath: string): boolean {
 /** Mock stand-in for the addon's date filter: a DateRange → the inclusive
  *  [start, end) ISO instants a fixture's `ago:`-derived date must satisfy.
  *  null = unbounded on that side. */
-function dateRangeCutoff(range: DateRange): { start: string | null; end: string | null } {
+function dateRangeCutoff(range: DateRange): {
+  start: string | null;
+  end: string | null;
+} {
   if (range === "default" || range === "all") return { start: null, end: null };
   const now = Date.now();
   const DAY = 86_400_000;
@@ -1218,7 +1476,10 @@ function dateRangeCutoff(range: DateRange): { start: string | null; end: string 
     return { start: start.toISOString(), end: end.toISOString() };
   }
   if (range === "7d" || range === "30d") {
-    return { start: new Date(now - (range === "7d" ? 7 : 30) * DAY).toISOString(), end: null };
+    return {
+      start: new Date(now - (range === "7d" ? 7 : 30) * DAY).toISOString(),
+      end: null,
+    };
   }
   if (range === "month") {
     const start = new Date(now);
@@ -1243,8 +1504,8 @@ function dateRangeCutoff(range: DateRange): { start: string | null; end: string 
  *  probes tools/list directly, so the live UI lights up from the probe,
  *  not from this fixture. WP 7.x flows simulate the flipped state via
  *  `options.tools` (tests) or the harness-only localStorage
- *  "talaria.mockTools" (honored only in an explicit test context —
- *  sessionStorage "talaria.e2e" — so no demo session can reshape the
+ *  "letterfold.mockTools" (honored only in an explicit test context —
+ *  sessionStorage "letterfold.e2e" — so no demo session can reshape the
  *  mirror). */
 export const MOCK_LIVE_TOOLS = [
   "listAccounts",
@@ -1273,7 +1534,12 @@ export const MOCK_LIVE_TOOLS = [
 /** Tools the seam may never report as enabled, whatever the override says
  *  (the UI mirrors the server gate; the mock must not fantasize). Overridable
  *  ONLY for the send/delete pair (Tier 3 flips them server-side). */
-const FORBIDDEN_TOOLS = new Set(["displayMessage", "deleteFolder", "renameFolder", "moveFolder"]);
+const FORBIDDEN_TOOLS = new Set([
+  "displayMessage",
+  "deleteFolder",
+  "renameFolder",
+  "moveFolder",
+]);
 
 /** WP 2.11: the live backend's arrival trigger lives here so the harnesses
  *  can fire a demo arrival deterministically (45 s/120 s timers are too
@@ -1284,7 +1550,7 @@ const mockArrivalTriggers: Array<(options?: { scoped?: boolean }) => void> = [];
 
 /** Fire one demo arrival on the current mock backend. No-op when no mock
  *  backend has been created yet. */
-export function __talariaMockArrive(options?: { scoped?: boolean }): void {
+export function __letterfoldMockArrive(options?: { scoped?: boolean }): void {
   for (const trigger of mockArrivalTriggers) trigger(options);
 }
 
@@ -1298,28 +1564,34 @@ export interface MockBackendOptions {
   failUpdatesAfter?: number;
 }
 
-export function createMockBackend(options: MockBackendOptions = {}): MailBackend {
+export function createMockBackend(
+  options: MockBackendOptions = {},
+): MailBackend {
   /** The probe fixture: an explicit override (tests), or the localStorage
    *  override in an EXPLICIT TEST CONTEXT (harnesses), else the honest
    *  live mirror. The test context is opt-in: a harness leaves
-   *  sessionStorage "talaria.e2e" = "1" via addInitScript before the app
-   *  boots. A plain demo visitor with a stray "talaria.mockTools" key gets
+   *  sessionStorage "letterfold.e2e" = "1" via addInitScript before the app
+   *  boots. A plain demo visitor with a stray "letterfold.mockTools" key gets
    *  the honest mirror — the knob must not be reachable from any demo
    *  session (review fix). */
-  const overrideTools = options.tools ?? (() => {
-    try {
-      if (sessionStorage.getItem("talaria.e2e") !== "1") return null;
-      const raw = localStorage.getItem("talaria.mockTools");
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === "string") : null;
-    } catch {
-      return null;
-    }
-  })();
-  const probeTools = (
-    overrideTools ?? MOCK_LIVE_TOOLS
-  ).filter((t) => !FORBIDDEN_TOOLS.has(t));
+  const overrideTools =
+    options.tools ??
+    (() => {
+      try {
+        if (sessionStorage.getItem("letterfold.e2e") !== "1") return null;
+        const raw = localStorage.getItem("letterfold.mockTools");
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed)
+          ? parsed.filter((t): t is string => typeof t === "string")
+          : null;
+      } catch {
+        return null;
+      }
+    })();
+  const probeTools = (overrideTools ?? MOCK_LIVE_TOOLS).filter(
+    (t) => !FORBIDDEN_TOOLS.has(t),
+  );
 
   const compiled = compile();
   const threadKeys = new Map<string, string>();
@@ -1350,7 +1622,10 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
   /** WP 3.2: the demo virtual folders (created in "Thunderbird" — i.e.
    *  seeded) plus whatever the session created. Scoped searches re-run the
    *  conditions instead of prefix-matching a path (the honest fallback). */
-  const savedSearches: Array<{ folder: Folder; conditions: SavedSearchCondition[] }> = [
+  const savedSearches: Array<{
+    folder: Folder;
+    conditions: SavedSearchCondition[];
+  }> = [
     {
       folder: {
         path: "imap://ada%40wernerstudio.de@mail.example/Rechnungen",
@@ -1398,9 +1673,16 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
 
   /** Inject one demo arrival into the register and announce it. WP 4.2:
    *  `scoped` rides the journal scope of the arrival's folder. */
-  function fireArrival(seed: { subject: string; author: string; accountId: string; scoped?: boolean }) {
+  function fireArrival(seed: {
+    subject: string;
+    author: string;
+    accountId: string;
+    scoped?: boolean;
+  }) {
     const account = compiled.accounts.find((a) => a.id === seed.accountId);
-    const inbox = compiled.folders.find((f) => f.accountId === seed.accountId && f.kind === "inbox");
+    const inbox = compiled.folders.find(
+      (f) => f.accountId === seed.accountId && f.kind === "inbox",
+    );
     if (!account || !inbox) return;
     const id = `demo-${Date.now().toString(36)}-${demoArrivalSeq++}`;
     const row: CompiledMessage = {
@@ -1417,7 +1699,8 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
         tags: [],
         // review #20: the arrival reads as MAIL — plausible fictional
         // content, no harness commentary in the row or the body
-        preview: "PR #412 merged — the release notes still name the Logo refresh entry; worth a look before Friday…",
+        preview:
+          "PR #412 merged — the release notes still name the Logo refresh entry; worth a look before Friday…",
         hasAttachments: undefined,
       },
       detail: {
@@ -1436,7 +1719,9 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
       unread,
       previous: lastUnread,
       ts: new Date().toISOString(),
-      ...(seed.scoped ? { changed: [{ accountId: seed.accountId, folderPath: inbox.path }] } : {}),
+      ...(seed.scoped
+        ? { changed: [{ accountId: seed.accountId, folderPath: inbox.path }] }
+        : {}),
     };
     lastUnread = unread;
     for (const listener of mailListeners) listener(event);
@@ -1488,7 +1773,9 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
   function recipientsHeader(recipients?: Recipient[]): string {
     return (recipients ?? [])
       .filter((r) => r.email)
-      .map((r) => (r.name && r.name !== r.email ? `${r.name} <${r.email}>` : r.email))
+      .map((r) =>
+        r.name && r.name !== r.email ? `${r.name} <${r.email}>` : r.email,
+      )
       .join(", ");
   }
 
@@ -1505,11 +1792,22 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
 
   /** The demo Drafts folder of an account — made on first use. */
   function draftsFolderFor(accountId: string): Folder {
-    const existing = compiled.folders.find((f) => f.accountId === accountId && f.kind === "drafts");
+    const existing = compiled.folders.find(
+      (f) => f.accountId === accountId && f.kind === "drafts",
+    );
     if (existing) return existing;
     const root = compiled.folders.find((f) => f.accountId === accountId);
     const path = `${root ? root.path.slice(0, root.path.lastIndexOf("/")) : "imap://demo@mail.example"}/Drafts`;
-    const folder: Folder = { path, name: "Drafts", kind: "drafts", accountId, total: 0, unread: 0, depth: 0, favorite: false };
+    const folder: Folder = {
+      path,
+      name: "Drafts",
+      kind: "drafts",
+      accountId,
+      total: 0,
+      unread: 0,
+      depth: 0,
+      favorite: false,
+    };
     compiled.folders.push(folder);
     return folder;
   }
@@ -1520,19 +1818,32 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
    *  undefined fields keep what the demo draft already has. WP 5.1:
    *  a provided attachment list REPLACES the draft's set (the composer
    *  sends full lists); WP 5.3: isHtml false (omitted) stores text. */
-  function storeDraft(fields: DraftFields, draftId: string | undefined, keepQuote: boolean, meta: { from: string; subject?: string; quoteOf?: CompiledMessage }): DraftResult {
+  function storeDraft(
+    fields: DraftFields,
+    draftId: string | undefined,
+    keepQuote: boolean,
+    meta: { from: string; subject?: string; quoteOf?: CompiledMessage },
+  ): DraftResult {
     let row = draftId ? compiled.messages.get(draftId) : undefined;
     const identityAccount =
-      compiled.accounts.find((a) => a.identities.some((i) => i.email === meta.from)) ?? compiled.accounts[0]!;
+      compiled.accounts.find((a) =>
+        a.identities.some((i) => i.email === meta.from),
+      ) ?? compiled.accounts[0]!;
     const drafts = draftsFolderFor(identityAccount.id);
     const to = recipientsHeader(fields.to);
     const cc = recipientsHeader(fields.cc);
-    const subject = fields.subject !== undefined ? fields.subject : (row?.summary.subject ?? "");
-    const quoteId = meta.quoteOf?.summary.id ?? (draftId ? draftQuotes.get(draftId) : undefined);
+    const subject =
+      fields.subject !== undefined
+        ? fields.subject
+        : (row?.summary.subject ?? "");
+    const quoteId =
+      meta.quoteOf?.summary.id ??
+      (draftId ? draftQuotes.get(draftId) : undefined);
     const quoted = quoteId ? compiled.messages.get(quoteId) : undefined;
     // Quote block: appended when a reply/forward creates the draft, and kept
     // on updates only while keepQuote asks for it (autosave path).
-    const keepQuoteBlock = meta.quoteOf !== undefined || (draftId !== undefined && keepQuote);
+    const keepQuoteBlock =
+      meta.quoteOf !== undefined || (draftId !== undefined && keepQuote);
     const isText = fields.isHtml !== true;
     const quote =
       quoted && keepQuoteBlock && fields.body !== undefined
@@ -1560,12 +1871,19 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
       }
       // WP 5.1: a provided list replaces the draft's set (WYSIWYG); an
       // omitted list keeps whatever the draft already holds.
-      if (fields.attachments !== undefined) row.detail.attachments = fields.attachments.map((a) => ({ name: a.name, contentType: a.contentType, size: Math.floor((a.content.length * 3) / 4) }));
+      if (fields.attachments !== undefined)
+        row.detail.attachments = fields.attachments.map((a) => ({
+          name: a.name,
+          contentType: a.contentType,
+          size: Math.floor((a.content.length * 3) / 4),
+        }));
       // the summary's attachment badge follows the draft's ACTUAL set
-      row.summary.hasAttachments = row.detail.attachments.length > 0 ? true : undefined;
+      row.summary.hasAttachments =
+        row.detail.attachments.length > 0 ? true : undefined;
       // An identity switch between saves re-files the draft under the new
       // account's Drafts folder (the addon files by the From identity).
-      if (row.summary.folderPath !== drafts.path) row.summary.folderPath = drafts.path;
+      if (row.summary.folderPath !== drafts.path)
+        row.summary.folderPath = drafts.path;
       if (quoteId) draftQuotes.set(row.summary.id, quoteId);
     } else {
       const id = `m-draft-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e4)}`;
@@ -1581,14 +1899,21 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
         flagged: false,
         tags: [],
         preview: previewOf(bodyHtml || (fields.body ?? "")),
-        hasAttachments: fields.attachments && fields.attachments.length > 0 ? true : undefined,
+        hasAttachments:
+          fields.attachments && fields.attachments.length > 0
+            ? true
+            : undefined,
       };
       row = {
         summary,
         detail: {
           body: bodyHtml,
           bodyFormat: isText ? "text" : "html",
-          attachments: (fields.attachments ?? []).map((a) => ({ name: a.name, contentType: a.contentType, size: Math.floor((a.content.length * 3) / 4) })),
+          attachments: (fields.attachments ?? []).map((a) => ({
+            name: a.name,
+            contentType: a.contentType,
+            size: Math.floor((a.content.length * 3) / 4),
+          })),
           authentication: undefined,
           bodyTruncated: false,
         },
@@ -1598,7 +1923,13 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
     }
     recomputeTallies();
     lastUnread = countUnread();
-    return { success: true, messageId: row.summary.id, folderPath: drafts.path, subject, to };
+    return {
+      success: true,
+      messageId: row.summary.id,
+      folderPath: drafts.path,
+      subject,
+      to,
+    };
   }
 
   return {
@@ -1609,14 +1940,19 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
     },
 
     async listFolders(accountId) {
-      return compiled.folders.filter((f) => !accountId || f.accountId === accountId);
+      return compiled.folders.filter(
+        (f) => !accountId || f.accountId === accountId,
+      );
     },
 
     async searchMessages(query: MessageQuery): Promise<SearchResult> {
       const parsed = parseQuery(query.text ?? "");
       // Per-query copies: this pass annotates summaries (matched
       // attachments, dup locations) — the compiled register stays pristine.
-      let rows = [...compiled.messages.values()].map((m) => ({ ...m, summary: { ...m.summary } }));
+      let rows = [...compiled.messages.values()].map((m) => ({
+        ...m,
+        summary: { ...m.summary },
+      }));
       /** Addon-voice warnings (unknown tag, ignored short terms) ride the
        *  same envelope field the real sidecar surfaces. */
       const warnings: string[] = [];
@@ -1629,13 +1965,17 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
           // VISIBLE: Trash and Junk never surface through a saved search
           // (same posture as the whole-register search below).
           const trashish = new Set(
-            compiled.folders.filter((f) => f.kind === "trash" || f.kind === "junk").map((f) => f.path),
+            compiled.folders
+              .filter((f) => f.kind === "trash" || f.kind === "junk")
+              .map((f) => f.path),
           );
           rows = rows.filter((m) => !trashish.has(m.summary.folderPath));
           for (const condition of saved.conditions) {
             if (condition.field === "subject" && condition.op === "contains") {
               const needle = condition.value.toLowerCase();
-              rows = rows.filter((m) => m.summary.subject.toLowerCase().includes(needle));
+              rows = rows.filter((m) =>
+                m.summary.subject.toLowerCase().includes(needle),
+              );
             }
           }
         } else {
@@ -1647,14 +1987,18 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
       if (query.flaggedOnly) rows = rows.filter((m) => m.summary.flagged);
       if (query.tag) {
         if (!KNOWN_TAGS.includes(query.tag)) {
-          warnings.push(`Unknown tag “${query.tag}” — known tags: ${KNOWN_TAGS.join(", ")}`);
+          warnings.push(
+            `Unknown tag “${query.tag}” — known tags: ${KNOWN_TAGS.join(", ")}`,
+          );
         }
         rows = rows.filter((m) => m.summary.tags.includes(query.tag!));
       }
       if (query.dateRange && query.dateRange !== "default") {
         const cutoff = dateRangeCutoff(query.dateRange);
-        if (cutoff.start !== null) rows = rows.filter((m) => m.summary.date >= cutoff.start!);
-        if (cutoff.end !== null) rows = rows.filter((m) => m.summary.date <= cutoff.end!);
+        if (cutoff.start !== null)
+          rows = rows.filter((m) => m.summary.date >= cutoff.start!);
+        if (cutoff.end !== null)
+          rows = rows.filter((m) => m.summary.date <= cutoff.end!);
       } else {
         // Mirror the real wire builder (searchArgs, WP 4.4): the DEFAULT
         // view bounds to the last 14 days (the full-corpus walk stays
@@ -1663,10 +2007,22 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
         // folder walk is cheap by construction. The demo register used to
         // show everything on boot, diverging from the live default page.
         const isDefaultView =
-          !(query.text ?? "") && !query.scopeFolder && !query.unreadOnly &&
-          !query.flaggedOnly && !query.searchBody && !query.tag &&
-          !query.attachmentName && !query.attachmentType && !query.groupBy;
-        const days = isDefaultView ? 14 : (query.text || query.searchBody) && !query.scopeFolder && !query.groupBy ? 365 : null;
+          !(query.text ?? "") &&
+          !query.scopeFolder &&
+          !query.unreadOnly &&
+          !query.flaggedOnly &&
+          !query.searchBody &&
+          !query.tag &&
+          !query.attachmentName &&
+          !query.attachmentType &&
+          !query.groupBy;
+        const days = isDefaultView
+          ? 14
+          : (query.text || query.searchBody) &&
+              !query.scopeFolder &&
+              !query.groupBy
+            ? 365
+            : null;
         if (days !== null) {
           const bound = new Date(Date.now() - days * DAY).toISOString();
           rows = rows.filter((m) => m.summary.date >= bound);
@@ -1675,7 +2031,9 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
       if (!query.scopeFolder) {
         // Mirror the sidecar: whole-register searches skip Trash and Junk.
         const trashish = new Set(
-          compiled.folders.filter((f) => f.kind === "trash" || f.kind === "junk").map((f) => f.path),
+          compiled.folders
+            .filter((f) => f.kind === "trash" || f.kind === "junk")
+            .map((f) => f.path),
         );
         rows = rows.filter((m) => !trashish.has(m.summary.folderPath));
       }
@@ -1701,24 +2059,33 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
       rows = rows.filter((m) => {
         const s = m.summary;
         if (parsed.from && !textMatch(s.author, parsed.from)) return false;
-        if (parsed.to && !textMatch(`${s.recipients} ${s.ccList}`, parsed.to)) return false;
+        if (parsed.to && !textMatch(`${s.recipients} ${s.ccList}`, parsed.to))
+          return false;
         if (parsed.cc && !textMatch(s.ccList, parsed.cc)) return false;
-        if (parsed.subject && !textMatch(s.subject, parsed.subject)) return false;
+        if (parsed.subject && !textMatch(s.subject, parsed.subject))
+          return false;
         if (parsed.participant) {
           const domains = parsed.participant
             .split(",")
             .map((d) => d.trim().replace(/^@?/, "").toLowerCase())
             .filter(Boolean);
-          const addresses = `${s.author} ${s.recipients} ${s.ccList}`.toLowerCase();
+          const addresses =
+            `${s.author} ${s.recipients} ${s.ccList}`.toLowerCase();
           if (!domains.some((d) => addresses.includes(`@${d}`))) return false;
         }
         if (query.attachmentName || query.attachmentType) {
           // WP 1.2: the filename substring and the MIME prefix must both
           // hold; matching files ride the row (matchedAttachments).
           const wantedName = query.attachmentName?.toLowerCase();
-          const wantedType = query.attachmentType === "pdf" ? "application/pdf" : query.attachmentType === "image" ? "image/" : null;
+          const wantedType =
+            query.attachmentType === "pdf"
+              ? "application/pdf"
+              : query.attachmentType === "image"
+                ? "image/"
+                : null;
           const hits = m.detail.attachments.filter((a) => {
-            const nameOk = !wantedName || a.name.toLowerCase().includes(wantedName);
+            const nameOk =
+              !wantedName || a.name.toLowerCase().includes(wantedName);
             const type = (a.contentType ?? "").toLowerCase();
             const typeOk = !wantedType || type.startsWith(wantedType);
             return nameOk && typeOk;
@@ -1731,12 +2098,20 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
           // Gloda stand-in: quoted phrases or bare words, ALL must match in
           // the body; terms under 3 characters are ignored (addon rule) and
           // reported honestly.
-          const terms = (parsed.words.length > 0 ? parsed.words : [parsed.subject ?? ""]).filter(Boolean);
+          const terms = (
+            parsed.words.length > 0 ? parsed.words : [parsed.subject ?? ""]
+          ).filter(Boolean);
           const body = m.detail.body.toLowerCase();
           for (const term of terms) {
             if (term.length < 3) {
-              if (!warnings.includes(`Body search ignores terms under 3 characters (kept: “${term}”)`)) {
-                warnings.push(`Body search ignores terms under 3 characters (kept: “${term}”)`);
+              if (
+                !warnings.includes(
+                  `Body search ignores terms under 3 characters (kept: “${term}”)`,
+                )
+              ) {
+                warnings.push(
+                  `Body search ignores terms under 3 characters (kept: “${term}”)`,
+                );
               }
               continue;
             }
@@ -1746,7 +2121,8 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
           return true;
         }
         for (const word of parsed.words) {
-          const hay = `${s.subject} ${s.author} ${s.recipients} ${s.ccList} ${s.preview}`.toLowerCase();
+          const hay =
+            `${s.subject} ${s.author} ${s.recipients} ${s.ccList} ${s.preview}`.toLowerCase();
           if (!hay.includes(word)) return false;
         }
         return true;
@@ -1769,12 +2145,18 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
       if (query.groupBy === "sender" || query.groupBy === "thread") {
         const groups = new Map<string, typeof rows>();
         for (const row of rows) {
-          const key = query.groupBy === "sender" ? row.summary.author : (threadOfMessage(row.summary.id) ?? row.summary.id);
+          const key =
+            query.groupBy === "sender"
+              ? row.summary.author
+              : (threadOfMessage(row.summary.id) ?? row.summary.id);
           const bucket = groups.get(key) ?? [];
           if (bucket.length === 0) groups.set(key, bucket);
           bucket.push(row);
         }
-        const mapped: Array<{ row: (typeof rows)[number]; members: typeof rows }> = [];
+        const mapped: Array<{
+          row: (typeof rows)[number];
+          members: typeof rows;
+        }> = [];
         for (const [key, members] of groups) {
           void key;
           const newest = [...members]
@@ -1783,11 +2165,16 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
           if (!newest) continue;
           mapped.push({ row: newest, members });
         }
-        mapped.sort((a, b) => b.row.summary.date.localeCompare(a.row.summary.date));
+        mapped.sort((a, b) =>
+          b.row.summary.date.localeCompare(a.row.summary.date),
+        );
         const page = mapped.slice(offset, offset + limit);
         const groupRows: GroupRow[] = page.map(({ row, members }) => ({
           kind: query.groupBy!,
-          label: query.groupBy === "sender" ? row.summary.author : row.summary.subject,
+          label:
+            query.groupBy === "sender"
+              ? row.summary.author
+              : row.summary.subject,
           detail:
             query.groupBy === "sender"
               ? row.summary.subject
@@ -1797,7 +2184,9 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
           latestId: row.summary.id,
           latestFolderPath: row.summary.folderPath,
           latestDate: row.summary.date,
-          firstDate: [...members].sort((a, b) => a.summary.date.localeCompare(b.summary.date))[0]!.summary.date,
+          firstDate: [...members].sort((a, b) =>
+            a.summary.date.localeCompare(b.summary.date),
+          )[0]!.summary.date,
         }));
         const warning = warnings[0];
         return {
@@ -1824,18 +2213,31 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
     },
 
     /** WP 1.8: countOnly totals from the same filter chain, no rows. */
-    async countMessages(query: MessageQuery): Promise<{ count: number; incomplete: boolean }> {
-      const full = await this.searchMessages({ ...query, maxResults: 1, offset: 0 });
+    async countMessages(
+      query: MessageQuery,
+    ): Promise<{ count: number; incomplete: boolean }> {
+      const full = await this.searchMessages({
+        ...query,
+        maxResults: 1,
+        offset: 0,
+      });
       return { count: full.totalMatches, incomplete: false };
     },
 
     /** WP 1.9: the recents digest from the fixture dates (same envelope as
      *  searchMessages; the demo register skips Trash/Junk like the tool). */
-    async getRecentMessages(query: { daysBack?: number; unreadOnly?: boolean; maxResults?: number; offset?: number }): Promise<SearchResult> {
+    async getRecentMessages(query: {
+      daysBack?: number;
+      unreadOnly?: boolean;
+      maxResults?: number;
+      offset?: number;
+    }): Promise<SearchResult> {
       const days = query.daysBack ?? 7;
       const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
       const trashish = new Set(
-        compiled.folders.filter((f) => f.kind === "trash" || f.kind === "junk").map((f) => f.path),
+        compiled.folders
+          .filter((f) => f.kind === "trash" || f.kind === "junk")
+          .map((f) => f.path),
       );
       let rows = [...compiled.messages.values()].filter(
         (m) => m.summary.date >= cutoff && !trashish.has(m.summary.folderPath),
@@ -1882,11 +2284,15 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
             // non-HTML cached body is the raw PLAIN part — mapping it as
             // markdown broke the WP 5.3 draft format lock exactly like the
             // real-backend bug this mirrors.
-            bodyFormat: cached.bodyIsHtml === true ? ("html" as const) : ("text" as const),
+            bodyFormat:
+              cached.bodyIsHtml === true
+                ? ("html" as const)
+                : ("text" as const),
             attachments: [],
             authentication: undefined,
             bodyTruncated: cached.bodyTruncated === true,
-            ...(typeof cached.nextBodyOffset === "number" && cached.nextBodyOffset > 0
+            ...(typeof cached.nextBodyOffset === "number" &&
+            cached.nextBodyOffset > 0
               ? { nextBodyOffset: cached.nextBodyOffset }
               : {}),
           } satisfies MessageDetail;
@@ -1916,8 +2322,12 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
       // chronological (oldest first), mirroring the sidecar's threadOf.
       const key = threadOfMessage(id);
       const rows = key
-        ? [...compiled.messages.values()].filter((m) => threadOfMessage(m.summary.id) === key)
-        : [compiled.messages.get(id)].filter((m): m is CompiledMessage => m !== undefined);
+        ? [...compiled.messages.values()].filter(
+            (m) => threadOfMessage(m.summary.id) === key,
+          )
+        : [compiled.messages.get(id)].filter(
+            (m): m is CompiledMessage => m !== undefined,
+          );
       rows.sort((a, b) => a.summary.date.localeCompare(b.summary.date));
       return {
         messages: rows.map((m) => m.summary),
@@ -1946,7 +2356,11 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
         return { text: "", nextBodyOffset: undefined, bodyTruncated: false };
       }
       // The demo register never truncates; chunking is emulated for parity.
-      return { text: detail.body.slice(offset), nextBodyOffset: undefined, bodyTruncated: false };
+      return {
+        text: detail.body.slice(offset),
+        nextBodyOffset: undefined,
+        bodyTruncated: false,
+      };
     },
 
     /* ---- Stage 2: read-for-export (fabricated raw source, honest bytes) ---- */
@@ -1973,7 +2387,11 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
       return { bytes: new TextEncoder().encode(source) };
     },
 
-    async getAttachment(id, folderPath, attachment): Promise<AttachmentPayload> {
+    async getAttachment(
+      id,
+      folderPath,
+      attachment,
+    ): Promise<AttachmentPayload> {
       const detail = await this.getMessage(id, folderPath);
       const known = detail.attachments.find((a) => a.name === attachment.name);
       if (!known) throw new Error("Attachment not found in the demo register.");
@@ -1983,9 +2401,9 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
         const ics = [
           "BEGIN:VCALENDAR",
           "VERSION:2.0",
-          "PRODID:-//Talaria Demo//EN",
+          "PRODID:-//Letterfold Demo//EN",
           "BEGIN:VEVENT",
-          `UID:${detail.id}-demo@talaria`,
+          `UID:${detail.id}-demo@letterfold`,
           `SUMMARY:${detail.subject}`,
           "DTSTART:20261201T090000Z",
           "DTEND:20261201T103000Z",
@@ -2000,10 +2418,12 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
       // Deterministic demo bytes (never a real document): a header line, the
       // attachment name and padding — enough to prove the download path.
       const text = [
-        `Talaria demo attachment — ${known.name}`,
+        `Letterfold demo attachment — ${known.name}`,
         `content-type: ${known.contentType ?? "application/octet-stream"}`,
         "",
-      ].join(" ").padEnd(Math.min(known.size ?? 512, 640), "·");
+      ]
+        .join(" ")
+        .padEnd(Math.min(known.size ?? 512, 640), "·");
       return { bytes: new TextEncoder().encode(text) };
     },
 
@@ -2016,9 +2436,11 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
         throw new Error("Message not found in the demo register.");
       }
       void folderPath;
-      const seed = ACCOUNT_SEEDS.flatMap((a) => a.messages).find((m) => m.id === id);
+      const seed = ACCOUNT_SEEDS.flatMap((a) => a.messages).find(
+        (m) => m.id === id,
+      );
       const lines = [
-        "Message-ID: <" + id + "@demo.talaria>",
+        "Message-ID: <" + id + "@demo.letterfold>",
         `From: ${row.summary.author}`,
         `To: ${row.summary.recipients}`,
         `Subject: ${row.summary.subject}`,
@@ -2027,13 +2449,13 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
       ];
       if (seed?.unsub === "oneclick") {
         lines.push(
-          "List-Unsubscribe: <mailto:leave-news@demo.talaria>, <https://demo.talaria/unsubscribe>",
+          "List-Unsubscribe: <mailto:leave-news@demo.letterfold>, <https://demo.letterfold/unsubscribe>",
           "List-Unsubscribe-Post: List-Unsubscribe=One-Click",
         );
       } else if (seed?.unsub === "https") {
-        lines.push("List-Unsubscribe: <https://demo.talaria/unsubscribe>");
+        lines.push("List-Unsubscribe: <https://demo.letterfold/unsubscribe>");
       } else if (seed?.unsub === "mailto") {
-        lines.push("List-Unsubscribe: <mailto:leave-news@demo.talaria>");
+        lines.push("List-Unsubscribe: <mailto:leave-news@demo.letterfold>");
       }
       const headers = lines.join("\r\n");
       return { headers, unsubscribe: parseUnsubscribeInfo(headers) };
@@ -2043,7 +2465,9 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
      *  seeded cid: reference (multipart/related stand-in). */
     async getMessageInlineImages(id): Promise<Record<string, Uint8Array>> {
       const row = compiled.messages.get(id);
-      const seed = ACCOUNT_SEEDS.flatMap((a) => a.messages).find((m) => m.id === id);
+      const seed = ACCOUNT_SEEDS.flatMap((a) => a.messages).find(
+        (m) => m.id === id,
+      );
       if (!row || !seed?.inlineCid) return {};
       return {
         "banner@counterfeit.coffee": base64ToBytes(PNG_1PX),
@@ -2052,14 +2476,25 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
 
     /* ---- W1 organize (Round 3): demo writes, strictly in memory ---- */
 
-    async updateMessages(items: MessageRef[], patch: MessagePatch): Promise<UpdateResult> {
+    async updateMessages(
+      items: MessageRef[],
+      patch: MessagePatch,
+    ): Promise<UpdateResult> {
       await delay(180); // let the optimistic UI be visible
-      const tagChange = (patch.addTags?.length ?? 0) > 0 || (patch.removeTags?.length ?? 0) > 0;
+      const tagChange =
+        (patch.addTags?.length ?? 0) > 0 || (patch.removeTags?.length ?? 0) > 0;
       if (patch.moveTo !== undefined && patch.trash !== undefined) {
-        throw new Error("trash and moveTo are mutually exclusive — pick one destination.");
+        throw new Error(
+          "trash and moveTo are mutually exclusive — pick one destination.",
+        );
       }
-      if ((patch.moveTo !== undefined || patch.trash !== undefined) && tagChange) {
-        throw new Error("Tags and a move must not be combined in one call — apply them separately.");
+      if (
+        (patch.moveTo !== undefined || patch.trash !== undefined) &&
+        tagChange
+      ) {
+        throw new Error(
+          "Tags and a move must not be combined in one call — apply them separately.",
+        );
       }
       // WP 7.2: trash rides the same move machinery, destination = the
       // account's Trash folder (like the addon's updateMessage trash flag).
@@ -2069,9 +2504,13 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
         trashTargets = new Map();
         accountRoots = new Map();
         for (const folder of compiled.folders) {
-          if (folder.kind === "trash") trashTargets.set(folder.accountId, folder);
+          if (folder.kind === "trash")
+            trashTargets.set(folder.accountId, folder);
           if (folder.depth === 0) {
-            accountRoots.set(folder.accountId, folder.path.slice(0, folder.path.lastIndexOf("/")));
+            accountRoots.set(
+              folder.accountId,
+              folder.path.slice(0, folder.path.lastIndexOf("/")),
+            );
           }
         }
       }
@@ -2107,7 +2546,8 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
             }
           }
           if (!trash) {
-            warning = "This account has no Trash folder — the entry stays where it is.";
+            warning =
+              "This account has no Trash folder — the entry stays where it is.";
             continue;
           }
           row.summary.folderPath = trash.path;
@@ -2142,14 +2582,23 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
 
     /** WP 4.2: the demo filter run — moves the seeded "file me" fixture
      *  into Newsletter and reports the rule Thunderbird would skip. */
-    async runFilters(folderPath): Promise<{ ran: boolean; skipped?: string[]; warning?: string }> {
+    async runFilters(
+      folderPath,
+    ): Promise<{ ran: boolean; skipped?: string[]; warning?: string }> {
       await delay(220);
       const target = [...compiled.messages.values()].find(
-        (m) => m.summary.folderPath === folderPath && m.summary.subject.includes("filter demo"),
+        (m) =>
+          m.summary.folderPath === folderPath &&
+          m.summary.subject.includes("filter demo"),
       );
-      const newsletter = compiled.folders.find((f) => f.kind === "folder" && f.name === "Newsletter");
+      const newsletter = compiled.folders.find(
+        (f) => f.kind === "folder" && f.name === "Newsletter",
+      );
       if (!target || !newsletter) {
-        return { ran: true, warning: "No manually-run filters matched anything in this folder." };
+        return {
+          ran: true,
+          warning: "No manually-run filters matched anything in this folder.",
+        };
       }
       target.summary.folderPath = newsletter.path;
       recomputeTallies();
@@ -2176,7 +2625,15 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
     },
 
     /** WP 4.3: four fixture rules — enabled/manual variety, read-only. */
-    async listFilters(): Promise<Array<{ name: string; enabled: boolean; manual?: boolean; conditions?: string[]; actions?: string[] }>> {
+    async listFilters(): Promise<
+      Array<{
+        name: string;
+        enabled: boolean;
+        manual?: boolean;
+        conditions?: string[];
+        actions?: string[];
+      }>
+    > {
       return [
         {
           name: "Newsletters → Newsletter",
@@ -2209,8 +2666,13 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
 
     async createFolder(parentPath, name): Promise<CreateFolderResult> {
       await delay(180);
-      const taken = compiled.folders.some((f) => f.path === `${parentPath}/${name}`);
-      if (taken) throw new Error("A folder with that name already exists in the demo register.");
+      const taken = compiled.folders.some(
+        (f) => f.path === `${parentPath}/${name}`,
+      );
+      if (taken)
+        throw new Error(
+          "A folder with that name already exists in the demo register.",
+        );
       const parent = compiled.folders.find((f) => f.path === parentPath);
       compiled.folders.push({
         path: `${parentPath}/${name}`,
@@ -2240,8 +2702,10 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
           id,
           folderPath,
           subject: `Sync-now arrival #${arrivals + 1}`,
-          author: "Demo Mailer Daemon <sync@demo.talaria>",
-          recipients: compiled.accounts.find((a) => a.id === folder.accountId)?.email ?? "",
+          author: "Demo Mailer Daemon <sync@demo.letterfold>",
+          recipients:
+            compiled.accounts.find((a) => a.id === folder.accountId)?.email ??
+            "",
           ccList: "",
           date: now,
           read: false,
@@ -2268,21 +2732,29 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
     },
 
     /** WP 3.2: in-memory creation, validating the required args. */
-    async createSavedSearch(name, scopePaths, conditions): Promise<CreateFolderResult> {
+    async createSavedSearch(
+      name,
+      scopePaths,
+      conditions,
+    ): Promise<CreateFolderResult> {
       await delay(180);
       const trimmed = name.trim();
       if (!trimmed) throw new Error("A saved search needs a name.");
-      if (!scopePaths.length) throw new Error("A saved search needs at least one folder scope.");
-      if (!conditions.length) throw new Error("A saved search needs at least one condition.");
+      if (!scopePaths.length)
+        throw new Error("A saved search needs at least one folder scope.");
+      if (!conditions.length)
+        throw new Error("A saved search needs at least one condition.");
       const parent = compiled.folders.find((f) => f.path === scopePaths[0]);
       const path = `${scopePaths[0]}/«${trimmed}»`;
-      if (savedSearchByPath(path)) throw new Error("A saved search with that name already exists.");
+      if (savedSearchByPath(path))
+        throw new Error("A saved search with that name already exists.");
       savedSearches.push({
         folder: {
           path,
           name: trimmed,
           kind: "savedsearch",
-          accountId: parent?.accountId ?? compiled.accounts[0]?.id ?? "account1",
+          accountId:
+            parent?.accountId ?? compiled.accounts[0]?.id ?? "account1",
           total: 0,
           unread: 0,
           depth: 0,
@@ -2299,35 +2771,64 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
      * folderPath back, updates rewrite in place, replies/forwards prefill
      * recipients the way Thunderbird computes them (simplified). */
 
-    async saveDraft(fields: DraftFields, draftId?: string, keepQuote = true): Promise<DraftResult> {
+    async saveDraft(
+      fields: DraftFields,
+      draftId?: string,
+      keepQuote = true,
+    ): Promise<DraftResult> {
       await delay(160);
       const from = fields.from || compiled.accounts[0]!.identities[0]!.email;
-      return storeDraft(fields, draftId, keepQuote, { from, subject: fields.subject || "(no subject)" });
+      return storeDraft(fields, draftId, keepQuote, {
+        from,
+        subject: fields.subject || "(no subject)",
+      });
     },
 
-    async replyDraft(target: ComposeTarget, fields: DraftFields, replyAll: boolean): Promise<DraftResult> {
+    async replyDraft(
+      target: ComposeTarget,
+      fields: DraftFields,
+      replyAll: boolean,
+    ): Promise<DraftResult> {
       await delay(160);
       const original = compiled.messages.get(target.id);
       if (!original) throw new Error("Message not found in the demo register.");
-      const from = fields.from || original.summary.recipients || compiled.accounts[0]!.identities[0]!.email;
-      const subject = /^re:/i.test(original.summary.subject) ? original.summary.subject : `Re: ${original.summary.subject}`;
+      const from =
+        fields.from ||
+        original.summary.recipients ||
+        compiled.accounts[0]!.identities[0]!.email;
+      const subject = /^re:/i.test(original.summary.subject)
+        ? original.summary.subject
+        : `Re: ${original.summary.subject}`;
       // The prefill (reply: the author; reply-all: author + everyone else) is
       // authoritative here — the demo stores exactly the fields passed.
       void replyAll;
-      return storeDraft(fields, undefined, true, { from, subject, quoteOf: original });
+      return storeDraft(fields, undefined, true, {
+        from,
+        subject,
+        quoteOf: original,
+      });
     },
 
-    async forwardDraft(target: ComposeTarget, fields: DraftFields): Promise<DraftResult> {
+    async forwardDraft(
+      target: ComposeTarget,
+      fields: DraftFields,
+    ): Promise<DraftResult> {
       await delay(160);
       const original = compiled.messages.get(target.id);
       if (!original) throw new Error("Message not found in the demo register.");
       const from = fields.from || compiled.accounts[0]!.identities[0]!.email;
       const subject = `Fwd: ${original.summary.subject}`;
-      return storeDraft(fields, undefined, true, { from, subject, quoteOf: original });
+      return storeDraft(fields, undefined, true, {
+        from,
+        subject,
+        quoteOf: original,
+      });
     },
 
     async hasComposeTools(): Promise<boolean> {
-      return ["saveDraft", "replyToMessage", "forwardMessage"].every((name) => probeTools.includes(name));
+      return ["saveDraft", "replyToMessage", "forwardMessage"].every((name) =>
+        probeTools.includes(name),
+      );
     },
 
     /**
@@ -2336,19 +2837,40 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
      *  fixture (subject contains "provider error") drives the honest
      *  failure state. Only meaningful post-flip: the DEFAULT probe fixture
      *  never lists sendMail, so the UI hides the affordance entirely. */
-    async sendMail(fields: SendFields): Promise<{ success: boolean; warning?: string; error?: string }> {
+    async sendMail(
+      fields: SendFields,
+    ): Promise<{ success: boolean; warning?: string; error?: string }> {
       await delay(400);
       if (/provider error/i.test(fields.subject)) {
-        return { success: false, error: "SMTP rejected — 550 mailbox unavailable (demo provider error)." };
+        return {
+          success: false,
+          error:
+            "SMTP rejected — 550 mailbox unavailable (demo provider error).",
+        };
       }
       const from = fields.from || compiled.accounts[0]!.identities[0]!.email;
       const identityAccount =
-        compiled.accounts.find((a) => a.identities.some((i) => i.email === from)) ?? compiled.accounts[0]!;
-      let sent = compiled.folders.find((f) => f.accountId === identityAccount.id && f.kind === "sent");
+        compiled.accounts.find((a) =>
+          a.identities.some((i) => i.email === from),
+        ) ?? compiled.accounts[0]!;
+      let sent = compiled.folders.find(
+        (f) => f.accountId === identityAccount.id && f.kind === "sent",
+      );
       if (!sent) {
-        const root = compiled.folders.find((f) => f.accountId === identityAccount.id);
+        const root = compiled.folders.find(
+          (f) => f.accountId === identityAccount.id,
+        );
         const path = `${root ? root.path.slice(0, root.path.lastIndexOf("/")) : "imap://demo@mail.example"}/Sent`;
-        sent = { path, name: "Sent", kind: "sent", accountId: identityAccount.id, total: 0, unread: 0, depth: 0, favorite: false };
+        sent = {
+          path,
+          name: "Sent",
+          kind: "sent",
+          accountId: identityAccount.id,
+          total: 0,
+          unread: 0,
+          depth: 0,
+          favorite: false,
+        };
         compiled.folders.push(sent);
       }
       const id = `m-sent-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e4)}`;
@@ -2361,21 +2883,30 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
         folderPath: sent.path,
         subject: fields.subject || "(no subject)",
         author: from,
-        recipients: [recipientsHeader(fields.to), bccHeader].filter(Boolean).join(", "),
+        recipients: [recipientsHeader(fields.to), bccHeader]
+          .filter(Boolean)
+          .join(", "),
         ccList: recipientsHeader(fields.cc),
         date: new Date().toISOString(),
         read: true,
         flagged: false,
         tags: [],
         preview: previewOf(fields.body),
-        hasAttachments: fields.attachments && fields.attachments.length > 0 ? true : undefined,
+        hasAttachments:
+          fields.attachments && fields.attachments.length > 0
+            ? true
+            : undefined,
       };
       compiled.messages.set(id, {
         summary,
         detail: {
           body: fields.body,
           bodyFormat: "html",
-          attachments: (fields.attachments ?? []).map((a) => ({ name: a.name, contentType: a.contentType, size: Math.floor((a.content.length * 3) / 4) })),
+          attachments: (fields.attachments ?? []).map((a) => ({
+            name: a.name,
+            contentType: a.contentType,
+            size: Math.floor((a.content.length * 3) / 4),
+          })),
           authentication: undefined,
           bodyTruncated: false,
         },
@@ -2391,26 +2922,44 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
      *  access mode mirrors the addon's getAccountAccess answer ("all" —
      *  verified live 2026-11-26); "drafts"/"read-write" were fabrications
      *  the live seam never answers. */
-    async getCapabilityReport(): Promise<{ tools: string[]; mode: string; accounts: Array<{ id: string; name: string; type: string }> }> {
+    async getCapabilityReport(): Promise<{
+      tools: string[];
+      mode: string;
+      accounts: Array<{ id: string; name: string; type: string }>;
+    }> {
       return {
         tools: [...probeTools],
         mode: "all",
-        accounts: compiled.accounts.map((a) => ({ id: a.id, name: a.label || a.email, type: a.type })),
+        accounts: compiled.accounts.map((a) => ({
+          id: a.id,
+          name: a.label || a.email,
+          type: a.type,
+        })),
       };
     },
 
     async listAddressBooks() {
-      return CONTACT_BOOKS.map((b) => ({ id: b.addressBookId, name: b.name, readOnly: b.readOnly, isDefault: b.default }));
+      return CONTACT_BOOKS.map((b) => ({
+        id: b.addressBookId,
+        name: b.name,
+        readOnly: b.readOnly,
+        isDefault: b.default,
+      }));
     },
 
-    async searchContacts(query, offset = 0, addressBookId?: string): Promise<ContactSearchResult> {
+    async searchContacts(
+      query,
+      offset = 0,
+      addressBookId?: string,
+    ): Promise<ContactSearchResult> {
       const q = (query ?? "").trim().toLowerCase();
       const matched = CONTACT_SEEDS.filter((c) => {
         // WP 2.18: an explicit book scopes the demo search (honest seam
         // parity with the addon's addressBookId arg).
         if (addressBookId && c.book !== addressBookId) return false;
         if (!q) return true;
-        const hay = `${c.displayName} ${c.emails.join(" ")} ${c.organization ?? ""} ${c.lastName ?? ""}`.toLowerCase();
+        const hay =
+          `${c.displayName} ${c.emails.join(" ")} ${c.organization ?? ""} ${c.lastName ?? ""}`.toLowerCase();
         return q.split(/\s+/).every((word) => hay.includes(word));
       });
       const page = matched.slice(offset, offset + 50);
@@ -2439,8 +2988,14 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
         organization: c.organization ?? "",
         firstName: c.firstName ?? "",
         lastName: c.lastName ?? "",
-        emails: c.emails.map((value, i) => ({ type: i === 0 ? "primary" : "email", value })),
-        phones: (c.phones ?? []).map((p) => ({ type: p.type, value: p.number })),
+        emails: c.emails.map((value, i) => ({
+          type: i === 0 ? "primary" : "email",
+          value,
+        })),
+        phones: (c.phones ?? []).map((p) => ({
+          type: p.type,
+          value: p.number,
+        })),
         addresses: (c.addresses ?? []).map((a) => ({
           type: a.type,
           value: [a.street, a.postalCode, a.city].filter(Boolean).join(", "),
@@ -2473,7 +3028,8 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
       }).map((e) => ({
         id: e.id,
         calendarId: e.calendarId,
-        calendarName: CALENDAR_SEEDS.find((c) => c.id === e.calendarId)?.name ?? "Calendar",
+        calendarName:
+          CALENDAR_SEEDS.find((c) => c.id === e.calendarId)?.name ?? "Calendar",
         title: e.title,
         startDate: e.slot.start,
         endDate: e.slot.end,
@@ -2542,7 +3098,8 @@ export function createMockBackend(options: MockBackendOptions = {}): MailBackend
         }, 45_000),
         setTimeout(() => {
           fireArrival({
-            subject: "[wernerstudio/atelier-api] Zeynep merged PR #412 into main",
+            subject:
+              "[wernerstudio/atelier-api] Zeynep merged PR #412 into main",
             author: "GitHub <notifications@github.com>",
             accountId: "account1",
           });

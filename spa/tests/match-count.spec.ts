@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getBackend } from "../src/api";
 import { useMailStore } from "../src/stores/mail";
 
@@ -42,7 +42,9 @@ describe("refreshMatchCount — the generation guard", () => {
 
   it("an error still clears the count for the CURRENT generation", async () => {
     const backend = getBackend();
-    const spy = vi.spyOn(backend, "countMessages").mockRejectedValue(new Error("count failed"));
+    const spy = vi
+      .spyOn(backend, "countMessages")
+      .mockRejectedValue(new Error("count failed"));
     const mail = useMailStore();
     mail.matchCount = 5;
     await mail.refreshMatchCount();

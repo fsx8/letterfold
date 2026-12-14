@@ -17,8 +17,13 @@
  * for every in-flight query.
  */
 
-import type { Account, Folder, MessageSummary, SearchResult } from "../api/types";
 import { getBackend } from "../api";
+import type {
+  Account,
+  Folder,
+  MessageSummary,
+  SearchResult,
+} from "../api/types";
 import { useAccountsStore } from "./accounts";
 import { useMailStore } from "./mail";
 
@@ -33,7 +38,7 @@ export interface BootSnapshot {
   generatedAt: string;
 }
 
-const STORAGE_KEY = "talaria.boot";
+const STORAGE_KEY = "letterfold.boot";
 const MAX_BYTES = 1_500_000; // 50 rows + ~230 folders ≈ 60 KB; the cap only guards pathological data
 const PERSIST_DEBOUNCE_MS = 400;
 
@@ -44,9 +49,14 @@ export function loadBootSnapshot(): BootSnapshot | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<BootSnapshot> | null;
     if (!parsed || parsed.version !== 1) return null;
-    if (!Array.isArray(parsed.accounts) || !isFolderMap(parsed.foldersByAccount)) return null;
+    if (
+      !Array.isArray(parsed.accounts) ||
+      !isFolderMap(parsed.foldersByAccount)
+    )
+      return null;
     if (!isSearchResult(parsed.recent)) return null;
-    const generatedAt = typeof parsed.generatedAt === "string" ? parsed.generatedAt : "";
+    const generatedAt =
+      typeof parsed.generatedAt === "string" ? parsed.generatedAt : "";
     if (!generatedAt || Number.isNaN(Date.parse(generatedAt))) return null;
     return {
       version: 1,
@@ -112,7 +122,7 @@ export function clearBootSnapshot(): void {
 
 /* ---- WP 1.9: last-visit bookkeeping + the "new since last visit" digest ---- */
 
-const LAST_VISIT_KEY = "talaria.lastVisit";
+const LAST_VISIT_KEY = "letterfold.lastVisit";
 /** The digest never walks more than 30 days back (the tool's honest cap). */
 const DIGEST_MAX_DAYS = 30;
 
@@ -169,7 +179,11 @@ export function digestIsCapped(lastVisit: string, now = Date.now()): boolean {
  * render outside `mail.messages` on purpose: they never inherit the
  * register's filter state.
  */
-export async function loadRecentDigest(): Promise<{ rows: MessageSummary[]; lastVisit: string | null; capped: boolean }> {
+export async function loadRecentDigest(): Promise<{
+  rows: MessageSummary[];
+  lastVisit: string | null;
+  capped: boolean;
+}> {
   const lastVisit = loadLastVisit();
   if (!lastVisit) return { rows: [], lastVisit: null, capped: false };
   const backend = getBackend();
@@ -191,7 +205,11 @@ export async function loadRecentDigest(): Promise<{ rows: MessageSummary[]; last
 /* ---- shape guards (never trust storage) ---- */
 
 function isAccount(value: unknown): value is Account {
-  return typeof value === "object" && value !== null && typeof (value as Account).id === "string";
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as Account).id === "string"
+  );
 }
 
 function isFolder(value: unknown): value is Folder {
@@ -216,7 +234,11 @@ function isSearchResult(value: unknown): value is SearchResult {
     value !== null &&
     Array.isArray((value as SearchResult).messages) &&
     (value as SearchResult).messages.every(
-      (m) => typeof m === "object" && m !== null && typeof m.id === "string" && typeof m.folderPath === "string",
+      (m) =>
+        typeof m === "object" &&
+        m !== null &&
+        typeof m.id === "string" &&
+        typeof m.folderPath === "string",
     )
   );
 }

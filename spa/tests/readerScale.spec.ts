@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it } from "vitest";
 import { useSettingsStore } from "../src/stores/settings";
 
 /** WP 2.23: the reader text-size preference — store round-trip, invalid
@@ -29,7 +29,10 @@ describe("settings store — readerTextScale (WP 2.23)", () => {
   });
 
   it("invalid stored values fall back to 'm'", () => {
-    localStorage.setItem("talaria.settings", JSON.stringify({ readerTextScale: "xl" }));
+    localStorage.setItem(
+      "letterfold.settings",
+      JSON.stringify({ readerTextScale: "xl" }),
+    );
     setActivePinia(createPinia());
     expect(useSettingsStore().readerTextScale).toBe("m");
   });

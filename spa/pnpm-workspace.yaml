@@ -1,0 +1,5 @@
+# Vite+ toolchain pins (template-cf frontier): force every vite/vitest
+# resolution onto the versions the installed vite-plus bundles.
+overrides:
+  vite@*: "npm:@voidzero-dev/vite-plus-core@8.4.2000"
+  vitest@*: "5.1.2"

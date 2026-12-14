@@ -4,7 +4,7 @@
 
 <script setup lang="ts">
 /**
- * The Talaria mark (owner artwork, 2026-12-06): the geometric wing over
+ * The Letterfold mark (owner artwork, 2026-12-06): the geometric wing over
  * the register's blue ground-shadow — the same drawing as favicon.svg,
  * inline so it recolors with the app and ships in the bundle. Decorative
  * by contract: the adjacent wordmark names the app. The fills ride the
@@ -16,7 +16,7 @@ withDefaults(defineProps<{ size?: number }>(), { size: 20 });
 
 // unique clip id per instance — SVG ids are document-global
 let moduleInstances = 0;
-const clipId = `talaria-mark-clip-${++moduleInstances}-${Math.random().toString(36).slice(2, 7)}`;
+const clipId = `letterfold-mark-clip-${++moduleInstances}-${Math.random().toString(36).slice(2, 7)}`;
 </script>
 
 <template>

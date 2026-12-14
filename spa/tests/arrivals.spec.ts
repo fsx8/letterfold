@@ -3,8 +3,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from "vitest";
-import { diffArrivals } from "../src/stores/mail";
 import type { MessageSummary } from "../src/api/types";
+import { diffArrivals } from "../src/stores/mail";
 
 /** WP 2.11: the arrival diff — new unread ids accumulate (deduped), read
  *  arrivals never count, and already-present ids are not arrivals. */
@@ -36,7 +36,13 @@ describe("diffArrivals (WP 2.11)", () => {
     const before = [row("a", true)];
     const after = [row("new-1", false), before[0]!];
     const first = diffArrivals(before, after, []);
-    expect(diffArrivals([row("a", true)], [row("new-1", false), row("a", true)], first)).toEqual(first);
+    expect(
+      diffArrivals(
+        [row("a", true)],
+        [row("new-1", false), row("a", true)],
+        first,
+      ),
+    ).toEqual(first);
   });
 
   it("already-present ids never become arrivals, even when unread", () => {
@@ -46,6 +52,8 @@ describe("diffArrivals (WP 2.11)", () => {
 
   it("keeps the accumulated set across an empty diff", () => {
     const pending = ["x"];
-    expect(diffArrivals([row("a", true)], [row("a", true)], pending)).toEqual(["x"]);
+    expect(diffArrivals([row("a", true)], [row("a", true)], pending)).toEqual([
+      "x",
+    ]);
   });
 });

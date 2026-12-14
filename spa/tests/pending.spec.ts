@@ -2,10 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref, type Ref } from "vue";
-import { mount } from "@vue/test-utils";
-import { PENDING_DELAY_MS, pendingRevealed, useDelayedFlag } from "../src/composables/pending";
+import {
+  PENDING_DELAY_MS,
+  pendingRevealed,
+  useDelayedFlag,
+} from "../src/composables/pending";
 
 /**
  * The pending vocabulary's delayed-render decision (DESIGN.md, "Honesty
@@ -41,7 +45,12 @@ describe("useDelayedFlag", () => {
     const TestComp = defineComponent({
       setup() {
         const revealed = useDelayedFlag(() => source.value);
-        return () => h("span", { "data-shown": revealed.value ? "yes" : "no" }, revealed.value ? "shown" : "hidden");
+        return () =>
+          h(
+            "span",
+            { "data-shown": revealed.value ? "yes" : "no" },
+            revealed.value ? "shown" : "hidden",
+          );
       },
     });
     return mount(TestComp);

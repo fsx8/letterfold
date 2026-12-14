@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { folderToken as spaFolderToken, messageUrl } from "../src/composables/links";
-import { folderToken as sidecarFolderToken, messageDeepLink } from "../../sidecar/src/folder-token.js";
+import {
+  folderToken as sidecarFolderToken,
+  messageDeepLink,
+} from "../../sidecar/src/folder-token.js";
+import {
+  folderToken as spaFolderToken,
+  messageUrl,
+} from "../src/composables/links";
 
 /**
  * WP 4.3: THE deep-link token sync — the sidecar builds push-notification
@@ -32,7 +38,9 @@ describe("deep-link token sync (sidecar ↔ spa, computed values)", () => {
 
   it("sidecar deep links equal the SPA's message URLs", () => {
     for (const path of paths.slice(0, 3)) {
-      expect(messageDeepLink(path, "msg-42")).toBe(messageUrl(spaFolderToken(path), "msg-42"));
+      expect(messageDeepLink(path, "msg-42")).toBe(
+        messageUrl(spaFolderToken(path), "msg-42"),
+      );
     }
   });
 });

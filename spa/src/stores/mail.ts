@@ -4,13 +4,30 @@
 
 import { defineStore } from "pinia";
 import { BackendError, getBackend } from "../api";
-import type { BodyChunk, MessageHeaders, MessageRef } from "../api/backend-interface";
-import type { BootstrapData, DateRange, Folder, GroupRow, MailEvent, MessageDetail, MessageSummary, SearchResult } from "../api/types";
-import { parseAddress } from "../composables/format";
+import type {
+  BodyChunk,
+  MessageHeaders,
+  MessageRef,
+} from "../api/backend-interface";
 import { evictMessageCache } from "../api/body-cache";
+import type {
+  BootstrapData,
+  DateRange,
+  Folder,
+  GroupRow,
+  MailEvent,
+  MessageDetail,
+  MessageSummary,
+  SearchResult,
+} from "../api/types";
+import { parseAddress } from "../composables/format";
 import { useAccountsStore } from "./accounts";
 import { scheduleBootSnapshotPersist } from "./boot";
-import { isRetryableError, isSessionExpiredError, useConnectionStore } from "./connection";
+import {
+  isRetryableError,
+  isSessionExpiredError,
+  useConnectionStore,
+} from "./connection";
 import { useSearchesStore } from "./searches";
 import { useSettingsStore } from "./settings";
 import { useToastStore } from "./toast";
@@ -57,7 +74,7 @@ const DETAIL_CACHE_MAX = 24;
 const MARK_READ_DELAY_MS = 900;
 /** How long a moved row stays locally suppressed (IMAP echoes can linger). */
 const MOVE_ECHO_MS = 20_000;
-/** Talaria's own per-call chunk (the addon has no schema cap; 50 keeps
+/** Letterfold's own per-call chunk (the addon has no schema cap; 50 keeps
  *  each round-trip snappy on slow links). */
 const UPDATE_CHUNK_SIZE = 50;
 
@@ -76,26 +93,44 @@ export function eventOverlapsScope(
   if (!scopeFolder) return true; // All mail
   const under = scopeFolder.endsWith("/") ? scopeFolder : `${scopeFolder}/`;
   return changed.some(
-    (change) => change.folderPath === scopeFolder || change.folderPath.startsWith(under),
+    (change) =>
+      change.folderPath === scopeFolder || change.folderPath.startsWith(under),
   );
 }
 
 /** WP 2.7: the inclusive anchor→target window over the loaded page, in
  *  page order. Pure + exported for the range-select tests. Missing ids
  *  degrade to the target alone (or nothing). */
-export function rangeIds(messages: MessageSummary[], anchorId: string, targetId: string): string[] {
+export function rangeIds(
+  messages: MessageSummary[],
+  anchorId: string,
+  targetId: string,
+): string[] {
   const anchorIndex = messages.findIndex((m) => m.id === anchorId);
   const targetIndex = messages.findIndex((m) => m.id === targetId);
   if (targetIndex < 0) return [];
   if (anchorIndex < 0) return [targetId];
-  const [from, to] = anchorIndex <= targetIndex ? [anchorIndex, targetIndex] : [targetIndex, anchorIndex];
+  const [from, to] =
+    anchorIndex <= targetIndex
+      ? [anchorIndex, targetIndex]
+      : [targetIndex, anchorIndex];
   return messages.slice(from, to + 1).map((m) => m.id);
 }
 
 /** P2 item 7: the identity of the register query — everything that, when
  *  changed, starts a DIFFERENT page (scope, account, list mode, filters,
  *  search text, date range). Pure + exported for the tests. */
-export function queryKeyOf(args: { text: string; unreadOnly?: boolean; flaggedOnly?: boolean; scopeFolder?: string | null; searchBody?: boolean; attachmentType?: "pdf" | "image"; tag?: string; dateRange?: unknown; groupBy?: "sender" | "thread" }): string {
+export function queryKeyOf(args: {
+  text: string;
+  unreadOnly?: boolean;
+  flaggedOnly?: boolean;
+  scopeFolder?: string | null;
+  searchBody?: boolean;
+  attachmentType?: "pdf" | "image";
+  tag?: string;
+  dateRange?: unknown;
+  groupBy?: "sender" | "thread";
+}): string {
   return JSON.stringify({
     text: args.text,
     unreadOnly: args.unreadOnly ?? false,
@@ -113,7 +148,12 @@ export function queryKeyOf(args: { text: string; unreadOnly?: boolean; flaggedOn
  *  message leaves the list. Middle → next; last (or beyond) → previous;
  *  only row → nothing. Pure + exported for the tests. */
 /** A read/flag/tag patch (the applyPatch shape). */
-export type RowPatch = { read?: boolean; flagged?: boolean; addTags?: string[]; removeTags?: string[] };
+export type RowPatch = {
+  read?: boolean;
+  flagged?: boolean;
+  addTags?: string[];
+  removeTags?: string[];
+};
 
 /**
  * The undo of a patch, per item: each item gets the inverse that restores
@@ -124,7 +164,12 @@ export type RowPatch = { read?: boolean; flagged?: boolean; addTags?: string[]; 
  */
 export function undoGroupsOf(
   items: MessageRef[],
-  before: Array<{ row: { id: string }; read: boolean; flagged: boolean; tags: string[] }>,
+  before: Array<{
+    row: { id: string };
+    read: boolean;
+    flagged: boolean;
+    tags: string[];
+  }>,
   patch: RowPatch,
 ): Array<{ items: MessageRef[]; patch: RowPatch }> {
   const groups = new Map<string, { items: MessageRef[]; patch: RowPatch }>();
@@ -132,10 +177,16 @@ export function undoGroupsOf(
     const prior = before.find((entry) => entry.row.id === item.id);
     if (!prior) continue; // never seen — nothing known to restore
     const inverse: RowPatch = {};
-    if (patch.read !== undefined && prior.read !== patch.read) inverse.read = prior.read;
-    if (patch.flagged !== undefined && prior.flagged !== patch.flagged) inverse.flagged = prior.flagged;
-    const removeAgain = (patch.addTags ?? []).filter((tag) => !prior.tags.includes(tag));
-    const addAgain = (patch.removeTags ?? []).filter((tag) => prior.tags.includes(tag));
+    if (patch.read !== undefined && prior.read !== patch.read)
+      inverse.read = prior.read;
+    if (patch.flagged !== undefined && prior.flagged !== patch.flagged)
+      inverse.flagged = prior.flagged;
+    const removeAgain = (patch.addTags ?? []).filter(
+      (tag) => !prior.tags.includes(tag),
+    );
+    const addAgain = (patch.removeTags ?? []).filter((tag) =>
+      prior.tags.includes(tag),
+    );
     if (removeAgain.length) inverse.removeTags = removeAgain;
     if (addAgain.length) inverse.addTags = addAgain;
     if (Object.keys(inverse).length === 0) continue;
@@ -149,8 +200,10 @@ export function undoGroupsOf(
 
 /** The honest confirmation of an undo write — what the reversal DID. */
 export function undoLabelOf(patch: RowPatch): string {
-  if (patch.read !== undefined) return patch.read ? "Marked read again" : "Marked unread again";
-  if (patch.flagged !== undefined) return patch.flagged ? "Flag restored" : "Flag removed";
+  if (patch.read !== undefined)
+    return patch.read ? "Marked read again" : "Marked unread again";
+  if (patch.flagged !== undefined)
+    return patch.flagged ? "Flag restored" : "Flag removed";
   return "Tags restored";
 }
 
@@ -393,10 +446,16 @@ export const useMailStore = defineStore("mail", {
       return state.messages.find((m) => m.id === state.selectedId) ?? null;
     },
     selectedDetail(state): MessageDetail | null {
-      return state.selectedId ? (state.detailById.get(state.selectedId) ?? null) : null;
+      return state.selectedId
+        ? (state.detailById.get(state.selectedId) ?? null)
+        : null;
     },
     /** The conversation in chronological order, bodies when fetched. */
-    thread(state): Array<{ summary: MessageSummary; detail: MessageDetail | null; isCurrent: boolean }> {
+    thread(state): Array<{
+      summary: MessageSummary;
+      detail: MessageDetail | null;
+      isCurrent: boolean;
+    }> {
       return state.threadSummaries.map((summary) => ({
         summary,
         detail: state.threadDetails.get(summary.id) ?? null,
@@ -421,12 +480,15 @@ export const useMailStore = defineStore("mail", {
         if (folder) return folder.name;
       }
       // WP 3.2: a virtual folder is scoped by its saved-search path.
-      const saved = accounts.savedSearches.find((f) => f.path === accounts.scopeFolder);
+      const saved = accounts.savedSearches.find(
+        (f) => f.path === accounts.scopeFolder,
+      );
       return saved?.name ?? "Folder";
     },
     /** Paperclip hint for a row: true/false when known, undefined when not. */
     derivedAttachments(state) {
-      return (id: string): boolean | undefined => state.attachmentsKnown.get(id);
+      return (id: string): boolean | undefined =>
+        state.attachmentsKnown.get(id);
     },
     /** The backend carries a write tier (real sidecar post-W1, mock demo). */
     canOrganize(): boolean {
@@ -445,7 +507,9 @@ export const useMailStore = defineStore("mail", {
     selectedIsDraft(): boolean {
       const summary = this.selectedSummary;
       if (!summary) return false;
-      return useAccountsStore().folderByPath(summary.folderPath)?.kind === "drafts";
+      return (
+        useAccountsStore().folderByPath(summary.folderPath)?.kind === "drafts"
+      );
     },
     checkedCount(state): number {
       return state.checkedIds.length;
@@ -454,15 +518,18 @@ export const useMailStore = defineStore("mail", {
      *  or the degraded form ("feed degraded: <pollError> — retrying").
      *  Null when the feed never announced a cadence (hide, don't guess). */
     feedLine(state): string | null {
-      if (state.feedPollError) return `feed degraded: ${state.feedPollError} — retrying`;
-      if (state.feedPollMs !== null) return `live feed: ${Math.round(state.feedPollMs / 1000)} s poll`;
+      if (state.feedPollError)
+        return `feed degraded: ${state.feedPollError} — retrying`;
+      if (state.feedPollMs !== null)
+        return `live feed: ${Math.round(state.feedPollMs / 1000)} s poll`;
       return null;
     },
     /** The checked rows that are actually on the loaded pages. */
     checkedItems(state): MessageRef[] {
       const refs: MessageRef[] = [];
       for (const row of state.messages) {
-        if (state.checkedIds.includes(row.id)) refs.push({ id: row.id, folderPath: row.folderPath });
+        if (state.checkedIds.includes(row.id))
+          refs.push({ id: row.id, folderPath: row.folderPath });
       }
       return refs;
     },
@@ -517,7 +584,11 @@ export const useMailStore = defineStore("mail", {
         // Typed queries carry the implicit Search-scope setting; untyped
         // browsing keeps the rail's explicit folder scope.
         scopeFolder: this.typedScopeFolder,
-        searchBody: (!attachmentActive && this.listMode === "entries" && this.bodySearch) || undefined,
+        searchBody:
+          (!attachmentActive &&
+            this.listMode === "entries" &&
+            this.bodySearch) ||
+          undefined,
         attachmentType: this.attachmentType ?? undefined,
         tag: this.tagFilter ?? undefined,
         dateRange: this.dateRange !== "default" ? this.dateRange : undefined,
@@ -538,16 +609,24 @@ export const useMailStore = defineStore("mail", {
      *  switch must never read arrivals across two different queries. */
     applyListResult(result: SearchResult, append: boolean, sameQuery = true) {
       if (result.groups) {
-        this.groupRows = append ? [...this.groupRows, ...result.groups] : result.groups;
+        this.groupRows = append
+          ? [...this.groupRows, ...result.groups]
+          : result.groups;
         if (!append) this.messages = [];
       } else {
-        const incoming = this.filterHiddenAccounts(this.filterMoveEchoes(result.messages));
+        const incoming = this.filterHiddenAccounts(
+          this.filterMoveEchoes(result.messages),
+        );
         // WP 2.11: diff AFTER the echo filter — a moved row's new id is
         // not an arrival; only new UNREAD rows accumulate behind the
         // banner. A different query than the shown page resets arrivals
         // instead of diffing (nothing "arrived" — the query changed).
         if (sameQuery) {
-          this.pendingNewIds = diffArrivals(this.messages, incoming, this.pendingNewIds);
+          this.pendingNewIds = diffArrivals(
+            this.messages,
+            incoming,
+            this.pendingNewIds,
+          );
         } else {
           this.pendingNewIds = [];
         }
@@ -568,7 +647,7 @@ export const useMailStore = defineStore("mail", {
 
     async refresh() {
       const seq = ++this.refreshSeq;
-      this.refreshTimer && clearTimeout(this.refreshTimer);
+      if (this.refreshTimer) clearTimeout(this.refreshTimer);
       // P2 item 7: capture the query identity this refresh serves, and
       // remember whether the page currently on screen is the same query.
       const key = queryKeyOf(this.buildArgs({}));
@@ -578,11 +657,15 @@ export const useMailStore = defineStore("mail", {
       // not per keystroke, and never from SSE/move/settle refreshes.
       if (this.urlCommitPending) {
         this.urlCommitPending = false;
-        useUiStore().syncRoute("push", { messageId: undefined, viaMessage: undefined });
+        useUiStore().syncRoute("push", {
+          messageId: undefined,
+          viaMessage: undefined,
+        });
       }
       // WP 2.14: committed queries feed the suggestion ring (debounce
       // ghosts never persist — recording rides the committed refresh).
-      if (this.searchText.trim()) useSearchesStore().recordRecent(this.searchText);
+      if (this.searchText.trim())
+        useSearchesStore().recordRecent(this.searchText);
       this.listLoading = true;
       this.listError = null;
       this.loadMoreError = null;
@@ -596,7 +679,11 @@ export const useMailStore = defineStore("mail", {
         this.applyListResult(result, false, sameQuery);
         this.shownQueryKey = key;
         // Keep the selection when the message survives the refresh; else drop it.
-        if (this.selectedId && !this.messages.some((m) => m.id === this.selectedId) && !result.groups) {
+        if (
+          this.selectedId &&
+          !this.messages.some((m) => m.id === this.selectedId) &&
+          !result.groups
+        ) {
           this.clearSelection();
         }
         // WP 2.12: a successful query decays the banner's failure count.
@@ -605,11 +692,14 @@ export const useMailStore = defineStore("mail", {
       } catch (cause) {
         if (seq !== this.refreshSeq) return;
         this.listError =
-          cause instanceof Error ? cause.message : "The message list could not be loaded.";
+          cause instanceof Error
+            ? cause.message
+            : "The message list could not be loaded.";
         // WP 2.12: retryable failures feed the connection banner; an
         // access-session expiry is sticky and outranks the counter.
         if (isRetryableError(cause)) useConnectionStore().noteFailure();
-        if (isSessionExpiredError(cause)) useConnectionStore().noteSessionExpired();
+        if (isSessionExpiredError(cause))
+          useConnectionStore().noteSessionExpired();
       } finally {
         if (seq === this.refreshSeq) {
           this.listLoading = false;
@@ -627,19 +717,28 @@ export const useMailStore = defineStore("mail", {
         const result = await getBackend().searchMessages(
           this.buildArgs({
             maxResults: this.pageSize,
-            offset: this.listMode === "entries" ? this.messages.length : this.groupRows.length,
+            offset:
+              this.listMode === "entries"
+                ? this.messages.length
+                : this.groupRows.length,
           }),
         );
         if (seq !== this.refreshSeq) return; // superseded mid-flight
         if (result.groups) {
-          const seen = new Set(this.groupRows.map((g) => `${g.kind}:${g.label}`));
-          const fresh = result.groups.filter((g) => !seen.has(`${g.kind}:${g.label}`));
+          const seen = new Set(
+            this.groupRows.map((g) => `${g.kind}:${g.label}`),
+          );
+          const fresh = result.groups.filter(
+            (g) => !seen.has(`${g.kind}:${g.label}`),
+          );
           this.groupRows.push(...fresh);
           this.totalMatches = result.totalMatches;
           this.hasMore = result.hasMore;
         } else {
           const seen = new Set(this.messages.map((m) => m.id));
-          const fresh = this.filterHiddenAccounts(this.filterMoveEchoes(result.messages)).filter((m) => !seen.has(m.id));
+          const fresh = this.filterHiddenAccounts(
+            this.filterMoveEchoes(result.messages),
+          ).filter((m) => !seen.has(m.id));
           this.messages.push(...fresh);
           this.totalMatches = result.totalMatches;
           this.hasMore = result.hasMore;
@@ -651,7 +750,9 @@ export const useMailStore = defineStore("mail", {
         // good — hasMore stays, the footer offers an inline Retry. A
         // refresh or a scope/query change clears this.
         this.loadMoreError =
-          cause instanceof Error ? cause.message : "Loading more messages failed.";
+          cause instanceof Error
+            ? cause.message
+            : "Loading more messages failed.";
       } finally {
         if (seq === this.refreshSeq) this.listAppending = false;
       }
@@ -697,7 +798,9 @@ export const useMailStore = defineStore("mail", {
       this.attachmentType = this.attachmentType === type ? null : type;
       if (this.attachmentType && this.bodySearch) {
         this.bodySearch = false;
-        useToastStore().err("Note: body search dropped — attachment filter replaces it.");
+        useToastStore().err(
+          "Note: body search dropped — attachment filter replaces it.",
+        );
       }
       this.scheduleRefresh();
     },
@@ -721,7 +824,8 @@ export const useMailStore = defineStore("mail", {
 
     /** Senders mode activation: re-run as a from:-scoped entries query. */
     openSender(label: string) {
-      const address = label.match(/<([^>]+)>/)?.[1] ?? label.split(/\s+/).pop() ?? label;
+      const address =
+        label.match(/<([^>]+)>/)?.[1] ?? label.split(/\s+/).pop() ?? label;
       this.setListMode("entries");
       this.setSearchText(`from:${address}`);
     },
@@ -766,7 +870,11 @@ export const useMailStore = defineStore("mail", {
       }, delay);
     },
 
-    async select(id: string, via?: MessageSummary, opts: { route?: "push" | "replace" | "none"; keyboard?: boolean } = {}) {
+    async select(
+      id: string,
+      via?: MessageSummary,
+      opts: { route?: "push" | "replace" | "none"; keyboard?: boolean } = {},
+    ) {
       if (this.selectedId === id) return;
       const previous = this.selectedId;
       // Ownership token for this open: every async continuation (fetch,
@@ -791,24 +899,29 @@ export const useMailStore = defineStore("mail", {
       const route = opts.route ?? "push";
       if (route !== "none") {
         const folderPath =
-          this.messages.find((m) => m.id === id)?.folderPath
-          ?? this.fromGroupRow(id)?.folderPath
-          ?? via?.folderPath
-          ?? this.detailById.get(id)?.folderPath
-          ?? null;
-        if (folderPath) useUiStore().syncRoute(route, { messageId: id, folderPath });
+          this.messages.find((m) => m.id === id)?.folderPath ??
+          this.fromGroupRow(id)?.folderPath ??
+          via?.folderPath ??
+          this.detailById.get(id)?.folderPath ??
+          null;
+        if (folderPath)
+          useUiStore().syncRoute(route, { messageId: id, folderPath });
       }
       if (!this.detailById.has(id)) {
         // The register (entries), a group row (conversations mode) or an
         // explicit ref (digest popover) may be the referrer.
-        const summary = this.messages.find((m) => m.id === id)
-          ?? this.fromGroupRow(id)
-          ?? via
-          ?? null;
+        const summary =
+          this.messages.find((m) => m.id === id) ??
+          this.fromGroupRow(id) ??
+          via ??
+          null;
         if (!summary) return;
         this.detailLoading = true;
         try {
-          const detail = await getBackend().getMessage(summary.id, summary.folderPath);
+          const detail = await getBackend().getMessage(
+            summary.id,
+            summary.folderPath,
+          );
           this.cacheDetail(this.withFolderPath(detail, summary.folderPath));
           // Preload the neighbours so prev/next flips are instant (raise from
           // the vertical-feed challenger: the next record is one flip away).
@@ -879,13 +992,19 @@ export const useMailStore = defineStore("mail", {
     /** Fire-and-forget headers fetch (List-Unsubscribe + raw viewer). */
     async loadHeaders(id: string, via?: MessageSummary) {
       const backend = getBackend();
-      if (typeof backend.getMessageHeaders !== "function" || this.headersById.has(id)) return;
-      const summary = this.messages.find((m) => m.id === id)
-        ?? this.fromGroupRow(id)
-        ?? via;
+      if (
+        typeof backend.getMessageHeaders !== "function" ||
+        this.headersById.has(id)
+      )
+        return;
+      const summary =
+        this.messages.find((m) => m.id === id) ?? this.fromGroupRow(id) ?? via;
       if (!summary) return;
       try {
-        this.headersById.set(id, await backend.getMessageHeaders(id, summary.folderPath));
+        this.headersById.set(
+          id,
+          await backend.getMessageHeaders(id, summary.folderPath),
+        );
       } catch {
         /* an errored headers read renders nothing — never a lie */
       }
@@ -911,7 +1030,12 @@ export const useMailStore = defineStore("mail", {
       if (!summary || summary.read) return;
       if (!this.actionsVisible) return;
       if (accounts.folderByPath(summary.folderPath)?.kind === "drafts") return;
-      if (!settings.markReadOnOpenFor(accounts.accountOfFolder(summary.folderPath))) return;
+      if (
+        !settings.markReadOnOpenFor(
+          accounts.accountOfFolder(summary.folderPath),
+        )
+      )
+        return;
       this.markReadFlipped = this.rowsById(id).filter((row) => !row.read);
       for (const row of this.markReadFlipped) row.read = true;
     },
@@ -935,13 +1059,15 @@ export const useMailStore = defineStore("mail", {
       // record the user has since abandoned (review fix, Greptile P1 —
       // "Abandoned emails get marked read").
       if (this.selectedId !== id) return;
-      if (!this.actionsVisible || this.markReadFlipped.length === 0) this.armReadFlip(id);
+      if (!this.actionsVisible || this.markReadFlipped.length === 0)
+        this.armReadFlip(id);
       if (!this.actionsVisible || this.markReadFlipped.length === 0) return;
       if (this.markReadTimer) clearTimeout(this.markReadTimer); // one live auto-read at a time
       const owner = this.selectedId;
       const seq = this.readPatchSeq;
       const rows = [...this.markReadFlipped];
-      const target = this.messages.find((m) => m.id === id) ?? this.selectedSummary ?? null;
+      const target =
+        this.messages.find((m) => m.id === id) ?? this.selectedSummary ?? null;
       this.markReadTimer = setTimeout(async () => {
         this.markReadTimer = null;
         // the write now owns the flip — a later cancel must not un-flip it
@@ -962,11 +1088,15 @@ export const useMailStore = defineStore("mail", {
           return;
         }
         try {
-          const result = await backend.updateMessages([{ id: target.id, folderPath: target.folderPath }], { read: true });
+          const result = await backend.updateMessages(
+            [{ id: target.id, folderPath: target.folderPath }],
+            { read: true },
+          );
           if (result.notFound.length > 0) {
             // gone or moved between open and write — un-flip honestly
             // (unless an explicit read write owns the rows now)
-            if (this.readPatchSeq === seq) for (const row of rows) row.read = false;
+            if (this.readPatchSeq === seq)
+              for (const row of rows) row.read = false;
           } else if (this.readPatchSeq === seq) {
             // Reconcile the CURRENT copies at write time (review fix): a
             // thread load or register replacement that landed after the
@@ -976,7 +1106,8 @@ export const useMailStore = defineStore("mail", {
           }
           void useAccountsStore().refreshUnread();
         } catch {
-          if (this.readPatchSeq === seq) for (const row of rows) row.read = false;
+          if (this.readPatchSeq === seq)
+            for (const row of rows) row.read = false;
         }
       }, MARK_READ_DELAY_MS);
     },
@@ -1045,7 +1176,10 @@ export const useMailStore = defineStore("mail", {
         this.threadSummaries = result.messages;
         if (result.messages.length > 1) {
           const missing = result.messages
-            .filter((m) => !this.threadDetails.has(m.id) && !this.detailById.has(m.id))
+            .filter(
+              (m) =>
+                !this.threadDetails.has(m.id) && !this.detailById.has(m.id),
+            )
             .map((m) => ({ id: m.id, folderPath: m.folderPath }));
           if (missing.length > 0) {
             const details = await getBackend().getMessages(missing);
@@ -1058,17 +1192,21 @@ export const useMailStore = defineStore("mail", {
           // Reuse already-cached details (selected + preloaded neighbours).
           for (const m of result.messages) {
             const cached = this.detailById.get(m.id);
-            if (cached && !this.threadDetails.has(m.id)) this.threadDetails.set(m.id, cached);
+            if (cached && !this.threadDetails.has(m.id))
+              this.threadDetails.set(m.id, cached);
           }
         }
       } catch (cause) {
         if (this.selectedId !== id || this.openSeq !== open) return;
         this.threadError =
-          cause instanceof Error ? cause.message : "The conversation could not be loaded.";
+          cause instanceof Error
+            ? cause.message
+            : "The conversation could not be loaded.";
       } finally {
         // threadLoading belongs to the CURRENT load only — a stale load's
         // finally never clears a newer one's flag (P2 item 8).
-        if (this.selectedId === id && this.openSeq === open) this.threadLoading = false;
+        if (this.selectedId === id && this.openSeq === open)
+          this.threadLoading = false;
       }
     },
 
@@ -1082,7 +1220,10 @@ export const useMailStore = defineStore("mail", {
         const neighbour = this.messages[index + offset];
         if (neighbour && !this.detailById.has(neighbour.id)) {
           try {
-            const detail = await getBackend().getMessage(neighbour.id, neighbour.folderPath);
+            const detail = await getBackend().getMessage(
+              neighbour.id,
+              neighbour.folderPath,
+            );
             this.cacheDetail(this.withFolderPath(detail, neighbour.folderPath));
           } catch {
             /* preload failures are silent — the row loads on demand */
@@ -1097,10 +1238,12 @@ export const useMailStore = defineStore("mail", {
 
     cacheDetail(detail: MessageDetail) {
       this.detailById.set(detail.id, detail);
-      if (!this.detailOrder.includes(detail.id)) this.detailOrder.push(detail.id);
+      if (!this.detailOrder.includes(detail.id))
+        this.detailOrder.push(detail.id);
       while (this.detailOrder.length > DETAIL_CACHE_MAX) {
         const evicted = this.detailOrder.shift();
-        if (evicted && evicted !== this.selectedId) this.detailById.delete(evicted);
+        if (evicted && evicted !== this.selectedId)
+          this.detailById.delete(evicted);
       }
       this.noteAttachments(detail);
     },
@@ -1121,12 +1264,21 @@ export const useMailStore = defineStore("mail", {
         let truncated: boolean = detail.bodyTruncated;
         let guard = 0;
         while (truncated && next && guard++ < 20) {
-          const chunk: BodyChunk = await backend.getMessageBodyChunk(detail.id, folderPath, next);
+          const chunk: BodyChunk = await backend.getMessageBodyChunk(
+            detail.id,
+            folderPath,
+            next,
+          );
           body += chunk.text;
           next = chunk.nextBodyOffset;
           truncated = chunk.bodyTruncated;
         }
-        this.cacheDetail({ ...detail, body, bodyTruncated: truncated, nextBodyOffset: next });
+        this.cacheDetail({
+          ...detail,
+          body,
+          bodyTruncated: truncated,
+          nextBodyOffset: next,
+        });
       } catch {
         this.bodyError = "Loading the rest of this message failed.";
       } finally {
@@ -1138,17 +1290,28 @@ export const useMailStore = defineStore("mail", {
       const prev = this.prevId;
       // WP 2.1: walking prev/next replaces the entry — history keeps the
       // step before the first open, not every j/k.
-      if (prev) void this.select(prev, undefined, { route: "replace", keyboard: opts.keyboard });
+      if (prev)
+        void this.select(prev, undefined, {
+          route: "replace",
+          keyboard: opts.keyboard,
+        });
     },
     selectNext(opts: { keyboard?: boolean } = {}) {
       const next = this.nextId;
-      if (next) void this.select(next, undefined, { route: "replace", keyboard: opts.keyboard });
+      if (next)
+        void this.select(next, undefined, {
+          route: "replace",
+          keyboard: opts.keyboard,
+        });
     },
     clearSelection() {
       this.cancelMarkRead();
       this.selectedId = null;
       // WP 2.1: keep the URL honest (replace — Escape is not a navigation).
-      useUiStore().syncRoute("replace", { messageId: undefined, viaMessage: undefined });
+      useUiStore().syncRoute("replace", {
+        messageId: undefined,
+        viaMessage: undefined,
+      });
     },
 
     /* ---- W1 organize (Round 3): the reversible write tier ---- */
@@ -1192,18 +1355,41 @@ export const useMailStore = defineStore("mail", {
     /** Optimistic read/unread change with rollback; confirms via an
      *  Undo slip (P5 item 18) unless silent — the auto mark-read-on-open
      *  degrades quietly and never carries a slip. */
-    async setRead(items: MessageRef[], read: boolean, opts: { silent?: boolean } = {}) {
-      await this.applyPatch(items, { read }, opts, read ? "Marked read" : "Marked unread");
+    async setRead(
+      items: MessageRef[],
+      read: boolean,
+      opts: { silent?: boolean } = {},
+    ) {
+      await this.applyPatch(
+        items,
+        { read },
+        opts,
+        read ? "Marked read" : "Marked unread",
+      );
     },
     /** Optimistic flag change with rollback; reversible → Undo slip. */
     async setFlagged(items: MessageRef[], flagged: boolean) {
-      await this.applyPatch(items, { flagged }, {}, flagged ? "Flagged" : "Flag cleared");
+      await this.applyPatch(
+        items,
+        { flagged },
+        {},
+        flagged ? "Flagged" : "Flag cleared",
+      );
     },
 
     /** WP 4.1: optimistic tag add/remove with rollback; the addon's
      *  known-tags warning surfaces via the same path. */
-    async setTags(items: MessageRef[], change: { add?: string[]; remove?: string[] }, okLabel = "Tags updated") {
-      await this.applyPatch(items, { addTags: change.add, removeTags: change.remove }, {}, okLabel);
+    async setTags(
+      items: MessageRef[],
+      change: { add?: string[]; remove?: string[] },
+      okLabel = "Tags updated",
+    ) {
+      await this.applyPatch(
+        items,
+        { addTags: change.add, removeTags: change.remove },
+        {},
+        okLabel,
+      );
     },
 
     /** Shared optimistic patch: flip rows (and the open record's summaries)
@@ -1217,15 +1403,27 @@ export const useMailStore = defineStore("mail", {
     /** P5 item 18: run an undo's per-item groups (see undoGroupsOf). Each
      *  group is a plain queued patch with `undo: true` — it confirms what
      *  it did and offers no further Undo. */
-    async undoPatchGroups(groups: Array<{ items: MessageRef[]; patch: RowPatch }>) {
+    async undoPatchGroups(
+      groups: Array<{ items: MessageRef[]; patch: RowPatch }>,
+    ) {
       for (const group of groups) {
-        await this.applyPatch(group.items, group.patch, { undo: true }, undoLabelOf(group.patch));
+        await this.applyPatch(
+          group.items,
+          group.patch,
+          { undo: true },
+          undoLabelOf(group.patch),
+        );
       }
     },
 
     async applyPatch(
       items: MessageRef[],
-      patch: { read?: boolean; flagged?: boolean; addTags?: string[]; removeTags?: string[] },
+      patch: {
+        read?: boolean;
+        flagged?: boolean;
+        addTags?: string[];
+        removeTags?: string[];
+      },
       opts: { silent?: boolean; undo?: boolean } = {},
       okLabel: string,
     ) {
@@ -1252,13 +1450,25 @@ export const useMailStore = defineStore("mail", {
       // Capture + optimistic flip on every visible copy of each row — the
       // register/thread summaries AND the cached record sheets (the reader's
       // tag chips render from the detail).
-      const before: Array<{ row: MessageSummary; read: boolean; flagged: boolean; tags: string[] }> = [];
-      const beforeDetails: Array<{ detail: MessageDetail; tags: string[] }> = [];
+      const before: Array<{
+        row: MessageSummary;
+        read: boolean;
+        flagged: boolean;
+        tags: string[];
+      }> = [];
+      const beforeDetails: Array<{ detail: MessageDetail; tags: string[] }> =
+        [];
       for (const item of items) {
-        const detail = this.detailById.get(item.id) ?? this.threadDetails.get(item.id);
+        const detail =
+          this.detailById.get(item.id) ?? this.threadDetails.get(item.id);
         if (detail) beforeDetails.push({ detail, tags: [...detail.tags] });
         for (const row of this.rowsById(item.id)) {
-          before.push({ row, read: row.read, flagged: row.flagged, tags: [...row.tags] });
+          before.push({
+            row,
+            read: row.read,
+            flagged: row.flagged,
+            tags: [...row.tags],
+          });
           if (patch.read !== undefined) row.read = patch.read;
           if (patch.flagged !== undefined) row.flagged = patch.flagged;
           if (patch.addTags?.length || patch.removeTags?.length) {
@@ -1290,16 +1500,23 @@ export const useMailStore = defineStore("mail", {
         try {
           const result = await backend.updateMessages!(items, patch);
           if (result.notFound.length > 0 && !opts.silent) {
-            toast.ok(`${okLabel} · ${result.notFound.length} of ${items.length} not found (already moved?)`);
+            toast.ok(
+              `${okLabel} · ${result.notFound.length} of ${items.length} not found (already moved?)`,
+            );
           } else if (!opts.silent && !opts.undo) {
             // P5 item 18: flag/read/tag writes confirm with an Undo slip —
             // the patch reversal re-enters through the write queue.
-            toast.okWithAction(items.length > 1 ? `${okLabel} · ${result.updated}` : okLabel, {
-              label: "Undo",
-              run: undoPatch,
-            });
+            toast.okWithAction(
+              items.length > 1 ? `${okLabel} · ${result.updated}` : okLabel,
+              {
+                label: "Undo",
+                run: undoPatch,
+              },
+            );
           } else if (!opts.silent) {
-            toast.ok(items.length > 1 ? `${okLabel} · ${result.updated}` : okLabel);
+            toast.ok(
+              items.length > 1 ? `${okLabel} · ${result.updated}` : okLabel,
+            );
           }
           if (result.warning) {
             toast.err(`Note: ${result.warning}`);
@@ -1320,7 +1537,10 @@ export const useMailStore = defineStore("mail", {
           // A PartialUpdateError names the ids that DID land — those keep
           // their optimistic state (server truth), only the UNAPPLIED rows
           // roll back (P2 item 9). Any other failure rolls back everything.
-          const appliedSet = cause instanceof PartialUpdateError ? new Set(cause.appliedIds) : null;
+          const appliedSet =
+            cause instanceof PartialUpdateError
+              ? new Set(cause.appliedIds)
+              : null;
           for (const entry of before) {
             if (appliedSet?.has(entry.row.id)) continue;
             entry.row.read = entry.read;
@@ -1332,7 +1552,11 @@ export const useMailStore = defineStore("mail", {
             entry.detail.tags = entry.tags;
           }
           if (!opts.silent) {
-            toast.err(cause instanceof Error ? cause.message : "The change was rolled back.");
+            toast.err(
+              cause instanceof Error
+                ? cause.message
+                : "The change was rolled back.",
+            );
           }
         }
       });
@@ -1346,7 +1570,9 @@ export const useMailStore = defineStore("mail", {
     filterHiddenAccounts(rows: MessageSummary[]): MessageSummary[] {
       const accounts = useAccountsStore();
       if (!accounts.hasHiddenAccounts) return rows;
-      return rows.filter((m) => accounts.accountOfFolder(m.folderPath) !== null);
+      return rows.filter(
+        (m) => accounts.accountOfFolder(m.folderPath) !== null,
+      );
     },
 
     /** Select the first unread row (keyboard j/k with no selection, phone). */
@@ -1390,7 +1616,11 @@ export const useMailStore = defineStore("mail", {
      * advances to the configured neighbour (afterMoveSelect) instead of
      * clearing — computed BEFORE the optimistic removal.
      */
-    async moveTo(items: MessageRef[], target: Folder, opts: { undoable?: boolean } = {}) {
+    async moveTo(
+      items: MessageRef[],
+      target: Folder,
+      opts: { undoable?: boolean } = {},
+    ) {
       const backend = getBackend();
       if (!backend.updateMessages || items.length === 0) return;
       const toast = useToastStore();
@@ -1398,9 +1628,14 @@ export const useMailStore = defineStore("mail", {
       // P1 item 2: the advance target is computed from the page BEFORE the
       // optimistic removal, and the old selection is abandoned without its
       // clearSelection route churn (the advance's own select() re-routes).
-      const openMovesAway = this.selectedId !== null && moving.has(this.selectedId);
+      const openMovesAway =
+        this.selectedId !== null && moving.has(this.selectedId);
       const advanceId = openMovesAway
-        ? afterMoveTargetId(this.messages, this.selectedId, useSettingsStore().afterMoveSelect)
+        ? afterMoveTargetId(
+            this.messages,
+            this.selectedId,
+            useSettingsStore().afterMoveSelect,
+          )
         : null;
       if (openMovesAway) this.cancelMarkRead();
       if (this.selectMode) this.exitSelectMode();
@@ -1416,7 +1651,10 @@ export const useMailStore = defineStore("mail", {
       }
       for (const item of items) {
         if (!originals.some((o) => o.row.id === item.id)) continue;
-        this.pendingMoves.set(item.id, { until: Date.now() + MOVE_ECHO_MS, to: target.path });
+        this.pendingMoves.set(item.id, {
+          until: Date.now() + MOVE_ECHO_MS,
+          to: target.path,
+        });
       }
       this.totalMatches = Math.max(0, this.totalMatches - originals.length);
 
@@ -1429,7 +1667,10 @@ export const useMailStore = defineStore("mail", {
         if (advanceId && advanceId !== this.selectedId) {
           void this.select(advanceId, undefined, { route: "replace" });
         } else {
-          useUiStore().syncRoute("replace", { messageId: undefined, viaMessage: undefined });
+          useUiStore().syncRoute("replace", {
+            messageId: undefined,
+            viaMessage: undefined,
+          });
         }
       }
 
@@ -1442,7 +1683,9 @@ export const useMailStore = defineStore("mail", {
 
       this.enqueueWrite(`move → ${target.name}`, async () => {
         try {
-          const result = await backend.updateMessages!(items, { moveTo: target.path });
+          const result = await backend.updateMessages!(items, {
+            moveTo: target.path,
+          });
           const moved = result.updated - result.notFound.length;
           if (moved > 0) {
             // WP 4.5: the moved bodies are stale in the offline cache —
@@ -1452,7 +1695,10 @@ export const useMailStore = defineStore("mail", {
             if (opts.undoable === false) {
               toast.ok(label);
             } else {
-              toast.okWithAction(label, { label: "Undo", run: () => this.undoMove(origins, target.path) });
+              toast.okWithAction(label, {
+                label: "Undo",
+                run: () => this.undoMove(origins, target.path),
+              });
             }
           }
           if (result.notFound.length > 0) {
@@ -1466,7 +1712,11 @@ export const useMailStore = defineStore("mail", {
           }
           this.totalMatches += originals.length;
           for (const item of items) this.pendingMoves.delete(item.id);
-          toast.err(cause instanceof Error ? cause.message : "The move was rolled back.");
+          toast.err(
+            cause instanceof Error
+              ? cause.message
+              : "The move was rolled back.",
+          );
         } finally {
           // Resync with the server's view (IMAP moves settle asynchronously)
           // and refresh the tallies — both flow through refreshSeq, so a
@@ -1519,7 +1769,11 @@ export const useMailStore = defineStore("mail", {
           void evictMessageCache([...origins.keys()]);
           toast.ok("Move undone");
         } catch (cause) {
-          toast.err(cause instanceof Error ? cause.message : "The undo failed — the messages stay where they are.");
+          toast.err(
+            cause instanceof Error
+              ? cause.message
+              : "The undo failed — the messages stay where they are.",
+          );
         } finally {
           this.writeBusy = false;
           void this.refresh();
@@ -1538,7 +1792,10 @@ export const useMailStore = defineStore("mail", {
       const accounts = useAccountsStore();
       const toast = useToastStore();
       if (!this.actionsVisible || items.length === 0) return;
-      const byArchive = new Map<string, { folder: Folder; batch: MessageRef[] }>();
+      const byArchive = new Map<
+        string,
+        { folder: Folder; batch: MessageRef[] }
+      >();
       const missing: MessageRef[] = [];
       for (const item of items) {
         const archive = accounts.archiveOfFolderPath(item.folderPath);
@@ -1546,12 +1803,17 @@ export const useMailStore = defineStore("mail", {
           missing.push(item);
           continue;
         }
-        const entry = byArchive.get(archive.path) ?? { folder: archive, batch: [] };
+        const entry = byArchive.get(archive.path) ?? {
+          folder: archive,
+          batch: [],
+        };
         entry.batch.push(item);
         byArchive.set(archive.path, entry);
       }
       if (missing.length === items.length) {
-        toast.err("No Archive folder in this account — file it in Thunderbird.");
+        toast.err(
+          "No Archive folder in this account — file it in Thunderbird.",
+        );
         return;
       }
       for (const { folder, batch } of byArchive.values()) {
@@ -1587,16 +1849,26 @@ export const useMailStore = defineStore("mail", {
         return;
       }
       const toast = useToastStore();
-      const accountsOf = items.map((item) => ({ item, trash: accounts.trashOfFolderPath(item.folderPath) }));
+      const accountsOf = items.map((item) => ({
+        item,
+        trash: accounts.trashOfFolderPath(item.folderPath),
+      }));
       const unknownTrash = accountsOf.filter((entry) => !entry.trash);
       if (unknownTrash.length === items.length) {
-        toast.err("This account's Trash folder is unknown — delete it in Thunderbird.");
+        toast.err(
+          "This account's Trash folder is unknown — delete it in Thunderbird.",
+        );
         return;
       }
       const deleting = new Set(items.map((i) => i.id));
-      const openDeletes = this.selectedId !== null && deleting.has(this.selectedId);
+      const openDeletes =
+        this.selectedId !== null && deleting.has(this.selectedId);
       const advanceId = openDeletes
-        ? afterMoveTargetId(this.messages, this.selectedId, useSettingsStore().afterMoveSelect)
+        ? afterMoveTargetId(
+            this.messages,
+            this.selectedId,
+            useSettingsStore().afterMoveSelect,
+          )
         : null;
       if (openDeletes) this.cancelMarkRead();
       if (this.selectMode) this.exitSelectMode();
@@ -1605,7 +1877,11 @@ export const useMailStore = defineStore("mail", {
       const originals: Array<{ index: number; row: MessageSummary }> = [];
       for (let i = this.messages.length - 1; i >= 0; i--) {
         const row = this.messages[i]!;
-        if (deleting.has(row.id) && row.folderPath !== accountsOf.find((e) => e.item.id === row.id)?.trash?.path) {
+        if (
+          deleting.has(row.id) &&
+          row.folderPath !==
+            accountsOf.find((e) => e.item.id === row.id)?.trash?.path
+        ) {
           originals.push({ index: i, row });
           this.messages.splice(i, 1);
         }
@@ -1616,7 +1892,10 @@ export const useMailStore = defineStore("mail", {
         if (!entry.trash) continue;
         sentToTrash.push(entry.item);
         origins.set(entry.item.id, entry.item.folderPath);
-        this.pendingMoves.set(entry.item.id, { until: Date.now() + MOVE_ECHO_MS, to: entry.trash.path });
+        this.pendingMoves.set(entry.item.id, {
+          until: Date.now() + MOVE_ECHO_MS,
+          to: entry.trash.path,
+        });
       }
       this.totalMatches = Math.max(0, this.totalMatches - originals.length);
 
@@ -1627,13 +1906,18 @@ export const useMailStore = defineStore("mail", {
         if (advanceId) {
           void this.select(advanceId, undefined, { route: "replace" });
         } else {
-          useUiStore().syncRoute("replace", { messageId: undefined, viaMessage: undefined });
+          useUiStore().syncRoute("replace", {
+            messageId: undefined,
+            viaMessage: undefined,
+          });
         }
       }
 
       this.enqueueWrite("delete → Trash", async () => {
         try {
-          const result = await backend.updateMessages!(sentToTrash, { trash: true });
+          const result = await backend.updateMessages!(sentToTrash, {
+            trash: true,
+          });
           const deleted = result.updated - result.notFound.length;
           if (deleted > 0) {
             // WP 4.5: deleted bodies are stale in the offline cache.
@@ -1642,7 +1926,10 @@ export const useMailStore = defineStore("mail", {
             if (opts.undoable === false) {
               toast.ok(label);
             } else {
-              toast.okWithAction(label, { label: "Undo", run: () => this.undoDelete(origins) });
+              toast.okWithAction(label, {
+                label: "Undo",
+                run: () => this.undoDelete(origins),
+              });
             }
           }
           if (result.notFound.length > 0) {
@@ -1655,7 +1942,11 @@ export const useMailStore = defineStore("mail", {
           }
           this.totalMatches += originals.length;
           for (const item of items) this.pendingMoves.delete(item.id);
-          toast.err(cause instanceof Error ? cause.message : "The delete was rolled back.");
+          toast.err(
+            cause instanceof Error
+              ? cause.message
+              : "The delete was rolled back.",
+          );
         } finally {
           // Same settle discipline as a move: IMAP deletes settle async.
           void this.refresh();
@@ -1697,7 +1988,11 @@ export const useMailStore = defineStore("mail", {
           void evictMessageCache([...origins.keys()]);
           toast.ok("Delete undone");
         } catch (cause) {
-          toast.err(cause instanceof Error ? cause.message : "The undo failed — the messages stay in Trash.");
+          toast.err(
+            cause instanceof Error
+              ? cause.message
+              : "The undo failed — the messages stay in Trash.",
+          );
         } finally {
           this.writeBusy = false;
           void this.refresh();
@@ -1710,7 +2005,10 @@ export const useMailStore = defineStore("mail", {
 
     /** Create a folder inline from the move picker; the tree refetches and
      *  the folder appears once the server confirms (null path = pending). */
-    async createFolderUnder(parentPath: string, name: string): Promise<boolean> {
+    async createFolderUnder(
+      parentPath: string,
+      name: string,
+    ): Promise<boolean> {
       const backend = getBackend();
       if (!backend.createFolder || this.writeBusy) return false;
       const toast = useToastStore();
@@ -1729,7 +2027,11 @@ export const useMailStore = defineStore("mail", {
             );
             resolve(true);
           } catch (cause) {
-            toast.err(cause instanceof Error ? cause.message : "The folder could not be created.");
+            toast.err(
+              cause instanceof Error
+                ? cause.message
+                : "The folder could not be created.",
+            );
             resolve(false);
           } finally {
             this.writeBusy = false;
@@ -1747,7 +2049,12 @@ export const useMailStore = defineStore("mail", {
       const accounts = useAccountsStore();
       const toast = useToastStore();
       const folderPath = accounts.scopeFolder;
-      if (typeof backend.runFilters !== "function" || !folderPath || this.writeBusy) return;
+      if (
+        typeof backend.runFilters !== "function" ||
+        !folderPath ||
+        this.writeBusy
+      )
+        return;
       this.writeBusy = true;
       this.enqueueWrite("run filters", async () => {
         try {
@@ -1766,7 +2073,9 @@ export const useMailStore = defineStore("mail", {
           void this.refresh();
           void accounts.refreshUnread();
         } catch (cause) {
-          toast.err(cause instanceof Error ? cause.message : "The filter run failed.");
+          toast.err(
+            cause instanceof Error ? cause.message : "The filter run failed.",
+          );
         } finally {
           this.writeBusy = false;
         }
@@ -1814,12 +2123,15 @@ export const useMailStore = defineStore("mail", {
         const result = await getBackend().searchMessages(
           this.buildArgs({ maxResults: 200, offset }),
         );
-        for (const row of result.messages) collected.push({ id: row.id, folderPath: row.folderPath });
+        for (const row of result.messages)
+          collected.push({ id: row.id, folderPath: row.folderPath });
         if (!result.hasMore || result.messages.length === 0) break;
         offset += result.messages.length;
       }
       if (collected.length >= cap) {
-        useToastStore().err(`Stopped at ${cap.toLocaleString()} — narrow the query.`);
+        useToastStore().err(
+          `Stopped at ${cap.toLocaleString()} — narrow the query.`,
+        );
       }
       return collected.slice(0, cap);
     },
@@ -1827,7 +2139,8 @@ export const useMailStore = defineStore("mail", {
     /** Mark every match read/flagged (or reverse it), chunked + progress. */
     async applyToAllMatching(patch: { read?: boolean; flagged?: boolean }) {
       const backend = getBackend();
-      if (!backend.updateMessages || this.writeBusy || this.matchAllBusy) return;
+      if (!backend.updateMessages || this.writeBusy || this.matchAllBusy)
+        return;
       const accounts = useAccountsStore();
       // WP 1.7 discipline: bulk writes stay out of the Discarded scopes.
       if (accounts.scopeIsDiscarded) return;
@@ -1846,13 +2159,22 @@ export const useMailStore = defineStore("mail", {
           done += chunk.length;
           this.matchAllProgress = `${done.toLocaleString()} of ${all.length.toLocaleString()}`;
         }
-        const okLabel = patch.read === false ? "Marked unread" : patch.read ? "Marked read" : "Flagged";
+        const okLabel =
+          patch.read === false
+            ? "Marked unread"
+            : patch.read
+              ? "Marked read"
+              : "Flagged";
         toast.ok(`${okLabel} · ${all.length.toLocaleString()} messages`);
         void this.refresh();
         this.scheduleSettleRefresh(5_000);
         void accounts.refreshUnread();
       } catch (cause) {
-        toast.err(cause instanceof Error ? cause.message : "The batch change failed part-way — refresh to see what stuck.");
+        toast.err(
+          cause instanceof Error
+            ? cause.message
+            : "The batch change failed part-way — refresh to see what stuck.",
+        );
         void this.refresh();
       } finally {
         this.matchAllBusy = false;
@@ -1890,7 +2212,9 @@ export const useMailStore = defineStore("mail", {
       const union = new Set(this.checkedIds);
       for (const id of rangeIds(this.messages, anchor, targetId)) union.add(id);
       // Page order — the batch bar reads the selection like the register does.
-      this.checkedIds = this.messages.filter((m) => union.has(m.id)).map((m) => m.id);
+      this.checkedIds = this.messages
+        .filter((m) => union.has(m.id))
+        .map((m) => m.id);
     },
     /** WP 2.8: check every LOADED row from one sender (honest label — the
      *  beyond-page escalation stays the "Load more … of N" affordance). */
@@ -1899,9 +2223,12 @@ export const useMailStore = defineStore("mail", {
       if (!this.selectMode) this.toggleSelectMode();
       const union = new Set(this.checkedIds);
       for (const row of this.messages) {
-        if (parseAddress(row.author).email.toLowerCase() === target) union.add(row.id);
+        if (parseAddress(row.author).email.toLowerCase() === target)
+          union.add(row.id);
       }
-      this.checkedIds = this.messages.filter((m) => union.has(m.id)).map((m) => m.id);
+      this.checkedIds = this.messages
+        .filter((m) => union.has(m.id))
+        .map((m) => m.id);
     },
     checkAllVisible() {
       this.checkedIds = this.messages.map((m) => m.id);
@@ -1915,13 +2242,19 @@ export const useMailStore = defineStore("mail", {
     },
 
     /** Render the persisted snapshot instantly (pre-bootstrap paint). */
-    applySnapshot(recent: SearchResult, unread: number | null, generatedAt: string) {
+    applySnapshot(
+      recent: SearchResult,
+      unread: number | null,
+      generatedAt: string,
+    ) {
       this.applyRecentPage(recent);
       if (unread !== null) this.seedFolio(unread, generatedAt);
     },
 
     applyRecentPage(result: SearchResult) {
-      this.messages = this.filterHiddenAccounts(this.filterMoveEchoes(result.messages));
+      this.messages = this.filterHiddenAccounts(
+        this.filterMoveEchoes(result.messages),
+      );
       this.groupRows = [];
       this.totalMatches = result.totalMatches;
       this.hasMore = result.hasMore;
@@ -1966,7 +2299,9 @@ export const useMailStore = defineStore("mail", {
       // event without `changed` keeps today's full behavior.
       if (event.changed) {
         const accounts = useAccountsStore();
-        const scope = (this.searchText ? this.typedScopeFolder : accounts.scopeFolder) ?? null;
+        const scope =
+          (this.searchText ? this.typedScopeFolder : accounts.scopeFolder) ??
+          null;
         if (eventOverlapsScope(event.changed, scope)) {
           this.scheduleRefresh(1_200);
           void accounts.refreshUnread();

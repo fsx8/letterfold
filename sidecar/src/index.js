@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * talaria — unofficial Thunderbird web client, Phase 1 sidecar.
+ * letterfold — unofficial Thunderbird web client, Phase 1 sidecar.
  *
  * Runs inside the thunderbird container's network namespace
  * (`network_mode: "service:thunderbird"`), where it can reach the commonpost
@@ -92,10 +92,10 @@ const TOKEN = process.env.COMMONPOST_MCP_TOKEN ?? '';
 const COMMONPOST_PORTS = parsePortRange(process.env.COMMONPOST_PORTS ?? '8780-8789');
 
 /** Must mirror the current mcp-bridge.cjs release so the add-on stays silent (see file docblock). */
-const BRIDGE_HEADER = process.env.TALARIA_BRIDGE_HEADER ?? '0.20.0; packaging=file';
+const BRIDGE_HEADER = process.env.LETTERFOLD_BRIDGE_HEADER ?? '0.20.0; packaging=file';
 
 /** MCP protocol version offered in initialize; commonpost v0.26.1 supports 2024-10-07…2025-11-25. */
-const MCP_PROTOCOL_VERSION = process.env.TALARIA_MCP_PROTOCOL ?? '2025-06-18';
+const MCP_PROTOCOL_VERSION = process.env.LETTERFOLD_MCP_PROTOCOL ?? '2025-06-18';
 
 const SSE_HEARTBEAT_MS = Number(process.env.SSE_HEARTBEAT_MS ?? 15000);
 const SSE_POLL_MS = Number(process.env.SSE_POLL_MS ?? 60000);
@@ -117,12 +117,12 @@ const SIDECAR_VERSION = (() => {
 
 /** Deployed image tag (Dockerfile ARG → ENV). Empty outside an image build
  *  or when the build passes none — cosmetic only, never anything private. */
-const IMAGE_TAG = process.env.TALARIA_IMAGE_TAG ?? '';
+const IMAGE_TAG = process.env.LETTERFOLD_IMAGE_TAG ?? '';
 
 /**
  * Cheap unread probe used by the SSE poller. `query: ""` matches all messages,
  * countOnly keeps the answer to a single integer. Override with
- * TALARIA_POLL_ARGS (JSON), e.g. to scope to one folderPath.
+ * LETTERFOLD_POLL_ARGS (JSON), e.g. to scope to one folderPath.
  * @type {{name: string, arguments: Record<string, unknown>}}
  */
 const POLL_CALL = /** @type {{name: string, arguments: Record<string, unknown>}} */ ({
@@ -135,37 +135,37 @@ const POLL_CALL = /** @type {{name: string, arguments: Record<string, unknown>}}
   },
 });
 
-const pollCallOverride = process.env.TALARIA_POLL_CALL;
+const pollCallOverride = process.env.LETTERFOLD_POLL_CALL;
 if (pollCallOverride) {
   try {
     Object.assign(POLL_CALL, JSON.parse(pollCallOverride));
   } catch (err) {
-    console.error(`[talaria] TALARIA_POLL_CALL is not valid JSON: ${err?.message ?? err}`);
+    console.error(`[letterfold] LETTERFOLD_POLL_CALL is not valid JSON: ${err?.message ?? err}`);
     process.exit(1);
   }
 }
 
 /** Prewarm interval for the /api/bootstrap cache keys (Round-2 perf). */
-const PREWARM_MS = Number(process.env.TALARIA_PREWARM_MS ?? 300000);
+const PREWARM_MS = Number(process.env.LETTERFOLD_PREWARM_MS ?? 300000);
 
 /* WP 4.1: change-journal cadence knobs. The journal is fallback-first:
  * absent → today's 60 s poll, live → the poll demotes to a 5 min
  * reconciliation tick while the bounded listener loop feeds SSE. */
-const JOURNAL_RECHECK_MS = Number(process.env.TALARIA_JOURNAL_RECHECK_MS ?? 600_000);
-const JOURNAL_MIN_BROADCAST_MS = Number(process.env.TALARIA_JOURNAL_MIN_BROADCAST_MS ?? 3_000);
-const JOURNAL_RECONCILE_MS = Number(process.env.TALARIA_JOURNAL_RECONCILE_MS ?? 300_000);
+const JOURNAL_RECHECK_MS = Number(process.env.LETTERFOLD_JOURNAL_RECHECK_MS ?? 600_000);
+const JOURNAL_MIN_BROADCAST_MS = Number(process.env.LETTERFOLD_JOURNAL_MIN_BROADCAST_MS ?? 3_000);
+const JOURNAL_RECONCILE_MS = Number(process.env.LETTERFOLD_JOURNAL_RECONCILE_MS ?? 300_000);
 /** Consecutive listener failures before the loop demotes itself to poll mode. */
-const JOURNAL_MAX_FAILURES = Number(process.env.TALARIA_JOURNAL_MAX_FAILURES ?? 3);
+const JOURNAL_MAX_FAILURES = Number(process.env.LETTERFOLD_JOURNAL_MAX_FAILURES ?? 3);
 
 // Static root: default is the app's own public/ snapshot; deployments can
-// point it at the live bind-mount (TALARIA_PUBLIC_DIR=/app/public) so SPA
+// point it at the live bind-mount (LETTERFOLD_PUBLIC_DIR=/app/public) so SPA
 // builds go live without recreating the container.
-const PUBLIC_DIR = process.env.TALARIA_PUBLIC_DIR
-  ? path.resolve(process.env.TALARIA_PUBLIC_DIR)
+const PUBLIC_DIR = process.env.LETTERFOLD_PUBLIC_DIR
+  ? path.resolve(process.env.LETTERFOLD_PUBLIC_DIR)
   : path.join(APP_ROOT, 'public');
 
 if (!TOKEN) {
-  console.error('[talaria] COMMONPOST_MCP_TOKEN is empty — refusing to start (fail-closed)');
+  console.error('[letterfold] COMMONPOST_MCP_TOKEN is empty — refusing to start (fail-closed)');
   process.exit(1);
 }
 
@@ -276,7 +276,7 @@ async function probeCommonpost(force = false) {
   const r = await rpc('initialize', {
     protocolVersion: MCP_PROTOCOL_VERSION,
     capabilities: {},
-    clientInfo: { name: 'talaria', version: '0.1.0' },
+    clientInfo: { name: 'letterfold', version: '0.1.0' },
   });
   let value;
   if (r.ok && r.result && typeof r.result === 'object') {
@@ -294,7 +294,7 @@ async function probeCommonpost(force = false) {
         : null;
     if (prevVersion && nextVersion && prevVersion !== nextVersion) {
       console.log(
-        `[talaria] addon version changed: ${prevVersion} -> ${nextVersion} (hot update?)`,
+        `[letterfold] addon version changed: ${prevVersion} -> ${nextVersion} (hot update?)`,
       );
     }
     healthVersion = nextVersion;
@@ -567,7 +567,9 @@ function setJournalState(state, token, reason) {
   journal.state = state;
   journal.token = state === 'live' ? (token ?? journal.token) : null;
   journal.failures = 0;
-  console.log(`[talaria] journal ${state}${journal.token ? ' (token acquired)' : ''}: ${reason}`);
+  console.log(
+    `[letterfold] journal ${state}${journal.token ? ' (token acquired)' : ''}: ${reason}`,
+  );
   if (state === 'live') {
     startPollTimer(pollIntervalFor(state, SSE_POLL_MS, JOURNAL_RECONCILE_MS));
     if (!journal.loopRunning) void journalListenerLoop();
@@ -610,7 +612,7 @@ async function journalListenerLoop() {
       } catch (err) {
         journal.failures += 1;
         console.warn(
-          `[talaria] journal listener failure ${journal.failures}/${JOURNAL_MAX_FAILURES}: ${String(err?.message ?? err).slice(0, 120)}`,
+          `[letterfold] journal listener failure ${journal.failures}/${JOURNAL_MAX_FAILURES}: ${String(err?.message ?? err).slice(0, 120)}`,
         );
         if (journal.failures >= JOURNAL_MAX_FAILURES) {
           setJournalState('down', null, 'listener kept failing — poll mode');
@@ -779,9 +781,9 @@ async function pollUnread(changed = null) {
     if (lastUnread === null) {
       lastUnread = count; // baseline, no event
       lastPollAt = now;
-      console.log(`[talaria] unread baseline: ${count}`);
+      console.log(`[letterfold] unread baseline: ${count}`);
     } else if (count !== lastUnread) {
-      console.log(`[talaria] unread changed: ${lastUnread} -> ${count}`);
+      console.log(`[letterfold] unread changed: ${lastUnread} -> ${count}`);
       // WP 4.3: ONE cheap delta read identifies the new message(s) for the
       // rich push payload — only when a subscription asked, and any
       // failure degrades to count-only. Scope rides when the journal
@@ -808,7 +810,7 @@ async function pollUnread(changed = null) {
     );
     lastPollError = String(err?.message ?? err);
     lastPollErrorAt = Date.now();
-    console.warn(`[talaria] poll failed: ${lastPollError}`);
+    console.warn(`[letterfold] poll failed: ${lastPollError}`);
     if (degraded) broadcastHelloState(); // degraded — tell the live clients
   }
 }
@@ -1013,7 +1015,7 @@ app.post('/api/tools/call', async (req, reply) => {
     return reply.code(200).send({
       ok: false,
       error:
-        "Disabled: the add-on's compose tools hang on IMAP (upstream bug) and wedge compose for every client. Talaria composes reply/forward drafts client-side instead.",
+        "Disabled: the add-on's compose tools hang on IMAP (upstream bug) and wedge compose for every client. Letterfold composes reply/forward drafts client-side instead.",
     });
   }
   const args = body.arguments ?? {};
@@ -1229,19 +1231,19 @@ async function main() {
   push.initPush();
   const cp = await probeCommonpost(true);
   console.log(
-    `[talaria] commonpost ${cp.reachable ? `reachable on 127.0.0.1:${cp.port}` : 'UNREACHABLE'} serverInfo=${JSON.stringify(cp.serverInfo)}`,
+    `[letterfold] commonpost ${cp.reachable ? `reachable on 127.0.0.1:${cp.port}` : 'UNREACHABLE'} serverInfo=${JSON.stringify(cp.serverInfo)}`,
   );
   void probeJournal(); // WP 4.1: silent when absent — the poll keeps running
   await pollUnread();
   prewarmBootstrap(); // the first visitor of the day gets a warm bootstrap
 
   await app.listen({ port: LISTEN_PORT, host: LISTEN_HOST });
-  console.log(`[talaria] listening on ${LISTEN_HOST}:${LISTEN_PORT} (static: ${PUBLIC_DIR})`);
+  console.log(`[letterfold] listening on ${LISTEN_HOST}:${LISTEN_PORT} (static: ${PUBLIC_DIR})`);
 }
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
-    console.log(`[talaria] ${sig} received, shutting down`);
+    console.log(`[letterfold] ${sig} received, shutting down`);
     app
       .close()
       .catch(() => {})
@@ -1250,6 +1252,6 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
 }
 
 main().catch((err) => {
-  console.error('[talaria] fatal:', err);
+  console.error('[letterfold] fatal:', err);
   process.exit(1);
 });

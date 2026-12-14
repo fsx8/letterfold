@@ -8,7 +8,7 @@
  * Output: public/pwa-192.png, public/pwa-512.png,
  * public/pwa-192-maskable.png, public/pwa-512-maskable.png,
  * public/apple-touch-icon.png — provenance: rasterized from
- * public/logo_talaria.svg (the favicon.svg adaptation matches it exactly;
+ * public/logo_letterfold.svg (the favicon.svg adaptation matches it exactly;
  * re-run after any artwork change).
  */
 
@@ -19,7 +19,9 @@ import { chromium } from "playwright-core";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(here, "..", "public");
-const cacheRoot = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(process.env.HOME ?? "/root", ".cache", "ms-playwright");
+const cacheRoot =
+  process.env.PLAYWRIGHT_BROWSERS_PATH ??
+  join(process.env.HOME ?? "/root", ".cache", "ms-playwright");
 
 function findChrome() {
   if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
@@ -35,7 +37,9 @@ function findChrome() {
       }
     }
   }
-  throw new Error("No cached Playwright chromium found — install one or set CHROME_PATH.");
+  throw new Error(
+    "No cached Playwright chromium found — install one or set CHROME_PATH.",
+  );
 }
 
 // The master art and the favicon adaptation must carry the same wing
@@ -43,13 +47,16 @@ function findChrome() {
 // card rect and the clip id — the paths themselves are identical).
 const geometry = (svg) =>
   [...svg.matchAll(/<path\b([^>]*)>/g)]
-    .map((m) => `${m[1].match(/\bd="([^"]*)"/)?.[1] ?? ""}|${m[1].match(/\bfill="([^"]*)"/)?.[1] ?? ""}`)
+    .map(
+      (m) =>
+        `${m[1].match(/\bd="([^"]*)"/)?.[1] ?? ""}|${m[1].match(/\bfill="([^"]*)"/)?.[1] ?? ""}`,
+    )
     .join(";");
-const MARK = readFileSync(join(publicDir, "logo_talaria.svg"), "utf8");
+const MARK = readFileSync(join(publicDir, "logo_letterfold.svg"), "utf8");
 const FAVICON = readFileSync(join(publicDir, "favicon.svg"), "utf8");
 if (geometry(MARK) !== geometry(FAVICON)) {
   console.error(
-    "public/favicon.svg and public/logo_talaria.svg carry different wing geometry — regenerate the favicon adaptation from the master before building icons."
+    "public/favicon.svg and public/logo_letterfold.svg carry different wing geometry — regenerate the favicon adaptation from the master before building icons.",
   );
   process.exit(1);
 }
@@ -67,15 +74,25 @@ function htmlFor(w, h, scale) {
 }
 
 async function shoot(browser, { size, svg, background, padding = 0, out }) {
-  const context = await browser.newContext({ viewport: { width: size, height: size }, deviceScaleFactor: 1 });
+  const context = await browser.newContext({
+    viewport: { width: size, height: size },
+    deviceScaleFactor: 1,
+  });
   const page = await context.newPage();
   await page.setContent(htmlFor(size, size, 1));
   const holder = await page.$(".target");
-  await page.$eval(".target", (el, { svg, background, padding }) => {
-    el.style.background = background;
-    el.innerHTML = `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:${padding}px;box-sizing:border-box;">${svg}</div>`;
-  }, { svg, background, padding });
-  await holder.screenshot({ path: join(publicDir, out), omitBackground: background === "transparent" });
+  await page.$eval(
+    ".target",
+    (el, { svg, background, padding }) => {
+      el.style.background = background;
+      el.innerHTML = `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:${padding}px;box-sizing:border-box;">${svg}</div>`;
+    },
+    { svg, background, padding },
+  );
+  await holder.screenshot({
+    path: join(publicDir, out),
+    omitBackground: background === "transparent",
+  });
   await context.close();
   console.log("wrote", out);
 }
@@ -86,15 +103,45 @@ const browser = await chromium.launch({
 });
 
 try {
-  await shoot(browser, { size: 512, svg: MARK_SQUARE, background: "transparent", padding: 0, out: "pwa-512.png" });
-  await shoot(browser, { size: 512, svg: MARK_SQUARE, background: "#10161E", padding: 96, out: "pwa-512-maskable.png" });
+  await shoot(browser, {
+    size: 512,
+    svg: MARK_SQUARE,
+    background: "transparent",
+    padding: 0,
+    out: "pwa-512.png",
+  });
+  await shoot(browser, {
+    size: 512,
+    svg: MARK_SQUARE,
+    background: "#10161E",
+    padding: 96,
+    out: "pwa-512-maskable.png",
+  });
   // 192 is the same mark at its own viewport for crispness at size.
-  await shoot(browser, { size: 192, svg: MARK_SQUARE, background: "transparent", padding: 0, out: "pwa-192.png" });
+  await shoot(browser, {
+    size: 192,
+    svg: MARK_SQUARE,
+    background: "transparent",
+    padding: 0,
+    out: "pwa-192.png",
+  });
   // Maskable at launch density too: Android picks the closest-size maskable
   // for the home screen; a 192 maskable avoids upscaling from 512. Same
   // 18.75% safe-zone padding as the 512 maskable (96/512 → 36/192).
-  await shoot(browser, { size: 192, svg: MARK_SQUARE, background: "#10161E", padding: 36, out: "pwa-192-maskable.png" });
-  await shoot(browser, { size: 180, svg: MARK, background: "#F3F2EE", padding: 0, out: "apple-touch-icon.png" });
+  await shoot(browser, {
+    size: 192,
+    svg: MARK_SQUARE,
+    background: "#10161E",
+    padding: 36,
+    out: "pwa-192-maskable.png",
+  });
+  await shoot(browser, {
+    size: 180,
+    svg: MARK,
+    background: "#F3F2EE",
+    padding: 0,
+    out: "apple-touch-icon.png",
+  });
 } finally {
   await browser.close();
 }

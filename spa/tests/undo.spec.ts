@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Account, Folder } from "../src/api/types";
 import { useAccountsStore } from "../src/stores/accounts";
 import { useMailStore } from "../src/stores/mail";
 import { useToastStore } from "../src/stores/toast";
-import type { Account, Folder } from "../src/api/types";
 
 /**
  * WP 4.4 + 7.2 (Tier 1): the undo slips and the Trash-semantics delete.
@@ -30,7 +30,9 @@ const account: Account = {
   email: "ada@demo.example",
   type: "imap",
   colorIndex: 0,
-  identities: [{ id: "id1", email: "ada@demo.example", name: "Ada", isDefault: true }],
+  identities: [
+    { id: "id1", email: "ada@demo.example", name: "Ada", isDefault: true },
+  ],
 };
 
 const folder = (path: string, kind: Folder["kind"]): Folder => ({
@@ -59,7 +61,9 @@ describe("delete to Trash (WP 7.2)", () => {
 
   it("patchOf refuses trash + moveTo in one call", async () => {
     const { patchOf } = await import("../src/api/real-backend");
-    expect(() => patchOf({ trash: true, moveTo: "imap://ada@demo.example/Newsletter" })).toThrow(/mutually exclusive/i);
+    expect(() =>
+      patchOf({ trash: true, moveTo: "imap://ada@demo.example/Newsletter" }),
+    ).toThrow(/mutually exclusive/i);
     expect(patchOf({ trash: true })).toEqual({ trash: true });
   });
 
@@ -67,9 +71,14 @@ describe("delete to Trash (WP 7.2)", () => {
     const backend = getBackend();
     const result = await backend.searchMessages({ text: "", maxResults: 3 });
     const row = result.messages[0]!;
-    const update = await backend.updateMessages!([{ id: row.id, folderPath: row.folderPath }], { trash: true });
+    const update = await backend.updateMessages!(
+      [{ id: row.id, folderPath: row.folderPath }],
+      { trash: true },
+    );
     expect(update.updated).toBe(1);
-    const trashPath = (await backend.listFolders(null)).find((f) => f.kind === "trash")!.path;
+    const trashPath = (await backend.listFolders(null)).find(
+      (f) => f.kind === "trash",
+    )!.path;
     const after = await backend.getMessage(row.id, trashPath);
     expect(after.id).toBe(row.id);
   });
@@ -79,9 +88,13 @@ describe("delete to Trash (WP 7.2)", () => {
     // or the trash lookup can't resolve the account.
     const backend = getBackend();
     const accounts = useAccountsStore();
-    const [mockAccounts, mockFolders] = await Promise.all([backend.listAccounts(), backend.listFolders(null)]);
+    const [mockAccounts, mockFolders] = await Promise.all([
+      backend.listAccounts(),
+      backend.listFolders(null),
+    ]);
     const grouped: Record<string, Folder[]> = {};
-    for (const folder of mockFolders) (grouped[folder.accountId] ??= []).push(folder);
+    for (const folder of mockFolders)
+      (grouped[folder.accountId] ??= []).push(folder);
     accounts.applySnapshot(mockAccounts, grouped);
     const mail = useMailStore();
     await mail.refresh();
@@ -93,7 +106,11 @@ describe("delete to Trash (WP 7.2)", () => {
     expect(slip?.text.startsWith("Moved message to Trash")).toBe(true);
     slip!.action!.run();
     await vi.waitFor(() => {
-      expect(mail.messages.some((m) => m.id === target.id && m.folderPath === target.folderPath)).toBe(true);
+      expect(
+        mail.messages.some(
+          (m) => m.id === target.id && m.folderPath === target.folderPath,
+        ),
+      ).toBe(true);
     });
   });
 
@@ -103,7 +120,9 @@ describe("delete to Trash (WP 7.2)", () => {
     const mail = useMailStore();
     await mail.refresh();
     const before = mail.messages.length;
-    await mail.deleteItems(mail.messages.map((m) => ({ id: m.id, folderPath: m.folderPath })));
+    await mail.deleteItems(
+      mail.messages.map((m) => ({ id: m.id, folderPath: m.folderPath })),
+    );
     expect(mail.messages.length).toBe(before); // nothing happened
     accounts.scopeFolder = null;
   });
@@ -138,8 +157,13 @@ describe("undo-move (WP 4.4)", () => {
     const toast = useToastStore();
     const target = mail.messages[0]!;
     expect(target).toBeTruthy();
-    const newsletter = useAccountsStore().folderByPath("imap://ada@demo.example/Newsletter")!;
-    await mail.moveTo([{ id: target.id, folderPath: target.folderPath }], newsletter);
+    const newsletter = useAccountsStore().folderByPath(
+      "imap://ada@demo.example/Newsletter",
+    )!;
+    await mail.moveTo(
+      [{ id: target.id, folderPath: target.folderPath }],
+      newsletter,
+    );
     await mail.whenWritesSettle(); // the write queue settles before the slip exists
     const slip = toast.items.find((t) => t.action);
     expect(slip).toBeTruthy();
@@ -148,7 +172,11 @@ describe("undo-move (WP 4.4)", () => {
     // (unscoped) then shows the row back under its origin folder.
     slip!.action!.run();
     await vi.waitFor(() => {
-      expect(mail.messages.some((m) => m.id === target.id && m.folderPath === target.folderPath)).toBe(true);
+      expect(
+        mail.messages.some(
+          (m) => m.id === target.id && m.folderPath === target.folderPath,
+        ),
+      ).toBe(true);
     });
   });
 
@@ -156,18 +184,31 @@ describe("undo-move (WP 4.4)", () => {
     const mail = await seedRegister();
     const toast = useToastStore();
     const target = mail.messages[0]!;
-    const trash = useAccountsStore().folderByPath("imap://ada@demo.example/Trash")!;
-    await mail.moveTo([{ id: target.id, folderPath: target.folderPath }], trash, { undoable: false });
+    const trash = useAccountsStore().folderByPath(
+      "imap://ada@demo.example/Trash",
+    )!;
+    await mail.moveTo(
+      [{ id: target.id, folderPath: target.folderPath }],
+      trash,
+      { undoable: false },
+    );
     await mail.whenWritesSettle();
     expect(toast.items.some((t) => t.action)).toBe(false);
-    expect(toast.items.some((t) => (t.text ?? "").startsWith("Moved message to Trash"))).toBe(true);
+    expect(
+      toast.items.some((t) =>
+        (t.text ?? "").startsWith("Moved message to Trash"),
+      ),
+    ).toBe(true);
   });
 
   it("action slips outlive plain slips and evict expired ones first", async () => {
     const toast = useToastStore();
     toast.ok("plain slip one");
     toast.ok("plain slip two");
-    toast.okWithAction("Filed under X", { label: "Undo", run: () => undefined });
+    toast.okWithAction("Filed under X", {
+      label: "Undo",
+      run: () => undefined,
+    });
     toast.ok("plain slip three");
     // VISIBLE_MAX = 3: the newest slip is the action slip, an expired-less
     // plain slip got evicted, and the action slip is still present.
@@ -184,9 +225,14 @@ describe("tag patch discipline (WP 4.1)", () => {
   it("patchOf refuses a tag+move combination", async () => {
     const { patchOf } = await import("../src/api/real-backend");
     expect(() =>
-      patchOf({ moveTo: "imap://ada@demo.example/Newsletter", addTags: ["Important"] }),
+      patchOf({
+        moveTo: "imap://ada@demo.example/Newsletter",
+        addTags: ["Important"],
+      }),
     ).toThrow(/separately/i);
-    expect(patchOf({ addTags: ["Important"] })).toEqual({ addTags: ["Important"] });
+    expect(patchOf({ addTags: ["Important"] })).toEqual({
+      addTags: ["Important"],
+    });
     expect(patchOf({ removeTags: ["Work"], addTags: ["Later"] })).toEqual({
       addTags: ["Later"],
       removeTags: ["Work"],
@@ -197,7 +243,8 @@ describe("tag patch discipline (WP 4.1)", () => {
     setActivePinia(createPinia());
     const backend = getBackend();
     const result = await backend.searchMessages({ text: "", maxResults: 5 });
-    const row = result.messages.find((m) => m.tags.length > 0) ?? result.messages[0]!;
+    const row =
+      result.messages.find((m) => m.tags.length > 0) ?? result.messages[0]!;
     const update = await backend.updateMessages!(
       [{ id: row.id, folderPath: row.folderPath }],
       { addTags: ["Later"], removeTags: [row.tags[0]!] },
@@ -207,7 +254,10 @@ describe("tag patch discipline (WP 4.1)", () => {
     expect(after.tags).toContain("Later");
     expect(after.tags).not.toContain(row.tags[0]);
     // Unknown name → warning, no corruption.
-    const unknown = await backend.updateMessages!([{ id: row.id, folderPath: row.folderPath }], { addTags: ["Nope"] });
+    const unknown = await backend.updateMessages!(
+      [{ id: row.id, folderPath: row.folderPath }],
+      { addTags: ["Nope"] },
+    );
     expect(unknown.warning).toMatch(/known tags/i);
     const untouched = await backend.getMessage(row.id, row.folderPath);
     expect(untouched.tags).not.toContain("Nope");

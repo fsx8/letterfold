@@ -1,8 +1,8 @@
-import { describe, expect, it, beforeEach } from "vitest";
-import { createPinia, setActivePinia } from "pinia";
 import { mount } from "@vue/test-utils";
-import SidebarPane from "../src/components/SidebarPane.vue";
+import { createPinia, setActivePinia } from "pinia";
+import { describe, expect, it, beforeEach } from "vitest";
 import SettingsView from "../src/components/SettingsView.vue";
+import SidebarPane from "../src/components/SidebarPane.vue";
 import { useAccountsStore } from "../src/stores/accounts";
 import { useMailStore } from "../src/stores/mail";
 
@@ -53,7 +53,9 @@ describe("feed status (WP 4.7)", () => {
     });
     await wrapper.vm.$nextTick();
     const line = wrapper.find('[data-testid="feed-line"]');
-    expect(line.text()).toBe("feed degraded: commonpost unreachable — retrying");
+    expect(line.text()).toBe(
+      "feed degraded: commonpost unreachable — retrying",
+    );
     expect(line.classes()).toContain("text-error");
   });
 
@@ -87,7 +89,9 @@ describe("Settings status block + cache widget (WP 4.7)", () => {
     });
     await wrapper.vm.$nextTick();
     // review #19: plain language, no "live feed:" label echo
-    expect(wrapper.find('[data-testid="feed-status"]').text()).toContain("every 60 s");
+    expect(wrapper.find('[data-testid="feed-status"]').text()).toContain(
+      "every 60 s",
+    );
   });
 
   it("shows the degraded feed in the status block", async () => {
@@ -102,7 +106,9 @@ describe("Settings status block + cache widget (WP 4.7)", () => {
       pollError: "probe failed",
     });
     await wrapper.vm.$nextTick();
-    expect(wrapper.find('[data-testid="feed-status"]').text()).toContain("feed degraded: probe failed");
+    expect(wrapper.find('[data-testid="feed-status"]').text()).toContain(
+      "feed degraded: probe failed",
+    );
   });
 
   it("renders the cache widget with an honest empty demo snapshot", async () => {
@@ -110,6 +116,8 @@ describe("Settings status block + cache widget (WP 4.7)", () => {
     await wrapper.vm.$nextTick();
     await new Promise((r) => setTimeout(r, 0)); // let onMounted's refresh land
     await wrapper.vm.$nextTick();
-    expect(wrapper.find('[data-testid="cache-widget"]').text()).toContain("0 answers");
+    expect(wrapper.find('[data-testid="cache-widget"]').text()).toContain(
+      "0 answers",
+    );
   });
 });

@@ -2,12 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Account, Folder, MessageSummary } from "../src/api/types";
 import { useAccountsStore } from "../src/stores/accounts";
 import { useMailStore } from "../src/stores/mail";
 import { useSettingsStore } from "../src/stores/settings";
-import type { Account, Folder, MessageSummary } from "../src/api/types";
 
 /**
  * Per-account overrides (Settings → Accounts): the typed-snapshot
@@ -19,25 +19,79 @@ import type { Account, Folder, MessageSummary } from "../src/api/types";
 
 const accountsSeed: Account[] = [
   {
-    id: "acc-1", label: "Ada", email: "ada@wernerstudio.example", type: "imap", colorIndex: 0,
-    identities: [{ id: "id1", email: "ada@wernerstudio.example", name: "Ada", isDefault: true }], favorite: false,
+    id: "acc-1",
+    label: "Ada",
+    email: "ada@wernerstudio.example",
+    type: "imap",
+    colorIndex: 0,
+    identities: [
+      {
+        id: "id1",
+        email: "ada@wernerstudio.example",
+        name: "Ada",
+        isDefault: true,
+      },
+    ],
+    favorite: false,
   },
   {
-    id: "acc-2", label: "Feldverein", email: "vorstand@feldverein.example", type: "imap", colorIndex: 1,
-    identities: [{ id: "id2", email: "vorstand@feldverein.example", name: "Feldverein", isDefault: true }], favorite: false,
+    id: "acc-2",
+    label: "Feldverein",
+    email: "vorstand@feldverein.example",
+    type: "imap",
+    colorIndex: 1,
+    identities: [
+      {
+        id: "id2",
+        email: "vorstand@feldverein.example",
+        name: "Feldverein",
+        isDefault: true,
+      },
+    ],
+    favorite: false,
   },
 ];
 
 const folders: Record<string, Folder[]> = {
-  "acc-1": [{ path: "acc-1/INBOX", name: "Inbox", kind: "inbox", accountId: "acc-1", total: 9, unread: 4, depth: 0, favorite: false }],
-  "acc-2": [{ path: "acc-2/INBOX", name: "Inbox", kind: "inbox", accountId: "acc-2", total: 6, unread: 3, depth: 0, favorite: false }],
+  "acc-1": [
+    {
+      path: "acc-1/INBOX",
+      name: "Inbox",
+      kind: "inbox",
+      accountId: "acc-1",
+      total: 9,
+      unread: 4,
+      depth: 0,
+      favorite: false,
+    },
+  ],
+  "acc-2": [
+    {
+      path: "acc-2/INBOX",
+      name: "Inbox",
+      kind: "inbox",
+      accountId: "acc-2",
+      total: 6,
+      unread: 3,
+      depth: 0,
+      favorite: false,
+    },
+  ],
 };
 
 function unreadRow(id: string, folderPath: string): MessageSummary {
   return {
-    id, folderPath, subject: "Hallo", author: "Sender <sender@example.org>",
-    recipients: "ada@wernerstudio.example", ccList: "", date: "2026-11-28T09:00:00Z",
-    read: false, flagged: false, tags: [], preview: "Erste Zeile",
+    id,
+    folderPath,
+    subject: "Hallo",
+    author: "Sender <sender@example.org>",
+    recipients: "ada@wernerstudio.example",
+    ccList: "",
+    date: "2026-11-28T09:00:00Z",
+    read: false,
+    flagged: false,
+    tags: [],
+    preview: "Erste Zeile",
   };
 }
 
@@ -53,24 +107,53 @@ describe("account overrides — load normalization", () => {
   });
 
   it("keeps a fully valid override (label trimmed)", () => {
-    localStorage.setItem("talaria.settings", JSON.stringify({
-      accounts: { "acc-1": { label: "  Werkstatt  ", hue: 3, icon: "gmail", markReadOnOpen: false } },
-    }));
+    localStorage.setItem(
+      "letterfold.settings",
+      JSON.stringify({
+        accounts: {
+          "acc-1": {
+            label: "  Werkstatt  ",
+            hue: 3,
+            icon: "gmail",
+            markReadOnOpen: false,
+          },
+        },
+      }),
+    );
     const settings = settingsFromStorage();
-    expect(settings.accounts["acc-1"]).toEqual({ label: "Werkstatt", hue: 3, icon: "gmail", markReadOnOpen: false });
+    expect(settings.accounts["acc-1"]).toEqual({
+      label: "Werkstatt",
+      hue: 3,
+      icon: "gmail",
+      markReadOnOpen: false,
+    });
   });
 
   it("drops unusable roots and entries (non-object shapes)", () => {
-    for (const accounts of ["nope", 42, [], null, { a: null, b: "x", c: [], d: 3 }]) {
-      localStorage.setItem("talaria.settings", JSON.stringify({ accounts }));
+    for (const accounts of [
+      "nope",
+      42,
+      [],
+      null,
+      { a: null, b: "x", c: [], d: 3 },
+    ]) {
+      localStorage.setItem("letterfold.settings", JSON.stringify({ accounts }));
       expect(settingsFromStorage().accounts).toEqual({});
     }
   });
 
   it("clamps hues to 0–5 (rounding) and drops non-numeric hues", () => {
-    localStorage.setItem("talaria.settings", JSON.stringify({
-      accounts: { a: { hue: 9 }, b: { hue: -3 }, c: { hue: 2.6 }, d: { hue: "2" } },
-    }));
+    localStorage.setItem(
+      "letterfold.settings",
+      JSON.stringify({
+        accounts: {
+          a: { hue: 9 },
+          b: { hue: -3 },
+          c: { hue: 2.6 },
+          d: { hue: "2" },
+        },
+      }),
+    );
     const accounts = settingsFromStorage().accounts;
     expect(accounts.a?.hue).toBe(5);
     expect(accounts.b?.hue).toBe(0);
@@ -80,15 +163,18 @@ describe("account overrides — load normalization", () => {
   });
 
   it("prunes entries with no usable field and invalid icons", () => {
-    localStorage.setItem("talaria.settings", JSON.stringify({
-      accounts: {
-        empty: {},
-        badIcon: { icon: "notaprovider" },
-        good: { icon: "letter" },
-        local: { icon: "local" },
-        badFlag: { markReadOnOpen: "yes" },
-      },
-    }));
+    localStorage.setItem(
+      "letterfold.settings",
+      JSON.stringify({
+        accounts: {
+          empty: {},
+          badIcon: { icon: "notaprovider" },
+          good: { icon: "letter" },
+          local: { icon: "local" },
+          badFlag: { markReadOnOpen: "yes" },
+        },
+      }),
+    );
     const accounts = settingsFromStorage().accounts;
     expect(accounts.empty).toBeUndefined();
     expect(accounts.badIcon).toBeUndefined();
@@ -98,9 +184,12 @@ describe("account overrides — load normalization", () => {
   });
 
   it("tolerates ids without a live account — they override nothing", () => {
-    localStorage.setItem("talaria.settings", JSON.stringify({
-      accounts: { ghost: { markReadOnOpen: false } },
-    }));
+    localStorage.setItem(
+      "letterfold.settings",
+      JSON.stringify({
+        accounts: { ghost: { markReadOnOpen: false } },
+      }),
+    );
     const settings = settingsFromStorage();
     expect(settings.accounts.ghost).toEqual({ markReadOnOpen: false });
     // no real account carries the override → the global switch rules
@@ -125,7 +214,9 @@ describe("account overrides — labels, hues, actions", () => {
     // the untouched account follows the active mode (identity → name)
     expect(settings.accountLabel(accountsSeed[1]!)).toBe("Feldverein");
     settings.setAccountLabelMode("email");
-    expect(settings.accountLabel(accountsSeed[1]!)).toBe("vorstand@feldverein.example");
+    expect(settings.accountLabel(accountsSeed[1]!)).toBe(
+      "vorstand@feldverein.example",
+    );
   });
 
   it("the hue pin wins; accounts without one keep the palette index", () => {
@@ -147,7 +238,11 @@ describe("account overrides — labels, hues, actions", () => {
 
   it("resetAccountOverride drops the record and persists the reset", () => {
     const settings = useSettingsStore();
-    settings.setAccountOverride("acc-1", { label: "Werk", hue: 2, markReadOnOpen: false });
+    settings.setAccountOverride("acc-1", {
+      label: "Werk",
+      hue: 2,
+      markReadOnOpen: false,
+    });
     settings.resetAccountOverride("acc-1");
     expect(settings.accounts["acc-1"]).toBeUndefined();
     // a fresh store reads the persisted snapshot — still reset

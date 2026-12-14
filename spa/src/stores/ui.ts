@@ -4,6 +4,7 @@
 
 import { defineStore } from "pinia";
 import { backendKind } from "../api";
+import type { MessageSummary } from "../api/types";
 import {
   normalizeRouteState,
   parseUrl,
@@ -14,7 +15,6 @@ import {
 } from "../composables/links";
 import { useAccountsStore } from "./accounts";
 import { useMailStore } from "./mail";
-import type { MessageSummary } from "../api/types";
 
 /**
  * Top-level view state + the WP 2.1 URL routing glue. Hand-rolled history
@@ -87,9 +87,9 @@ export const useUiStore = defineStore("ui", {
         // The open record's own folder wins over the register scope — the
         // URL token must resolve to where the record is filed.
         folderPath =
-          mail.selectedSummary?.folderPath
-          ?? mail.detailById.get(messageId)?.folderPath
-          ?? folderPath;
+          mail.selectedSummary?.folderPath ??
+          mail.detailById.get(messageId)?.folderPath ??
+          folderPath;
       }
       return {
         view: this.activeView,
@@ -129,7 +129,10 @@ export const useUiStore = defineStore("ui", {
           return;
         }
         const accounts = useAccountsStore();
-        const parsed = parseUrl(window.location.pathname, window.location.search);
+        const parsed = parseUrl(
+          window.location.pathname,
+          window.location.search,
+        );
         const folderPath = parsed.folderToken
           ? resolveFolderToken(accounts.folderTokenMap, parsed.folderToken)
           : null;
@@ -152,7 +155,10 @@ export const useUiStore = defineStore("ui", {
       if (this.activeView !== "mail") return;
       // Folder scope: the token was already resolved upstream (a miss
       // arrived as null = All mail, silently — never an error).
-      const targetScope = state.folderPath === undefined ? accounts.scopeFolder : state.folderPath;
+      const targetScope =
+        state.folderPath === undefined
+          ? accounts.scopeFolder
+          : state.folderPath;
       const targetQ = state.q ?? "";
       const scopeChanged = targetScope !== accounts.scopeFolder;
       const qChanged = targetQ !== mail.searchText;
@@ -162,7 +168,8 @@ export const useUiStore = defineStore("ui", {
       // of /f/<inbox-token> restores the rail tree to that account.
       if (targetScope) {
         const owner = accounts.accountOfFolder(targetScope);
-        if (owner && owner !== accounts.selectedAccountId) accounts.selectedAccountId = owner;
+        if (owner && owner !== accounts.selectedAccountId)
+          accounts.selectedAccountId = owner;
       }
       const targetMessage = state.messageId ?? null;
       if (!targetMessage && mail.selectedId) mail.clearSelection();
@@ -174,9 +181,10 @@ export const useUiStore = defineStore("ui", {
       }
       if (targetMessage && targetMessage !== mail.selectedId) {
         const summary =
-          mail.messages.find((m) => m.id === targetMessage)
-          ?? (targetScope ? minimalSummary(targetMessage, targetScope) : null);
-        if (summary) void mail.select(targetMessage, summary, { route: "none" });
+          mail.messages.find((m) => m.id === targetMessage) ??
+          (targetScope ? minimalSummary(targetMessage, targetScope) : null);
+        if (summary)
+          void mail.select(targetMessage, summary, { route: "none" });
       }
     },
 
@@ -198,13 +206,18 @@ export const useUiStore = defineStore("ui", {
         messageId: parsed.messageId ?? undefined,
         q: parsed.q ?? undefined,
       };
-      window.history.replaceState(state, "", window.location.pathname + window.location.search);
+      window.history.replaceState(
+        state,
+        "",
+        window.location.pathname + window.location.search,
+      );
       const mail = useMailStore();
       const willRefresh =
-        state.view === "mail"
-        && ((state.folderPath !== undefined && state.folderPath !== accounts.scopeFolder)
-          || (state.q ?? "") !== mail.searchText
-          || state.messageId !== undefined);
+        state.view === "mail" &&
+        ((state.folderPath !== undefined &&
+          state.folderPath !== accounts.scopeFolder) ||
+          (state.q ?? "") !== mail.searchText ||
+          state.messageId !== undefined);
       await this.applyRouteState(state);
       return willRefresh;
     },

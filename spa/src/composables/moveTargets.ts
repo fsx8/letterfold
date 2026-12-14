@@ -10,12 +10,18 @@
  * offered.
  */
 
+import type { Folder } from "../api/types";
 import { useAccountsStore } from "../stores/accounts";
 import { useSettingsStore } from "../stores/settings";
 import { sortFolders } from "./folderOrder";
-import type { Folder } from "../api/types";
 
-export const MOVABLE_KINDS = new Set(["inbox", "sent", "archive", "folder", "savedsearch"]);
+export const MOVABLE_KINDS = new Set([
+  "inbox",
+  "sent",
+  "archive",
+  "folder",
+  "savedsearch",
+]);
 
 export interface FolderGroup {
   accountId: string;
@@ -35,7 +41,9 @@ export function moveTargets(): FolderGroup[] {
   const out: FolderGroup[] = [];
   for (const account of accounts.visibleAccounts) {
     const folders = sortFolders(
-      (accounts.foldersByAccount[account.id] ?? []).filter((f) => MOVABLE_KINDS.has(f.kind)),
+      (accounts.foldersByAccount[account.id] ?? []).filter((f) =>
+        MOVABLE_KINDS.has(f.kind),
+      ),
     );
     if (folders.length === 0) continue;
     const top = folders.find((f) => f.depth === 0);

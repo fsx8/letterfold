@@ -14,7 +14,7 @@
  */
 
 /** The workbox runtime cache name (must match vite.config.ts). */
-export const MESSAGE_BODY_CACHE = "talaria-message-bodies";
+export const MESSAGE_BODY_CACHE = "letterfold-message-bodies";
 /** The hard entry cap: bodies persist in the browser profile's disk
  *  storage, so the cache stays bounded (oldest evicted). */
 export const MESSAGE_BODY_CACHE_CAP = 100;
@@ -25,7 +25,11 @@ export const MESSAGE_BODY_CACHE_CAP = 100;
  * Deterministic: the same record always yields the same URL, which is
  * what makes the SW's cached entry match an offline re-fetch.
  */
-export function messageCacheUrl(folderPath: string, id: string, offset?: number): string {
+export function messageCacheUrl(
+  folderPath: string,
+  id: string,
+  offset?: number,
+): string {
   const params = new URLSearchParams({ folder: folderPath, id });
   if (offset !== undefined && offset > 0) params.set("offset", String(offset));
   return `/api/message?${params.toString()}`;
@@ -35,7 +39,10 @@ export function messageCacheUrl(folderPath: string, id: string, offset?: number)
  * The LRU plan: Cache.keys() returns entries in insertion order, so the
  * OLDEST entries evict first once the cap is exceeded. Pure + exported.
  */
-export function planBodyEvictions(urls: string[], cap: number = MESSAGE_BODY_CACHE_CAP): string[] {
+export function planBodyEvictions(
+  urls: string[],
+  cap: number = MESSAGE_BODY_CACHE_CAP,
+): string[] {
   if (urls.length <= cap) return [];
   return urls.slice(0, urls.length - cap);
 }
@@ -58,7 +65,9 @@ export function urlsForMessageIds(urls: string[], ids: string[]): string[] {
 }
 
 /** Fire-and-forget LRU walk (called after every cached write). */
-export async function pruneMessageCache(cap: number = MESSAGE_BODY_CACHE_CAP): Promise<void> {
+export async function pruneMessageCache(
+  cap: number = MESSAGE_BODY_CACHE_CAP,
+): Promise<void> {
   try {
     const cache = await caches.open(MESSAGE_BODY_CACHE);
     const keys = await cache.keys();
@@ -123,8 +132,12 @@ export async function fetchMessagePayload(
 ): Promise<Record<string, unknown> | null> {
   try {
     const response = await fetch(messageCacheUrl(folderPath, id, offset));
-    const payload = (await response.json()) as { ok?: boolean; data?: Record<string, unknown> };
-    if (!payload.ok || !payload.data || typeof payload.data !== "object") return null;
+    const payload = (await response.json()) as {
+      ok?: boolean;
+      data?: Record<string, unknown>;
+    };
+    if (!payload.ok || !payload.data || typeof payload.data !== "object")
+      return null;
     void pruneMessageCache();
     return payload.data;
   } catch {

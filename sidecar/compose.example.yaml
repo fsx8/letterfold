@@ -1,33 +1,33 @@
-# Example compose shape for Talaria.
+# Example compose shape for Letterfold.
 #
-# The prebuilt image (ghcr.io/fsx8/talaria, built by GitHub Actions on
+# The prebuilt image (ghcr.io/fsx8/letterfold, built by GitHub Actions on
 # every push to main) contains the sidecar AND the built SPA. The sidecar
 # MUST share the Thunderbird container's network namespace so the
 # commonpost addon's HTTP server stays on loopback and the stable token
 # never crosses a network. Real values go in a .env file next to this file
-# (COMMONPOST_MCP_TOKEN, TALARIA_VAPID_*); never commit them.
+# (COMMONPOST_MCP_TOKEN, LETTERFOLD_VAPID_*); never commit them.
 #
-#   docker compose -f compose.example.yaml up -d talaria
+#   docker compose -f compose.example.yaml up -d letterfold
 #
 services:
   thunderbird:
     image: your-thunderbird-image # commonpost addon installed + configured
     # ... your Thunderbird container's own configuration ...
 
-  talaria:
-    image: ghcr.io/fsx8/talaria:latest # or pin a version tag
+  letterfold:
+    image: ghcr.io/fsx8/letterfold:latest # or pin a version tag
     depends_on:
       - thunderbird
     network_mode: 'service:thunderbird' # share TB's netns: addon = loopback :8780
     environment:
       COMMONPOST_MCP_TOKEN: ${COMMONPOST_MCP_TOKEN:?set in .env}
-      TALARIA_VAPID_PUBLIC_KEY: ${TALARIA_VAPID_PUBLIC_KEY:-}
-      TALARIA_VAPID_PRIVATE_KEY: ${TALARIA_VAPID_PRIVATE_KEY:-}
+      LETTERFOLD_VAPID_PUBLIC_KEY: ${LETTERFOLD_VAPID_PUBLIC_KEY:-}
+      LETTERFOLD_VAPID_PRIVATE_KEY: ${LETTERFOLD_VAPID_PRIVATE_KEY:-}
       PORT: '8942'
       COMMONPOST_PORTS: '8780-8789'
     volumes:
       # Push subscriptions survive container replacement.
-      - talaria-data:/app/data
+      - letterfold-data:/app/data
     restart: unless-stopped
     # NO `ports:` here — this service borrows Thunderbird's netns
     # (network_mode: service:thunderbird), and publishing ports on a
@@ -37,4 +37,4 @@ services:
     # reverse proxy. Never bind it publicly without a gate in front.
 
 volumes:
-  talaria-data:
+  letterfold-data:

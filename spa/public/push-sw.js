@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  *
- * Push + notification-click handlers for Talaria's service worker.
+ * Push + notification-click handlers for Letterfold's service worker.
  *
  * This file is importScripts'd by the workbox-generated sw.js (see
  * vite.config.ts → workbox.importScripts), keeping push concerns apart from
@@ -74,13 +74,17 @@ async function networkFirstNavigation(request) {
 async function precacheShellFallback() {
   try {
     const names = await caches.keys();
-    const precacheName = names.find((name) => name.startsWith("workbox-precache"));
+    const precacheName = names.find((name) =>
+      name.startsWith("workbox-precache"),
+    );
     if (precacheName) {
       // Workbox precache keys carry a __WB_REVISION__ query param — a
       // plain URL match would miss, so ignoreSearch is load-bearing.
       const shell = await caches
         .open(precacheName)
-        .then((cache) => cache.match(NAV_FALLBACK_HTML, { ignoreSearch: true }));
+        .then((cache) =>
+          cache.match(NAV_FALLBACK_HTML, { ignoreSearch: true }),
+        );
       if (shell) return shell;
     }
   } catch {
@@ -88,9 +92,12 @@ async function precacheShellFallback() {
   }
   // Truly nothing to show (first install, offline, empty precache): let
   // the navigation fail like a plain browser would.
-  return new Response("<h1>Talaria is offline</h1>", {
+  return new Response("<h1>Letterfold is offline</h1>", {
     status: 503,
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+    },
   });
 }
 
@@ -100,7 +107,7 @@ self.addEventListener("fetch", (event) => {
   if (request.mode !== "navigate") return;
   // Same-origin only: an external link opened from the app window must
   // behave like a plain browser navigation (fail offline, never fall
-  // back to Talaria's shell).
+  // back to Letterfold's shell).
   if (new URL(request.url).origin !== self.location.origin) return;
   event.respondWith(networkFirstNavigation(request));
 });
@@ -108,11 +115,19 @@ self.addEventListener("fetch", (event) => {
 /** The WP 4.3 display decision (mirror of pushCopy.renderPushDisplay). */
 function renderDisplay(payload) {
   const unread =
-    typeof payload.unread === "number" && Number.isFinite(payload.unread) ? payload.unread : null;
+    typeof payload.unread === "number" && Number.isFinite(payload.unread)
+      ? payload.unread
+      : null;
   const sender = typeof payload.sender === "string" ? payload.sender : "";
   const subject = typeof payload.subject === "string" ? payload.subject : "";
-  const url = typeof payload.url === "string" && payload.url.startsWith("/f/") ? payload.url : null;
-  const title = unread !== null && unread > 0 ? `Talaria — ${unread} unread` : "Talaria";
+  const url =
+    typeof payload.url === "string" && payload.url.startsWith("/f/")
+      ? payload.url
+      : null;
+  const title =
+    unread !== null && unread > 0
+      ? `Letterfold — ${unread} unread`
+      : "Letterfold";
   let body;
   if (sender && subject) {
     body = `${sender} — ${subject}`; // the opt-in rich body
@@ -131,7 +146,7 @@ function renderDisplay(payload) {
 // Exposed for the harnesses (they execute this file with a self shim and
 // drive the copy branches against synthesized payloads). Harmless in the
 // deployed worker.
-self.__talariaPushDisplay = renderDisplay;
+self.__letterfoldPushDisplay = renderDisplay;
 
 self.addEventListener("push", (event) => {
   let payload = { unread: null, ts: "", test: false };
@@ -144,7 +159,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(display.title, {
       body: display.body,
-      tag: "talaria-mail",
+      tag: "letterfold-mail",
       renotify: true,
       data: {
         unread: payload.unread,
@@ -163,10 +178,15 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = event.notification.data?.url;
   const unread =
-    typeof event.notification.data?.unread === "number" ? event.notification.data.unread : null;
+    typeof event.notification.data?.unread === "number"
+      ? event.notification.data.unread
+      : null;
   event.waitUntil(
     (async () => {
-      const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const clientList = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
       const target = typeof url === "string" ? url : "/";
       let focused = null;
       for (const client of clientList) {
@@ -183,7 +203,7 @@ self.addEventListener("notificationclick", (event) => {
         try {
           await focused.navigate(target);
         } catch {
-          focused.postMessage({ type: "talaria-navigate", url: target });
+          focused.postMessage({ type: "letterfold-navigate", url: target });
         }
       } else {
         focused = await self.clients.openWindow(target);

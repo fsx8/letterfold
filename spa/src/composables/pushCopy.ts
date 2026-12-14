@@ -29,7 +29,8 @@ export interface PushDisplay {
   unread: number | null;
 }
 
-const str = (value: unknown): string => (typeof value === "string" ? value : "");
+const str = (value: unknown): string =>
+  typeof value === "string" ? value : "";
 
 /**
  * Decide the notification's display from one push payload. Rich fields
@@ -38,12 +39,21 @@ const str = (value: unknown): string => (typeof value === "string" ? value : "")
  * payloads render exactly today's copy.
  */
 export function renderPushDisplay(payload: PushPayload): PushDisplay {
-  const unread = typeof payload.unread === "number" && Number.isFinite(payload.unread) ? payload.unread : null;
+  const unread =
+    typeof payload.unread === "number" && Number.isFinite(payload.unread)
+      ? payload.unread
+      : null;
   const sender = str(payload.sender);
   const subject = str(payload.subject);
-  const url = typeof payload.url === "string" && payload.url.startsWith("/f/") ? payload.url : null;
+  const url =
+    typeof payload.url === "string" && payload.url.startsWith("/f/")
+      ? payload.url
+      : null;
 
-  const title = unread !== null && unread > 0 ? `Talaria — ${unread} unread` : "Talaria";
+  const title =
+    unread !== null && unread > 0
+      ? `Letterfold — ${unread} unread`
+      : "Letterfold";
   let body: string;
   if (sender && subject) {
     // WP 4.3: the rich body — the opt-in lock-screen trade-off.

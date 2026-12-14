@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { renderPushDisplay } from "../src/composables/pushCopy";
+import { messageDeepLink } from "../../sidecar/src/folder-token.js";
 import {
   anyRichSubscriptions,
   buildEnrichedPayload,
   deltaSearchArgs,
   subscriptionRecord,
 } from "../../sidecar/src/push-payload.js";
-import { messageDeepLink } from "../../sidecar/src/folder-token.js";
+import { renderPushDisplay } from "../src/composables/pushCopy";
 
 /**
  * WP 4.3: push payload shaping — rich and count-only both parse, missing
@@ -40,7 +40,11 @@ describe("deltaSearchArgs (WP 4.3)", () => {
 describe("subscriptionRecord (WP 4.3 back-compat)", () => {
   it("preserves rich: true on the stored record", () => {
     const record = subscriptionRecord(
-      { endpoint: "https://push", keys: { p256dh: "k", auth: "a" }, rich: true },
+      {
+        endpoint: "https://push",
+        keys: { p256dh: "k", auth: "a" },
+        rich: true,
+      },
       "2026-11-26T00:00:00.000Z",
     );
     expect(record.rich).toBe(true);
@@ -68,12 +72,17 @@ describe("anyRichSubscriptions (WP 4.3 gate)", () => {
 
 describe("buildEnrichedPayload (WP 4.3)", () => {
   it("merges sender/subject/messageRef/url from the delta row", () => {
-    const payload = buildEnrichedPayload(BASE, ROW, (folderPath, id) => messageDeepLink(folderPath, id));
+    const payload = buildEnrichedPayload(BASE, ROW, (folderPath, id) =>
+      messageDeepLink(folderPath, id),
+    );
     expect(payload.unread).toBe(4);
     expect(payload.ts).toBe(BASE.ts);
     expect(payload.sender).toContain("zeynep@druckwerk-nk.de");
     expect(payload.subject).toContain("Druckfreigabe");
-    expect(payload.messageRef).toEqual({ id: "m-9", folderPath: ROW.folderPath });
+    expect(payload.messageRef).toEqual({
+      id: "m-9",
+      folderPath: ROW.folderPath,
+    });
     expect(payload.url).toBe(messageDeepLink(ROW.folderPath, "m-9"));
     expect(payload.url).toMatch(/^\/f\/[0-9a-z]{8}\/m-9$/);
   });
@@ -84,7 +93,9 @@ describe("buildEnrichedPayload (WP 4.3)", () => {
     expect(payload.subject).toBeUndefined();
     expect(payload.messageRef).toBeUndefined();
     expect(payload.url).toBeUndefined();
-    expect(buildEnrichedPayload(BASE, undefined, () => "/f/tok/x")).toEqual(BASE);
+    expect(buildEnrichedPayload(BASE, undefined, () => "/f/tok/x")).toEqual(
+      BASE,
+    );
     expect(buildEnrichedPayload(BASE, "junk", () => "/f/tok/x")).toEqual(BASE);
   });
 
@@ -92,16 +103,24 @@ describe("buildEnrichedPayload (WP 4.3)", () => {
     const payload = buildEnrichedPayload(BASE, ROW, () => {
       throw new Error("token failure");
     });
-    expect(payload.messageRef).toEqual({ id: "m-9", folderPath: ROW.folderPath });
+    expect(payload.messageRef).toEqual({
+      id: "m-9",
+      folderPath: ROW.folderPath,
+    });
     expect(payload.url).toBeUndefined();
   });
 });
 
 describe("renderPushDisplay (WP 4.3 SW mirror)", () => {
   it("renders the rich body when sender AND subject are present", () => {
-    const display = renderPushDisplay({ ...BASE, sender: "Zeynep", subject: "Druckfreigabe", url: "/f/tok/m-9" });
+    const display = renderPushDisplay({
+      ...BASE,
+      sender: "Zeynep",
+      subject: "Druckfreigabe",
+      url: "/f/tok/m-9",
+    });
     expect(display.body).toBe("Zeynep — Druckfreigabe");
-    expect(display.title).toBe("Talaria — 4 unread");
+    expect(display.title).toBe("Letterfold — 4 unread");
     expect(display.url).toBe("/f/tok/m-9");
     expect(display.unread).toBe(4);
   });
@@ -114,15 +133,17 @@ describe("renderPushDisplay (WP 4.3 SW mirror)", () => {
     expect(test.body).toBe("2 unread in the register — test notification");
     const zero = renderPushDisplay({ unread: 0, ts: BASE.ts });
     expect(zero.body).toBe("The register was updated");
-    expect(zero.title).toBe("Talaria");
+    expect(zero.title).toBe("Letterfold");
   });
 
   it("missing/garbage fields never crash the renderer", () => {
     expect(renderPushDisplay({}).body).toBe("The register was updated");
-    expect(renderPushDisplay({ unread: "many", sender: 5, subject: null }).body).toBe(
+    expect(
+      renderPushDisplay({ unread: "many", sender: 5, subject: null }).body,
+    ).toBe("The register was updated");
+    expect(renderPushDisplay({ sender: "Only sender" }).body).toBe(
       "The register was updated",
     );
-    expect(renderPushDisplay({ sender: "Only sender" }).body).toBe("The register was updated");
     expect(renderPushDisplay({ url: "https://evil.example" }).url).toBeNull(); // non-deep-link refused
   });
 });

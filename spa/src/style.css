@@ -3,13 +3,13 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /*
- * Talaria theming — daisyUI 5 on Tailwind CSS v4.
+ * Letterfold theming — daisyUI 5 on Tailwind CSS v4.
  *
  * "The Registrar, second edition" (2026-11-30, the Mailflare uplift): the
  * register discipline (honesty, pending vocabulary, probe gates, single
  * solid primary) keeps governing BEHAVIOR — the visual skin moves to an
  * elevation world. The app ground is a flat CANVAS (`--color-canvas`);
- * every working surface is an elevated rounded panel (`.talaria-panel`:
+ * every working surface is an elevated rounded panel (`.letterfold-panel`:
  * base-100, 1px hairline border, barely-there shadow). A documented
  * radius scale replaces sharp corners: fields 0.5rem, menus 0.75rem
  * (`--radius-box`), buttons 0.625rem, panels 1rem (16px), pills full.
@@ -18,10 +18,10 @@
  * The 2026-12-10 overhaul made the surfaces NEUTRAL: color means
  * something — the primary/accent blue is the one working color (primary
  * action, selection, unread, links, focus); canvas, panels and rules
- * carry no hue at all. Talaria Night is graphite (canvas #0e0f10,
+ * carry no hue at all. Letterfold Night is graphite (canvas #0e0f10,
  * base-100 #17181a, base-200 #1e1f22, base-300 #2e3034), its primary
  * #4b97f7 takes DARK ink (#06121f, 6.4:1 — white on it is 3.0:1);
- * Talaria Day keeps deep blue #0a6ce0 on near-white neutrals (white ink
+ * Letterfold Day keeps deep blue #0a6ce0 on near-white neutrals (white ink
  * 5.0:1). The old radial "paper drift" tints are gone — the canvas is
  * flat. Meta text floor is 12px at ≥65% ink (AA-pinned by
  * tests/contrast-floor.spec.ts).
@@ -38,7 +38,7 @@
  * (tag-chip, outline buttons) live in a layer declared AFTER utilities —
  * utilities may still refine them, and rules later in the layer beat
  * earlier ones (tag-chip-on after tag-chip). */
-@layer theme, base, components, utilities, talaria-overrides;
+@layer theme, base, components, utilities, letterfold-overrides;
 
 @import "tailwindcss";
 
@@ -48,10 +48,10 @@
   exclude: scrollbar;
 }
 
-/* ---------- Talaria identities ---------- */
+/* ---------- Letterfold identities ---------- */
 
 @plugin "daisyui/theme" {
-  name: "talaria-light";
+  name: "letterfold-light";
   default: true;
   prefersdark: false;
   color-scheme: light;
@@ -86,7 +86,7 @@
 }
 
 @plugin "daisyui/theme" {
-  name: "talaria-dark";
+  name: "letterfold-dark";
   default: false;
   prefersdark: true;
   color-scheme: dark;
@@ -134,7 +134,7 @@
   --acct-4: var(--color-error);
   --acct-5: var(--color-info);
 
-  /* the Talaria mark (LogoMark): the owner artwork's brand hues as THEME
+  /* the Letterfold mark (LogoMark): the owner artwork's brand hues as THEME
    * variables — the component carries no raw hex (DESIGN.md), and the navy
    * wing re-tunes per scheme so the mark stays visible on dark panels
    * (review fix, CodeRabbit; the dark values sit in the dark block below) */
@@ -149,11 +149,15 @@
   /* second edition overhauled (2026-12-10): the canvas ground + the panel
    * elevation world, flattened. The app sits on `--color-canvas` — a FLAT
    * neutral ground (the radial drift tints are retired); working surfaces
-   * are `.talaria-panel`s — plates with a hairline border and a
+   * are `.letterfold-panel`s — plates with a hairline border and a
    * barely-there shadow. The frame is depth, not color. */
   --color-canvas: #f4f4f5;
   --panel-radius: 1rem;
-  --panel-border: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  --panel-border: color-mix(
+    in oklab,
+    var(--color-base-content) 8%,
+    transparent
+  );
   --panel-shadow: 0 1px 3px rgba(24, 24, 27, 0.06);
 
   /* the shared spacing scale (4/8px rhythm — DESIGN.md "Type & space"):
@@ -186,9 +190,9 @@
 
 /* dark color-schemes need a heavier shadow to lift the sheet than the
  * light identity; the canvas/panel remap for the OTHER built-in dark
- * themes stays as it was (the user's chosen palette), while the Talaria
+ * themes stays as it was (the user's chosen palette), while the Letterfold
  * identity itself is remapped to flat graphite below */
-[data-theme="talaria-dark"],
+[data-theme="letterfold-dark"],
 [data-theme="dark"],
 [data-theme="black"],
 [data-theme="business"],
@@ -205,9 +209,7 @@
 [data-theme="dracula"] {
   --sheet-shadow: rgba(0, 0, 0, 0.45);
   --color-canvas: #0b1220;
-  --panel-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.4),
-    0 10px 28px rgba(0, 0, 0, 0.5);
+  --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px rgba(0, 0, 0, 0.5);
   /* the mark on dark ground: the navy wing swaps for a light NEUTRAL tone
    * and the sky ground recedes to a quiet neutral gray (2026-12-10 — the
    * brand blues in the wing itself stay; nothing else on dark may tint) */
@@ -215,9 +217,9 @@
   --mark-sky: #3a3d42;
 }
 
-/* Talaria Night's own ground: flat graphite canvas + barely-there panel
+/* Letterfold Night's own ground: flat graphite canvas + barely-there panel
  * lift (declared after the group above so it wins for the identity) */
-[data-theme="talaria-dark"] {
+[data-theme="letterfold-dark"] {
   --color-canvas: #0e0f10;
   --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
@@ -225,7 +227,9 @@
 /* ---------- tailwind theme mapping (fonts only; color is daisyUI's job) ---------- */
 
 @theme inline {
-  --font-sans: "Archivo Variable", "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans:
+    "Archivo Variable", "Archivo", system-ui, -apple-system, "Segoe UI",
+    sans-serif;
   --font-reading: "Golos Text Variable", "Golos Text", var(--font-sans);
 }
 
@@ -293,7 +297,12 @@ textarea {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in oklab, var(--color-base-content) 28%, transparent) transparent;
+  scrollbar-color: color-mix(
+      in oklab,
+      var(--color-base-content) 28%,
+      transparent
+    )
+    transparent;
 }
 
 /* the search input's native cancel duplicates our own clear button */
@@ -381,7 +390,12 @@ input[type="search"]::-webkit-search-cancel-button {
   width: 34%;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, transparent, var(--color-accent), transparent);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--color-accent),
+    transparent
+  );
   animation: route-bar-sweep 1.1s var(--ease-product) infinite;
 }
 
@@ -481,7 +495,7 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 
 /* ---------- the record sheet (reader) ----------
- * Second edition: elevation is the PANEL's job (.talaria-panel in App.vue)
+ * Second edition: elevation is the PANEL's job (.letterfold-panel in App.vue)
  * — the sheet keeps only its paper: base-100, nothing cast. The class stays
  * on the reader's article as a semantic + shortcut anchor. */
 .record-sheet {
@@ -492,7 +506,10 @@ input[type="search"]::-webkit-search-cancel-button {
 
 .register-prose {
   font-family: var(--font-reading);
-  font-size: var(--register-prose-size, 15.5px); /* WP 2.23: reader scale pref; only prose scales */
+  font-size: var(
+    --register-prose-size,
+    15.5px
+  ); /* WP 2.23: reader scale pref; only prose scales */
   line-height: 1.65;
   color: var(--color-base-content);
   /* review #12: in Golos Text `ch` is the width of "0", so a bare 68ch
@@ -590,7 +607,8 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 
 .register-prose code {
-  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  font-family:
+    ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   font-size: 0.875em;
   background: var(--color-base-200);
   border: 1px solid var(--color-base-300);
@@ -654,8 +672,11 @@ input[type="search"]::-webkit-search-cancel-button {
   height: 64px;
   border: 1px dashed var(--color-base-300);
   border-radius: 3px;
-  background:
-    repeating-linear-gradient(45deg, transparent 0 7px, color-mix(in oklab, var(--color-base-content) 6%, transparent) 7px 14px);
+  background: repeating-linear-gradient(
+    45deg,
+    transparent 0 7px,
+    color-mix(in oklab, var(--color-base-content) 6%, transparent) 7px 14px
+  );
 }
 
 /* …and while the parts fetch (slow IMAP answers can take seconds) the
@@ -807,8 +828,16 @@ input[type="search"]::-webkit-search-cancel-button {
     border-radius: 9999px;
     /* hue-less avatars (scoped single-account views) fall back to the
      * quiet secondary tint — the same neutral the group rows use */
-    background: color-mix(in oklab, var(--avatar-hue, var(--acct-1)) 16%, var(--color-base-100));
-    color: color-mix(in oklab, var(--avatar-hue, var(--acct-1)) 72%, var(--color-base-content));
+    background: color-mix(
+      in oklab,
+      var(--avatar-hue, var(--acct-1)) 16%,
+      var(--color-base-100)
+    );
+    color: color-mix(
+      in oklab,
+      var(--avatar-hue, var(--acct-1)) 72%,
+      var(--color-base-content)
+    );
     font-weight: 650;
     line-height: 1;
     user-select: none;
@@ -842,8 +871,8 @@ input[type="search"]::-webkit-search-cancel-button {
  * tint + heavier ink carries a selection; the 2 px rule is only the quiet
  * third voice — a 55% primary mix, not the solid bar (a solid primary rule
  * made changed settings rows read as validation flags). Lives in the
- * talaria-overrides layer (see the layer-order note at the top). */
-@layer talaria-overrides {
+ * letterfold-overrides layer (see the layer-order note at the top). */
+@layer letterfold-overrides {
   /* neutral outline buttons speak in the panel hairline, not full ink */
   .btn.btn-outline:not(.btn-error),
   .btn.btn-outline:not(.btn-error):hover {
@@ -865,7 +894,7 @@ input[type="search"]::-webkit-search-cancel-button {
   /* the elevated panel (second edition): the app's working surfaces —
    * rail, register, reader, composer, settings sections — sit as rounded
    * plates on the canvas ground. Hairline rules stay INSIDE panels. */
-  .talaria-panel {
+  .letterfold-panel {
     background: var(--color-base-100);
     border: 1px solid var(--panel-border);
     border-radius: var(--panel-radius);
@@ -887,7 +916,7 @@ input[type="search"]::-webkit-search-cancel-button {
  * speaks in tint + ink. Ink stays in utilities (the /70 ink utilities);
  * the one stateful chip (an active tag filter) uses .tag-chip-on, later
  * in this layer, so the primary tint wins over the neutral one. */
-@layer talaria-overrides {
+@layer letterfold-overrides {
   .tag-chip {
     border: none;
     background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
@@ -934,7 +963,11 @@ input[type="search"]::-webkit-search-cancel-button {
   align-items: center;
   justify-content: center;
   border-radius: 9999px;
-  background: color-mix(in oklab, var(--color-base-300) 60%, var(--color-base-200));
+  background: color-mix(
+    in oklab,
+    var(--color-base-300) 60%,
+    var(--color-base-200)
+  );
   color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   transform: translateY(-50%);
 }
@@ -983,7 +1016,8 @@ input[type="search"]::-webkit-search-cancel-button {
   flex: none;
   overflow: hidden;
   border-radius: 3px;
-  border: 1px solid color-mix(in oklab, var(--color-base-content) 20%, transparent);
+  border: 1px solid
+    color-mix(in oklab, var(--color-base-content) 20%, transparent);
 }
 
 .theme-swatch > span {
@@ -1034,7 +1068,7 @@ input[type="search"]::-webkit-search-cancel-button {
   }
 
   /* the inner article paints its own themed ground (.record-sheet rides
-   * --color-base-100 — near-black under talaria-dark), which turned the
+   * --color-base-100 — near-black under letterfold-dark), which turned the
    * #111 prose unreadable the moment background printing was on (review
    * fix, Greptile P2 + CodeRabbit). Paper the article itself: white
    * ground, dark inherited ink (the .agate/#444 rules below still apply). */

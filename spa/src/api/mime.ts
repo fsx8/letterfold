@@ -54,7 +54,11 @@ function headerParam(value: string, key: string): string | null {
 }
 
 /** Recursively walk a MIME tree, collecting every leaf part. */
-function collectParts(headers: Map<string, string>, body: string, out: RawPart[]): void {
+function collectParts(
+  headers: Map<string, string>,
+  body: string,
+  out: RawPart[],
+): void {
   const contentType = headers.get("content-type") ?? "text/plain";
   const boundary = contentType.toLowerCase().includes("multipart")
     ? headerParam(contentType, "boundary")
@@ -65,13 +69,18 @@ function collectParts(headers: Map<string, string>, body: string, out: RawPart[]
   }
   // Split on the boundary lines; the preamble and epilogue fall away.
   // The closing delimiter may be the body's last line (no trailing newline).
-  const segments = body.split(new RegExp(`^--${escapeRegExp(boundary)}(?:--)?[ \\t]*(?:\\r?\\n|$)`, "m"));
+  const segments = body.split(
+    new RegExp(`^--${escapeRegExp(boundary)}(?:--)?[ \\t]*(?:\\r?\\n|$)`, "m"),
+  );
   for (const segment of segments) {
     if (!segment || /^\s*$/.test(segment)) continue;
     const sep = segment.search(/\r?\n\r?\n/);
     if (sep < 0) continue;
     const partHeaders = parseHeaders(segment.slice(0, sep));
-    const partBody = segment.slice(sep).replace(/^\r?\n\r?\n/, "").replace(/\r?\n$/, "");
+    const partBody = segment
+      .slice(sep)
+      .replace(/^\r?\n\r?\n/, "")
+      .replace(/\r?\n$/, "");
     collectParts(partHeaders, partBody, out);
   }
 }
@@ -97,26 +106,37 @@ export function parseMimeParts(raw: string): RawPart[] {
 
 /** Decode RFC 2047 encoded-words (=?charset?Q?...?=) in header values. */
 function decodeEncodedWords(value: string): string {
-  return value.replace(/=\?([^?]+)\?([qQbB])\?([^?]*)\?=/g, (_all, charset, enc, text) => {
-    try {
-      if (enc.toLowerCase() === "b") {
-        return new TextDecoder(charset, { fatal: false }).decode(base64ToBytes(text));
+  return value.replace(
+    /=\?([^?]+)\?([qQbB])\?([^?]*)\?=/g,
+    (_all, charset, enc, text) => {
+      try {
+        if (enc.toLowerCase() === "b") {
+          return new TextDecoder(charset, { fatal: false }).decode(
+            base64ToBytes(text),
+          );
+        }
+        const qp = text
+          .replace(/_/g, " ")
+          .replace(/=([0-9A-Fa-f]{2})/g, (_h: string, hex: string) =>
+            String.fromCharCode(parseInt(hex, 16)),
+          );
+        return new TextDecoder(charset, { fatal: false }).decode(
+          textToLatin1Bytes(qp),
+        );
+      } catch {
+        return text;
       }
-      const qp = text
-        .replace(/_/g, " ")
-        .replace(/=([0-9A-Fa-f]{2})/g, (_h: string, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-      return new TextDecoder(charset, { fatal: false }).decode(textToLatin1Bytes(qp));
-    } catch {
-      return text;
-    }
-  });
+    },
+  );
 }
 
 /** Is this leaf part an attachment (or an inline attachment with a filename)? */
 function partFilename(part: RawPart): string | null {
   const disposition = part.headers.get("content-disposition") ?? "";
   const contentType = part.headers.get("content-type") ?? "";
-  const fromDisposition = /attachment/i.test(disposition) ? headerParam(disposition, "filename") : null;
+  const fromDisposition = /attachment/i.test(disposition)
+    ? headerParam(disposition, "filename")
+    : null;
   const fromType = headerParam(contentType, "name");
   const raw = fromDisposition ?? fromType;
   return raw ? decodeEncodedWords(raw) : null;
@@ -125,14 +145,18 @@ function partFilename(part: RawPart): string | null {
 /** Decode a leaf part body per its Content-Transfer-Encoding. Exported
  *  for the backend's inline-image extraction (WP 2.1). */
 export function decodePart(part: RawPart): Uint8Array {
-  const encoding = (part.headers.get("content-transfer-encoding") ?? "").toLowerCase().trim();
+  const encoding = (part.headers.get("content-transfer-encoding") ?? "")
+    .toLowerCase()
+    .trim();
   if (encoding === "base64") {
     return base64ToBytes(part.body.replace(/[^A-Za-z0-9+/=]/g, ""));
   }
   if (encoding === "quoted-printable") {
     const decoded = part.body
       .replace(/=\r?\n/g, "")
-      .replace(/=([0-9A-Fa-f]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+      .replace(/=([0-9A-Fa-f]{2})/g, (_, hex: string) =>
+        String.fromCharCode(parseInt(hex, 16)),
+      );
     return textToLatin1Bytes(decoded);
   }
   // 7bit / 8bit / binary / unknown: take the bytes as they come.
@@ -161,7 +185,10 @@ export function base64FromBytes(bytes: Uint8Array): string {
  * part carries that filename — callers surface an honest error, never
  * corrupt bytes.
  */
-export function extractAttachment(raw: string, filename: string): Uint8Array | null {
+export function extractAttachment(
+  raw: string,
+  filename: string,
+): Uint8Array | null {
   const parts = parseMimeParts(raw);
   const wanted = filename.trim().toLowerCase();
   for (const part of parts) {
@@ -171,7 +198,8 @@ export function extractAttachment(raw: string, filename: string): Uint8Array | n
   // Second pass: unique basename match (pathed filenames happen).
   for (const part of parts) {
     const name = partFilename(part);
-    if (name && name.split(/[\\/]/).pop()?.trim().toLowerCase() === wanted) return decodePart(part);
+    if (name && name.split(/[\\/]/).pop()?.trim().toLowerCase() === wanted)
+      return decodePart(part);
   }
   return null;
 }
@@ -182,7 +210,10 @@ export function extractAttachment(raw: string, filename: string): Uint8Array | n
  * references are matched against both). Returns null for a missing part —
  * the reader renders a broken indicator, never a broken byte stream.
  */
-export function extractPartByContentId(raw: string, cid: string): Uint8Array | null {
+export function extractPartByContentId(
+  raw: string,
+  cid: string,
+): Uint8Array | null {
   const wanted = cid.trim().replace(/^<|>$/g, "").toLowerCase();
   if (!wanted) return null;
   for (const part of parseMimeParts(raw)) {
@@ -219,6 +250,9 @@ export function isTrackingPixel(img: HTMLImageElement): boolean {
     return Number.isFinite(parsed) ? parsed : 0;
   };
   const width = Math.max(dim(img.getAttribute("width")), dim(img.style.width));
-  const height = Math.max(dim(img.getAttribute("height")), dim(img.style.height));
+  const height = Math.max(
+    dim(img.getAttribute("height")),
+    dim(img.style.height),
+  );
   return width > 0 && width <= 2 && height > 0 && height <= 2;
 }

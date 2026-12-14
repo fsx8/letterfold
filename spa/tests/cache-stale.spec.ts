@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cachedCallMeta, flushTool, flushWhere } from "../../sidecar/src/cache.js";
+import {
+  cachedCallMeta,
+  flushTool,
+  flushWhere,
+} from "../../sidecar/src/cache.js";
 
 /**
  * Outage-2026-11-28: the register keeps working during a bridge-down
@@ -37,16 +41,34 @@ describe("cache — the outage answer (flushed + bridge down)", () => {
   it("fresh entries answer without re-fetching and are not stale", async () => {
     let calls = 0;
     const fetcher = vi.fn(async () => ({ n: ++calls }));
-    const first = await cachedCallMeta("searchMessages", { query: "fresh-1" }, fetcher);
-    const second = await cachedCallMeta("searchMessages", { query: "fresh-1" }, fetcher);
-    expect(first).toMatchObject({ cached: false, stale: false, value: { n: 1 } });
-    expect(second).toMatchObject({ cached: true, stale: false, value: { n: 1 } });
+    const first = await cachedCallMeta(
+      "searchMessages",
+      { query: "fresh-1" },
+      fetcher,
+    );
+    const second = await cachedCallMeta(
+      "searchMessages",
+      { query: "fresh-1" },
+      fetcher,
+    );
+    expect(first).toMatchObject({
+      cached: false,
+      stale: false,
+      value: { n: 1 },
+    });
+    expect(second).toMatchObject({
+      cached: true,
+      stale: false,
+      value: { n: 1 },
+    });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("flushed + bridge down serves the last good value with stale: true", async () => {
     const args = { query: "outage-1" };
-    const good = await cachedCallMeta("searchMessages", args, async () => ({ v: "good" }));
+    const good = await cachedCallMeta("searchMessages", args, async () => ({
+      v: "good",
+    }));
     expect(good.stale).toBe(false);
     flushTool("searchMessages");
     const served = await cachedCallMeta("searchMessages", args, async () => {
@@ -92,24 +114,46 @@ describe("cache — the outage answer (flushed + bridge down)", () => {
     });
     expect(degraded.stale).toBe(true);
     // the bridge is back: the same single-flight refresh path now succeeds
-    const fresh = await cachedCallMeta("searchMessages", args, async () => ({ v: "new" }));
-    expect(fresh).toMatchObject({ stale: false, cached: false, value: { v: "new" } });
+    const fresh = await cachedCallMeta("searchMessages", args, async () => ({
+      v: "new",
+    }));
+    expect(fresh).toMatchObject({
+      stale: false,
+      cached: false,
+      value: { v: "new" },
+    });
     // and a third caller rides the fresh entry
-    const again = await cachedCallMeta("searchMessages", args, async () => ({ v: "newer" }));
-    expect(again).toMatchObject({ stale: false, cached: true, value: { v: "new" } });
+    const again = await cachedCallMeta("searchMessages", args, async () => ({
+      v: "newer",
+    }));
+    expect(again).toMatchObject({
+      stale: false,
+      cached: true,
+      value: { v: "new" },
+    });
   });
 
   it("flushed entries refresh SYNCHRONOUSLY on a working bridge (post-write reads stay fresh)", async () => {
     const args = { query: "flush-sync-1" };
-    await cachedCallMeta("searchMessages", args, async () => ({ v: "pre-write" }));
+    await cachedCallMeta("searchMessages", args, async () => ({
+      v: "pre-write",
+    }));
     flushTool("searchMessages");
-    const served = await cachedCallMeta("searchMessages", args, async () => ({ v: "post-write" }));
-    expect(served).toMatchObject({ stale: false, cached: false, value: { v: "post-write" } });
+    const served = await cachedCallMeta("searchMessages", args, async () => ({
+      v: "post-write",
+    }));
+    expect(served).toMatchObject({
+      stale: false,
+      cached: false,
+      value: { v: "post-write" },
+    });
   });
 
   it("past MAX_STALE the last good value is dropped: the honest failure returns", async () => {
     const args = { query: "max-stale-1" };
-    await cachedCallMeta("searchMessages", args, async () => ({ v: "ancient" }));
+    await cachedCallMeta("searchMessages", args, async () => ({
+      v: "ancient",
+    }));
     flushTool("searchMessages");
     // 15 min default cap — past it, even a bridge-down may not serve this
     vi.setSystemTime(1_000_000_000_000 + 15 * 60_000 + 1);
@@ -119,7 +163,9 @@ describe("cache — the outage answer (flushed + bridge down)", () => {
       }),
     ).rejects.toThrow("no JSON-RPC server");
     // the expired entry is gone: a working bridge repopulates from scratch
-    const fresh = await cachedCallMeta("searchMessages", args, async () => ({ v: "repatriated" }));
+    const fresh = await cachedCallMeta("searchMessages", args, async () => ({
+      v: "repatriated",
+    }));
     expect(fresh).toMatchObject({ stale: false, value: { v: "repatriated" } });
   });
 
@@ -145,19 +191,36 @@ describe("cache — the outage answer (flushed + bridge down)", () => {
   });
 
   it("flushWhere marks only matching keys; non-matching keys stay fresh", async () => {
-    const matching = { query: "scoped", folderPath: "imap://ada@mail.example/INBOX" };
-    const other = { query: "scoped", folderPath: "imap://ada@mail.example/Sent" };
+    const matching = {
+      query: "scoped",
+      folderPath: "imap://ada@mail.example/INBOX",
+    };
+    const other = {
+      query: "scoped",
+      folderPath: "imap://ada@mail.example/Sent",
+    };
     await cachedCallMeta("searchMessages", matching, async () => ({ v: 1 }));
     await cachedCallMeta("searchMessages", other, async () => ({ v: 2 }));
-    flushWhere("searchMessages", (a) => a.folderPath === "imap://ada@mail.example/INBOX");
+    flushWhere(
+      "searchMessages",
+      (a) => a.folderPath === "imap://ada@mail.example/INBOX",
+    );
     // matching key: refreshes synchronously (fetcher called again)
     let calls = 0;
-    const servedMatching = await cachedCallMeta("searchMessages", matching, async () => ({
-      v: ++calls,
-    }));
+    const servedMatching = await cachedCallMeta(
+      "searchMessages",
+      matching,
+      async () => ({
+        v: ++calls,
+      }),
+    );
     expect(servedMatching.cached).toBe(false);
     // non-matching key: still fresh (no fetcher call)
-    const servedOther = await cachedCallMeta("searchMessages", other, async () => ({ v: "never" }));
+    const servedOther = await cachedCallMeta(
+      "searchMessages",
+      other,
+      async () => ({ v: "never" }),
+    );
     expect(servedOther.cached).toBe(true);
     expect(servedOther.stale).toBe(false);
   });
@@ -166,10 +229,22 @@ describe("cache — the outage answer (flushed + bridge down)", () => {
     const args = { query: "swr-1" };
     await cachedCallMeta("searchMessages", args, async () => ({ v: "old" }));
     vi.setSystemTime(1_000_000_000_000 + 61_000); // past the 60 s TTL
-    const served = await cachedCallMeta("searchMessages", args, async () => ({ v: "new" }));
-    expect(served).toMatchObject({ stale: true, cached: true, value: { v: "old" } });
+    const served = await cachedCallMeta("searchMessages", args, async () => ({
+      v: "new",
+    }));
+    expect(served).toMatchObject({
+      stale: true,
+      cached: true,
+      value: { v: "old" },
+    });
     await settle(); // the background refresh lands
-    const next = await cachedCallMeta("searchMessages", args, async () => ({ v: "newer" }));
-    expect(next).toMatchObject({ stale: false, cached: true, value: { v: "new" } });
+    const next = await cachedCallMeta("searchMessages", args, async () => ({
+      v: "newer",
+    }));
+    expect(next).toMatchObject({
+      stale: false,
+      cached: true,
+      value: { v: "new" },
+    });
   });
 });

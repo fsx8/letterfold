@@ -19,7 +19,9 @@ describe("messageCacheUrl (WP 4.5)", () => {
     const url = messageCacheUrl("imap://ada%40x@mail.example/INBOX", "m-42");
     expect(url.startsWith("/api/message?")).toBe(true);
     const parsed = new URL(url, "http://localhost");
-    expect(parsed.searchParams.get("folder")).toBe("imap://ada%40x@mail.example/INBOX");
+    expect(parsed.searchParams.get("folder")).toBe(
+      "imap://ada%40x@mail.example/INBOX",
+    );
     expect(parsed.searchParams.get("id")).toBe("m-42");
     expect(parsed.searchParams.get("offset")).toBeNull();
   });
@@ -62,7 +64,10 @@ describe("urlsForMessageIds (WP 4.5, stale-after-move/delete)", () => {
   ];
 
   it("matches cached urls by their id param across pages", () => {
-    expect(urlsForMessageIds(cached, ["m-1", "m-3"])).toEqual([cached[0], cached[2]]);
+    expect(urlsForMessageIds(cached, ["m-1", "m-3"])).toEqual([
+      cached[0],
+      cached[2],
+    ]);
   });
 
   it("an empty id list evicts nothing", () => {
@@ -73,7 +78,10 @@ describe("urlsForMessageIds (WP 4.5, stale-after-move/delete)", () => {
 
 describe("planBodyPurge (review fix: the consent gap)", () => {
   it("the offline opt-in OFF purges EVERY cached body — the toggle's promise must hold for entries earlier sessions cached", () => {
-    const urls = [messageCacheUrl("f/INBOX", "m-1"), messageCacheUrl("f/INBOX", "m-2", 7)];
+    const urls = [
+      messageCacheUrl("f/INBOX", "m-1"),
+      messageCacheUrl("f/INBOX", "m-2", 7),
+    ];
     expect(planBodyPurge(urls)).toEqual(urls);
     expect(planBodyPurge([])).toEqual([]);
   });
@@ -81,7 +89,10 @@ describe("planBodyPurge (review fix: the consent gap)", () => {
   it("turning the toggle off clears the store's cache (mocked Cache API)", async () => {
     const deleted: string[] = [];
     const stored = new Set<string>();
-    for (const u of [messageCacheUrl("f/INBOX", "m-9"), messageCacheUrl("f/Sent", "m-10")]) {
+    for (const u of [
+      messageCacheUrl("f/INBOX", "m-9"),
+      messageCacheUrl("f/Sent", "m-10"),
+    ]) {
       stored.add(new Request(u).url); // Cache.keys() answers absolute request urls
     }
     const cache = {
@@ -94,7 +105,7 @@ describe("planBodyPurge (review fix: the consent gap)", () => {
       match: async () => undefined,
       put: async () => undefined,
     };
-    ;(globalThis as Record<string, unknown>).caches = {
+    (globalThis as Record<string, unknown>).caches = {
       open: async () => cache,
     };
     try {

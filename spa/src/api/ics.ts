@@ -70,7 +70,9 @@ export function parseIcsSummary(bytes: Uint8Array): IcsSummary | null {
       else if (prop === "RRULE") out.recurring = true;
     }
     if (!sawEvent) return null;
-    return out.summary || out.dtStart || out.location || out.recurring ? out : {};
+    return out.summary || out.dtStart || out.location || out.recurring
+      ? out
+      : {};
   } catch {
     return null;
   }

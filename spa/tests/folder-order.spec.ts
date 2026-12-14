@@ -3,8 +3,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from "vitest";
-import { compareFolders, sortFolders } from "../src/composables/folderOrder";
 import type { Folder } from "../src/api/types";
+import { compareFolders, sortFolders } from "../src/composables/folderOrder";
 
 /**
  * Owner feedback items 2 + 4 (2026-11-26): folders sorted "randomly"
@@ -15,8 +15,22 @@ import type { Folder } from "../src/api/types";
  * orders the move picker's groups.
  */
 
-function folder(path: string, name: string, kind: Folder["kind"], depth = 0): Folder {
-  return { path, name, kind, accountId: "a1", total: 0, unread: 0, depth, favorite: false };
+function folder(
+  path: string,
+  name: string,
+  kind: Folder["kind"],
+  depth = 0,
+): Folder {
+  return {
+    path,
+    name,
+    kind,
+    accountId: "a1",
+    total: 0,
+    unread: 0,
+    depth,
+    favorite: false,
+  };
 }
 
 const SCHEME = "imap://user@example.org/";
@@ -53,7 +67,11 @@ describe("sortFolders — the classic order", () => {
       folder(`${SCHEME}Arbeit`, "Arbeit", "folder", 0),
       folder(`${SCHEME}Beratung`, "Beratung", "folder", 0),
     ]);
-    expect(sorted.map((f) => f.name)).toEqual(["Arbeit", "Beratung", "projekte"]);
+    expect(sorted.map((f) => f.name)).toEqual([
+      "Arbeit",
+      "Beratung",
+      "projekte",
+    ]);
   });
 
   it("junk and trash land at the BOTTOM even when the server nests them", () => {
@@ -64,7 +82,12 @@ describe("sortFolders — the classic order", () => {
       folder(`${SCHEME}[Google Mail]/Wichtig`, "Wichtig", "folder", 1),
       folder(`${SCHEME}INBOX`, "INBOX", "inbox", 0),
       folder(`${SCHEME}[Google Mail]/Spam`, "Spam", "junk", 1),
-      folder(`${SCHEME}[Google Mail]/Alle Nachrichten`, "Alle Nachrichten", "folder", 1),
+      folder(
+        `${SCHEME}[Google Mail]/Alle Nachrichten`,
+        "Alle Nachrichten",
+        "folder",
+        1,
+      ),
     ]);
     expect(sorted.map((f) => f.name)).toEqual([
       "INBOX",
@@ -83,7 +106,12 @@ describe("sortFolders — the classic order", () => {
       folder(`${SCHEME}Projekte`, "Projekte", "folder", 0),
       folder(`${SCHEME}Projekte/Alt`, "Alt", "folder", 1),
     ]);
-    expect(sorted.map((f) => f.name)).toEqual(["Arbeit", "Projekte", "2027", "Alt"]);
+    expect(sorted.map((f) => f.name)).toEqual([
+      "Arbeit",
+      "Projekte",
+      "2027",
+      "Alt",
+    ]);
   });
 
   it("drafts before sent before archive (the owner's fixed priority)", () => {

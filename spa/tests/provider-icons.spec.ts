@@ -2,14 +2,17 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { beforeEach, describe, expect, it } from "vitest";
-import { createPinia, setActivePinia } from "pinia";
 import { mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Account } from "../src/api/types";
 import AccountIcon from "../src/components/AccountIcon.vue";
 import IconGlyph from "../src/components/IconGlyph.vue";
-import { detectProvider, PROVIDER_GLYPH } from "../src/composables/providerIcon";
+import {
+  detectProvider,
+  PROVIDER_GLYPH,
+} from "../src/composables/providerIcon";
 import { useSettingsStore } from "../src/stores/settings";
-import type { Account } from "../src/api/types";
 
 /**
  * Provider icons: the domain → glyph table (drawn, bundled SVGs — the
@@ -19,8 +22,13 @@ import type { Account } from "../src/api/types";
 
 function account(email: string, id = "acc-1"): Account {
   return {
-    id, label: "Werkstatt", email, type: "imap", colorIndex: 3,
-    identities: [{ id: "id1", email, name: "Werkstatt", isDefault: true }], favorite: false,
+    id,
+    label: "Werkstatt",
+    email,
+    type: "imap",
+    colorIndex: 3,
+    identities: [{ id: "id1", email, name: "Werkstatt", isDefault: true }],
+    favorite: false,
   };
 }
 
@@ -96,7 +104,11 @@ describe("AccountIcon — the fallback chain", () => {
   });
 
   it("an address-less account (Local Folders) renders the folder glyph", () => {
-    const wrapper = mountIcon({ ...account(""), label: "Local Folders", identities: [] });
+    const wrapper = mountIcon({
+      ...account(""),
+      label: "Local Folders",
+      identities: [],
+    });
     expect(wrapper.find("svg").exists()).toBe(true);
     expect(wrapper.find(".account-letter").exists()).toBe(false);
   });
@@ -113,7 +125,9 @@ describe("AccountIcon — the fallback chain", () => {
     const settings = useSettingsStore();
     settings.setAccountOverride("acc-1", { icon: "zoho" });
     const wrapper = mountIcon(account("ada@gmail.com")); // would auto-detect gmail
-    expect(wrapper.findComponent(IconGlyph).props("name")).toBe(PROVIDER_GLYPH.zoho);
+    expect(wrapper.findComponent(IconGlyph).props("name")).toBe(
+      PROVIDER_GLYPH.zoho,
+    );
     expect(wrapper.find(".account-letter").exists()).toBe(false);
   });
 

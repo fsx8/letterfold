@@ -140,7 +140,7 @@ function archiveShortcut() {
 }
 
 function focusSearch() {
-  document.getElementById("talaria-search")?.focus();
+  document.getElementById("letterfold-search")?.focus();
 }
 
 /* ---- Stage 3 (W2 drafts): compose keys ---- */
@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
     <!-- Register rail: persistent pane on desktop, drawer below 1024px.
          Second edition: every pane is an elevated panel on the canvas. -->
     <aside
-      class="talaria-panel flex min-h-0 flex-col overflow-hidden"
+      class="letterfold-panel flex min-h-0 flex-col overflow-hidden"
       :class="
         ui.railDrawerOpen
           ? 'max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:w-72 max-lg:shadow-[0_0_28px_var(--sheet-shadow)] max-lg:rounded-r-2xl'
@@ -444,22 +444,22 @@ onBeforeUnmount(() => {
 
     <!-- mail register: list + reader, each its own panel -->
     <template v-if="ui.activeView === 'mail'">
-      <MessageListPane :class="ui.phoneView === 'reader' ? 'max-md:hidden' : 'flex'" class="talaria-panel flex min-h-0 flex-col overflow-hidden" />
+      <MessageListPane :class="ui.phoneView === 'reader' ? 'max-md:hidden' : 'flex'" class="letterfold-panel flex min-h-0 flex-col overflow-hidden" />
 
       <ReaderPane
-        class="talaria-panel min-h-0 flex-col overflow-hidden"
+        class="letterfold-panel min-h-0 flex-col overflow-hidden"
         :class="ui.phoneView === 'reader' ? 'flex' : 'hidden md:flex'"
       />
     </template>
 
     <!-- contacts register: search + cards (spans list + reader columns) -->
-    <ContactsView v-else-if="ui.activeView === 'contacts'" class="talaria-panel min-h-0 flex-col overflow-hidden lg:col-span-2" />
+    <ContactsView v-else-if="ui.activeView === 'contacts'" class="letterfold-panel min-h-0 flex-col overflow-hidden lg:col-span-2" />
 
     <!-- the week on one page -->
-    <AgendaView v-else-if="ui.activeView === 'agenda'" class="talaria-panel min-h-0 flex-col overflow-hidden lg:col-span-2" />
+    <AgendaView v-else-if="ui.activeView === 'agenda'" class="letterfold-panel min-h-0 flex-col overflow-hidden lg:col-span-2" />
 
     <!-- preferences (routed: /settings) -->
-    <SettingsView v-else class="talaria-panel min-h-0 flex-col overflow-hidden lg:col-span-2" />
+    <SettingsView v-else class="letterfold-panel min-h-0 flex-col overflow-hidden lg:col-span-2" />
   </div>
 
   <!-- review #27/#28: the phone nav is on every view (views only — the

@@ -23,7 +23,10 @@ export function senderDomainOf(author: string): string | null {
   const address = (angle ? angle[1]! : author).trim();
   const at = address.lastIndexOf("@");
   if (at <= 0 || at === address.length - 1) return null;
-  const domain = address.slice(at + 1).trim().toLowerCase();
+  const domain = address
+    .slice(at + 1)
+    .trim()
+    .toLowerCase();
   if (!domain || domain.includes("@") || domain.includes(" ")) return null;
   return domain;
 }
@@ -32,7 +35,13 @@ export function senderDomainOf(author: string): string | null {
  *  into the stored form (lowercased, no @, no spaces). Null when unusable. */
 export function normalizeWhitelistDomain(raw: string): string | null {
   const domain = raw.trim().toLowerCase().replace(/^@+/, "");
-  if (!domain || /\s/.test(domain) || !domain.includes(".") || domain.startsWith("@")) return null;
+  if (
+    !domain ||
+    /\s/.test(domain) ||
+    !domain.includes(".") ||
+    domain.startsWith("@")
+  )
+    return null;
   return domain;
 }
 
@@ -40,7 +49,10 @@ export function normalizeWhitelistDomain(raw: string): string | null {
  * The gate: is this sender's domain whitelisted? Exact, case-insensitive
  * equality only — a parent entry does NOT cover its subdomains.
  */
-export function isSenderWhitelisted(domains: readonly string[], author: string): boolean {
+export function isSenderWhitelisted(
+  domains: readonly string[],
+  author: string,
+): boolean {
   const domain = senderDomainOf(author);
   if (!domain) return false;
   return domains.some((entry) => entry.toLowerCase() === domain);

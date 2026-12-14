@@ -47,7 +47,11 @@ export function bucketOf(iso: string, now = new Date()): string {
   if (key === localDayKey(yesterday)) return "yesterday";
   // "This week" = the last seven local days (matching the listDate
   // formatter's weekday range), minus today and yesterday.
-  const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+  const weekStart = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - 6,
+  );
   return date >= weekStart ? "week" : "earlier";
 }
 
@@ -57,7 +61,10 @@ export function bucketOf(iso: string, now = new Date()): string {
  * input is trusted to be newest-first (the backend answers sorted); the
  * function never re-sorts — the virtualizer's index map depends on order.
  */
-export function groupedRegisterRows(messages: MessageSummary[], now = new Date()): RegisterRow[] {
+export function groupedRegisterRows(
+  messages: MessageSummary[],
+  now = new Date(),
+): RegisterRow[] {
   const rows: RegisterRow[] = [];
   let current: string | null = null;
   for (let index = 0; index < messages.length; index++) {

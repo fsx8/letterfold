@@ -40,8 +40,13 @@ const raw = (overrides: Record<string, unknown>): Record<string, unknown> => ({
 
 describe("mapDetail — bodyFormat honesty (requested format rides along)", () => {
   it("raw HTML answers html regardless of the requested format", () => {
-    expect(mapDetail(raw({ bodyIsHtml: true, body: "<p>hi</p>" })).bodyFormat).toBe("html");
-    expect(mapDetail(raw({ bodyIsHtml: true, body: "<p>hi</p>" }), "markdown").bodyFormat).toBe("html");
+    expect(
+      mapDetail(raw({ bodyIsHtml: true, body: "<p>hi</p>" })).bodyFormat,
+    ).toBe("html");
+    expect(
+      mapDetail(raw({ bodyIsHtml: true, body: "<p>hi</p>" }), "markdown")
+        .bodyFormat,
+    ).toBe("html");
   });
 
   it("a 'html'-requested non-HTML body is plain TEXT (the draft format lock)", () => {
@@ -54,7 +59,9 @@ describe("mapDetail — bodyFormat honesty (requested format rides along)", () =
   });
 
   it("the text mapping keeps the body verbatim (no conversion, no markers)", () => {
-    const detail = mapDetail(raw({ body: "Line one.\nLine two — **not bold**." }));
+    const detail = mapDetail(
+      raw({ body: "Line one.\nLine two — **not bold**." }),
+    );
     expect(detail.body).toBe("Line one.\nLine two — **not bold**.");
     expect(detail.bodyFormat).toBe("text");
   });

@@ -63,8 +63,14 @@ function closeAll() {
 function overlayOwnsKeyboard(target: EventTarget | null): boolean {
   const ui = useUiStore();
   const compose = useComposeStore();
-  if (ui.phoneView === "reader" && target instanceof Node && ui.activeView === "mail") {
-    const reader = document.querySelector('section[aria-label="Message reader"]');
+  if (
+    ui.phoneView === "reader" &&
+    target instanceof Node &&
+    ui.activeView === "mail"
+  ) {
+    const reader = document.querySelector(
+      'section[aria-label="Message reader"]',
+    );
     if (reader?.contains(target)) return false;
   }
   return (
@@ -90,7 +96,8 @@ function onDocumentKeydown(event: KeyboardEvent) {
   if (overlayOwnsKeyboard(event.target)) return;
   const open = [...tracked].filter((el) => el.open);
   if (open.length === 0) return;
-  const target = topMost && open.includes(topMost) ? topMost : open[open.length - 1]!;
+  const target =
+    topMost && open.includes(topMost) ? topMost : open[open.length - 1]!;
   event.preventDefault();
   event.stopPropagation();
   close(target, true);

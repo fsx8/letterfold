@@ -1,29 +1,80 @@
-import { describe, expect, it, beforeEach } from "vitest";
-import { createPinia, setActivePinia } from "pinia";
 import { mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { describe, expect, it, beforeEach } from "vitest";
+import type { Account, Folder } from "../src/api/types";
 import SidebarPane from "../src/components/SidebarPane.vue";
 import { useAccountsStore } from "../src/stores/accounts";
 import { useMailStore } from "../src/stores/mail";
-import type { Account, Folder } from "../src/api/types";
 
 const accountsSeed: Account[] = [
   {
-    id: "acc-1", label: "Ada", email: "ada@wernerstudio.example", type: "imap", colorIndex: 0,
-    identities: [{ id: "id1", email: "ada@wernerstudio.example", name: "Ada", isDefault: true }], favorite: false,
+    id: "acc-1",
+    label: "Ada",
+    email: "ada@wernerstudio.example",
+    type: "imap",
+    colorIndex: 0,
+    identities: [
+      {
+        id: "id1",
+        email: "ada@wernerstudio.example",
+        name: "Ada",
+        isDefault: true,
+      },
+    ],
+    favorite: false,
   },
   {
-    id: "acc-2", label: "Feldverein", email: "vorstand@feldverein.example", type: "imap", colorIndex: 1,
-    identities: [{ id: "id2", email: "vorstand@feldverein.example", name: "Feldverein", isDefault: true }], favorite: false,
+    id: "acc-2",
+    label: "Feldverein",
+    email: "vorstand@feldverein.example",
+    type: "imap",
+    colorIndex: 1,
+    identities: [
+      {
+        id: "id2",
+        email: "vorstand@feldverein.example",
+        name: "Feldverein",
+        isDefault: true,
+      },
+    ],
+    favorite: false,
   },
 ];
 
 const folders: Record<string, Folder[]> = {
   "acc-1": [
-    { path: "acc-1/INBOX", name: "Inbox", kind: "inbox", accountId: "acc-1", total: 10, unread: 4, depth: 0, favorite: false },
-    { path: "acc-1/Trash", name: "Trash", kind: "trash", accountId: "acc-1", total: 2, unread: 9, depth: 0, favorite: false },
+    {
+      path: "acc-1/INBOX",
+      name: "Inbox",
+      kind: "inbox",
+      accountId: "acc-1",
+      total: 10,
+      unread: 4,
+      depth: 0,
+      favorite: false,
+    },
+    {
+      path: "acc-1/Trash",
+      name: "Trash",
+      kind: "trash",
+      accountId: "acc-1",
+      total: 2,
+      unread: 9,
+      depth: 0,
+      favorite: false,
+    },
   ],
   "acc-2": [
-    { path: "acc-2/INBOX", name: "Inbox", kind: "inbox", accountId: "acc-2", total: 6, unread: 3, depth: 0, favorite: false },
+    {
+      path: "acc-2/INBOX",
+      name: "Inbox",
+      kind: "inbox",
+      accountId: "acc-2",
+      total: 6,
+      unread: 3,
+      depth: 0,
+      favorite: false,
+    },
   ],
 };
 
@@ -47,7 +98,9 @@ describe("rail unread tally (the folio's new home)", () => {
   }
 
   function allMailTally(wrapper: ReturnType<typeof mountRail>): string {
-    const btn = wrapper.findAll("button").find((b) => b.text().trim().startsWith("All mail"));
+    const btn = wrapper
+      .findAll("button")
+      .find((b) => b.text().trim().startsWith("All mail"));
     if (!btn) throw new Error("All mail row not rendered");
     return btn.text();
   }
@@ -60,7 +113,12 @@ describe("rail unread tally (the folio's new home)", () => {
   it("an SSE event with a divergent number never overrides the rail", async () => {
     const wrapper = mountRail();
     const mail = useMailStore();
-    mail.lastMailEvent = { unread: 999, previous: 4, ts: new Date().toISOString(), isHello: true };
+    mail.lastMailEvent = {
+      unread: 999,
+      previous: 4,
+      ts: new Date().toISOString(),
+      isHello: true,
+    };
     await wrapper.vm.$nextTick();
     expect(allMailTally(wrapper)).toContain("7");
   });

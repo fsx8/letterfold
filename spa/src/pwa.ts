@@ -24,7 +24,7 @@
  *    how a phone can sit on a days-old bundle across opens).
  */
 
-const RELOAD_GUARD_KEY = "talaria.sw.reloaded";
+const RELOAD_GUARD_KEY = "letterfold.sw.reloaded";
 const UPDATE_CHECK_MIN_INTERVAL_MS = 60_000;
 
 /**
@@ -58,7 +58,7 @@ if ("serviceWorker" in navigator && !import.meta.env.DEV) {
   navigator.serviceWorker
     .register("/sw.js", { scope: "/", updateViaCache: "none" })
     .catch((error: unknown) => {
-      console.error("[talaria] service worker registration failed", error);
+      console.error("[letterfold] service worker registration failed", error);
     });
 
   // Whether a worker controlled this page when it loaded. The very first

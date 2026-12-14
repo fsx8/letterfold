@@ -1,4 +1,4 @@
-# DESIGN.md — the Talaria design contract
+# DESIGN.md — the Letterfold design contract
 
 The design language is **"The Registrar, second edition"** (2026-11-30, the
 Mailflare uplift): the register **discipline** keeps governing behavior —
@@ -13,7 +13,7 @@ natural motion, plain copy.
 list):** the surfaces went **neutral**. Color means something now: the
 blue primary/accent is the one working color (primary action, selection,
 unread, links, focus) and nothing else is tinted — canvas, panels and
-rules carry no hue. Talaria Night is flat graphite, not blue; the radial
+rules carry no hue. Letterfold Night is flat graphite, not blue; the radial
 "paper drift" is retired; elevation flattened to hairlines + a
 barely-there shadow at a 16px panel radius. The chrome went quiet
 (conditional connection chip, no global unread pill, one search pill at
@@ -150,11 +150,11 @@ together.
 ## Elevation & radius (second edition)
 
 - **The canvas ground.** The app sits on `--color-canvas` — a FLAT
-  neutral ground: `#f4f4f5` in Talaria Day, graphite `#0e0f10` in Talaria
+  neutral ground: `#f4f4f5` in Letterfold Day, graphite `#0e0f10` in Letterfold
   Night, just deep enough that the panels read as plates. The radial
   "quiet drift" tints are retired (2026-12-10) — the ground never tints.
 - **Panels are the working surfaces.** Rail, register, reader, composer,
-  settings sections are `.talaria-panel`s (or the `TalariaPanel`
+  settings sections are `.letterfold-panel`s (or the `LetterfoldPanel`
   primitive): plates with a 1px hairline border, radius
   `--panel-radius` (1rem / 16px), and a barely-there shadow
   (`--panel-shadow`: one soft 1px lift — flatter since 2026-12-10).
@@ -174,7 +174,7 @@ together.
 
 | Class | Role |
 | --- | --- |
-| `.talaria-panel` | The elevated working surface (canvas world; see Elevation) — `TalariaPanel.vue` is its component voice |
+| `.letterfold-panel` | The elevated working surface (canvas world; see Elevation) — `LetterfoldPanel.vue` is its component voice |
 | `.record-sheet` | The reader/composer surface inside its panel (base-100 + sheet shadow) |
 | `.register-row` | One register row; rhythm via `--row-pad-y` (0.75rem comfortable / 0.25rem compact) |
 | `.agate` | Small tabular meta line — **12px floor** (11.5px retired), tabular-nums, 66% ink |
@@ -198,7 +198,7 @@ classes (`base-100/200/300`, `base-content`, `primary`, `accent`, …) so the
 37-theme system restyles everything with no component change. No raw hex in
 components, no `dark:` variants — theming is a token remap.
 
-- **Talaria Day / Talaria Night** are the identity themes, and both are
+- **Letterfold Day / Letterfold Night** are the identity themes, and both are
   NEUTRAL (2026-12-10): Day — canvas `#f4f4f5`, base-100 `#ffffff`,
   base-200 `#f6f6f7`, base-300 `#e4e4e7`, ink `#1b1c1f`, primary `#0a6ce0`
   (white ink 5.0:1), accent `#0a84ff`. Night — graphite: canvas `#0e0f10`,
@@ -310,7 +310,7 @@ The steps() page-turn language is retired.
 ## Components (the primitive layer)
 
 `spa/src/components/ui/` holds the dumb, typed primitives every surface
-consumes — no stores, no fetching: `TalariaPanel` (elevated surface),
+consumes — no stores, no fetching: `LetterfoldPanel` (elevated surface),
 `SectionHeading` (12px caps), `FieldRow` (label + control + hint),
 `IconButton` (icon-only with the aria-label + title + touch-target floor
 built in), `Toolbar` (action row), `ToolbarOverflow` (kebab on the shared

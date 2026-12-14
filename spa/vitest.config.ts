@@ -1,5 +1,5 @@
-import { defineConfig } from "vitest/config";
 import vue from "@vitejs/plugin-vue";
+import { defineConfig } from "vitest/config";
 
 // Unit + component tests: the logic-level layer of the regression net.
 // (The Playwright harnesses in scripts/ cover what a DOM emulation cannot:

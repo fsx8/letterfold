@@ -1,10 +1,10 @@
-# Talaria — the unofficial Thunderbird web client (SPA)
+# Letterfold — the unofficial Thunderbird web client (SPA)
 
 Vue 3 + Vite + TypeScript (strict) + Tailwind CSS v4 + **daisyUI 5** + Pinia PWA.
 The mail triage surface and its breadth pass (threads, contacts, docked agenda,
 real web push), served by the sidecar (`../sidecar`, same-origin — no CORS).
 Round 2 (2026-11-23) added the **theme system** (daisyUI semantic tokens, 37
-themes incl. two Talaria identities), a **Settings page** (`/settings`), the
+themes incl. two Letterfold identities), a **Settings page** (`/settings`), the
 **account-label mode**, and the performance work (bootstrap endpoint, TTL cache,
 localStorage snapshot). Round 3 (2026-11-24) added the **write tiers**: W1
 organize (read/flag/move/batch/folder-create), W2 **drafts composer** (rich
@@ -28,8 +28,8 @@ src/
     mime.ts                client-side MIME extraction for .eml export +
                            attachment download (RFC 2047, base64/QP decode)
     index.ts               factory — VITE_BACKEND=mock|real
-  theming.ts    theme registry: the two Talaria identities + all daisyUI built-ins,
-                grouped (Talaria / Light / Dark / Colorful) with color-scheme metadata
+  theming.ts    theme registry: the two Letterfold identities + all daisyUI built-ins,
+                grouped (Letterfold / Light / Dark / Colorful) with color-scheme metadata
   stores/       Pinia: settings (theme, labels, density, privacy — localStorage),
                 boot (localStorage snapshot for instant repeat-visit paint),
                 ui (views + /settings route sync), accounts (rail, visibility),
@@ -44,7 +44,7 @@ src/
                 AgendaWidget, SettingsView (+ ThemePicker), ShortcutsHelp,
                 PhoneNav, ToastOutlet, IconGlyph
   composables/  format.ts (names, dates, sizes)
-  style.css     daisyUI plugin + talaria-light/talaria-dark theme definitions,
+  style.css     daisyUI plugin + letterfold-light/letterfold-dark theme definitions,
                 app tokens mapped onto semantic vars, shell layout, prose rules
                 (see ../DESIGN.md for the contract)
 public/         PWA assets + push-sw.js (SW push/notificationclick handlers,
@@ -61,17 +61,17 @@ scripts/        regression harnesses (Playwright): real-check, w1-check,
   `base-content`, `primary/secondary/accent`, `neutral`,
   `info/success/warning/error`) — no hand-rolled colors left, so every theme
   restyles the whole app with zero component changes.
-- `talaria-light` / `talaria-dark` (registered via `@plugin "daisyui/theme"`)
+- `letterfold-light` / `letterfold-dark` (registered via `@plugin "daisyui/theme"`)
   carry the Thunderbird-adjacent blue identity: primary `#0a6ce0` (light) /
   `#2f8bff` (dark) in the `#0a84ff` family, bright `#0a84ff` as the accent for
   masthead rule + unread marks, cool blue-paper grounds, and the old registrar
   red surviving only as `error`.
 - The picker (ThemeMenu dropdown in the top bar + swatch grid on the Settings
-  page) offers **system** plus all 37 themes, grouped Talaria / Light / Dark /
+  page) offers **system** plus all 37 themes, grouped Letterfold / Light / Dark /
   Colorful, each entry annotated with its color-scheme. Selection persists in
-  `localStorage["talaria.settings"]`, applies via `data-theme` on `<html>` with
+  `localStorage["letterfold.settings"]`, applies via `data-theme` on `<html>` with
   an anti-FOUC inline script in `index.html`; unset = OS preference onto the
-  Talaria identity. The Round-1 `talaria.theme` key is migrated once.
+  Letterfold identity. The Round-1 `letterfold.theme` key is migrated once.
 - Unset stores default sensibly: label mode **email address** (identity names
   collide across accounts), density comfortable (`data-density="compact"`
   tightens register rows and hides previews).
@@ -95,8 +95,8 @@ scripts/        regression harnesses (Playwright): real-check, w1-check,
 ```sh
 npm install
 npm run dev        # mock backend; proxies /api,/events → http://thunderbird:8942
-                   #   (override the proxy target with TALARIA_ORIGIN=http://host:port)
-npm run build      # vue-tsc --noEmit && vite build → ../sidecar/public (deployed in place)
+                   #   (override the proxy target with LETTERFOLD_ORIGIN=http://host:port)
+npm run build      # vue-tsc --noEmit && vp build → ../sidecar/public (deployed in place)
 npm run icons      # regenerate the PWA PNGs from the authored mark
 npm run shots      # Playwright screenshots (dev server must be running)
 ```

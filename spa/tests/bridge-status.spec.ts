@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { bridgeGraceMs, bridgeStatus } from "../../sidecar/src/bridge-status.js";
+import {
+  bridgeGraceMs,
+  bridgeStatus,
+} from "../../sidecar/src/bridge-status.js";
 
 /**
  * Outage-2026-11-28: /api/health gains the tools/call path's status so
@@ -21,7 +24,10 @@ describe("bridgeGraceMs", () => {
 describe("bridgeStatus — starting", () => {
   it("reports starting when no tools/call has answered since boot and nothing failed yet", () => {
     const now = 1_000_000_000_000;
-    const s = bridgeStatus({ pollMs: POLL_MS, lastOkAt: null, lastError: null, lastErrorAt: null }, now);
+    const s = bridgeStatus(
+      { pollMs: POLL_MS, lastOkAt: null, lastError: null, lastErrorAt: null },
+      now,
+    );
     expect(s.status).toBe("starting");
     expect(s.lastOkAt).toBeNull();
     expect(s.ageMs).toBeNull();
@@ -34,7 +40,8 @@ describe("bridgeStatus — starting", () => {
       {
         pollMs: POLL_MS,
         lastOkAt: null,
-        lastError: "commonpost unreachable (no JSON-RPC server on 127.0.0.1:8790)",
+        lastError:
+          "commonpost unreachable (no JSON-RPC server on 127.0.0.1:8790)",
         lastErrorAt: now - 4_000,
       },
       now,
@@ -48,7 +55,12 @@ describe("bridgeStatus — ok", () => {
   it("is ok with a recent success and no standing error", () => {
     const now = 1_000_000_000_000;
     const s = bridgeStatus(
-      { pollMs: POLL_MS, lastOkAt: now - 10_000, lastError: null, lastErrorAt: null },
+      {
+        pollMs: POLL_MS,
+        lastOkAt: now - 10_000,
+        lastError: null,
+        lastErrorAt: null,
+      },
       now,
     );
     expect(s.status).toBe("ok");
@@ -62,7 +74,12 @@ describe("bridgeStatus — ok", () => {
     const now = 1_000_000_000_000;
     const grace = bridgeGraceMs(POLL_MS);
     const s = bridgeStatus(
-      { pollMs: POLL_MS, lastOkAt: now - grace, lastError: null, lastErrorAt: null },
+      {
+        pollMs: POLL_MS,
+        lastOkAt: now - grace,
+        lastError: null,
+        lastErrorAt: null,
+      },
       now,
     );
     expect(s.status).toBe("ok");
@@ -71,7 +88,12 @@ describe("bridgeStatus — ok", () => {
   it("is ok inside the journal's long reconciliation cadence", () => {
     const now = 1_000_000_000_000;
     const s = bridgeStatus(
-      { pollMs: 300_000, lastOkAt: now - 600_000, lastError: null, lastErrorAt: null },
+      {
+        pollMs: 300_000,
+        lastOkAt: now - 600_000,
+        lastError: null,
+        lastErrorAt: null,
+      },
       now,
     );
     expect(s.status).toBe("ok");
@@ -85,7 +107,8 @@ describe("bridgeStatus — down", () => {
       {
         pollMs: POLL_MS,
         lastOkAt: now - 5_000,
-        lastError: "commonpost unreachable (no JSON-RPC server on 127.0.0.1:8780)",
+        lastError:
+          "commonpost unreachable (no JSON-RPC server on 127.0.0.1:8780)",
         lastErrorAt: now - 1_000,
       },
       now,
@@ -100,7 +123,12 @@ describe("bridgeStatus — down", () => {
   it("is down when the poll has been silent beyond the cadence budget", () => {
     const now = 1_000_000_000_000;
     const s = bridgeStatus(
-      { pollMs: POLL_MS, lastOkAt: now - 151_000, lastError: null, lastErrorAt: null },
+      {
+        pollMs: POLL_MS,
+        lastOkAt: now - 151_000,
+        lastError: null,
+        lastErrorAt: null,
+      },
       now,
     );
     expect(s.status).toBe("down");

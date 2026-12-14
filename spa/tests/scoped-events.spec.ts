@@ -1,9 +1,9 @@
-import { describe, expect, it, beforeEach } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { describe, expect, it, beforeEach } from "vitest";
 import { getBackend } from "../src/api";
-import { eventOverlapsScope, useMailStore } from "../src/stores/mail";
-import { useAccountsStore } from "../src/stores/accounts";
 import type { Account, Folder } from "../src/api/types";
+import { useAccountsStore } from "../src/stores/accounts";
+import { eventOverlapsScope, useMailStore } from "../src/stores/mail";
 
 /**
  * WP 4.2: the SPA's journal-ready scoped refresh. A scoped mail event
@@ -14,22 +14,73 @@ import type { Account, Folder } from "../src/api/types";
 
 const accountsSeed: Account[] = [
   {
-    id: "acc-1", label: "Ada", email: "ada@wernerstudio.example", type: "imap", colorIndex: 0,
-    identities: [{ id: "id1", email: "ada@wernerstudio.example", name: "Ada", isDefault: true }], favorite: false,
+    id: "acc-1",
+    label: "Ada",
+    email: "ada@wernerstudio.example",
+    type: "imap",
+    colorIndex: 0,
+    identities: [
+      {
+        id: "id1",
+        email: "ada@wernerstudio.example",
+        name: "Ada",
+        isDefault: true,
+      },
+    ],
+    favorite: false,
   },
   {
-    id: "acc-2", label: "Feldverein", email: "vorstand@feldverein.example", type: "imap", colorIndex: 1,
-    identities: [{ id: "id2", email: "vorstand@feldverein.example", name: "Feldverein", isDefault: true }], favorite: false,
+    id: "acc-2",
+    label: "Feldverein",
+    email: "vorstand@feldverein.example",
+    type: "imap",
+    colorIndex: 1,
+    identities: [
+      {
+        id: "id2",
+        email: "vorstand@feldverein.example",
+        name: "Feldverein",
+        isDefault: true,
+      },
+    ],
+    favorite: false,
   },
 ];
 
 const folders: Record<string, Folder[]> = {
   "acc-1": [
-    { path: "acc-1/INBOX", name: "Inbox", kind: "inbox", accountId: "acc-1", total: 10, unread: 4, depth: 0, favorite: false },
-    { path: "acc-1/Sent", name: "Sent", kind: "sent", accountId: "acc-1", total: 6, unread: 0, depth: 0, favorite: false },
+    {
+      path: "acc-1/INBOX",
+      name: "Inbox",
+      kind: "inbox",
+      accountId: "acc-1",
+      total: 10,
+      unread: 4,
+      depth: 0,
+      favorite: false,
+    },
+    {
+      path: "acc-1/Sent",
+      name: "Sent",
+      kind: "sent",
+      accountId: "acc-1",
+      total: 6,
+      unread: 0,
+      depth: 0,
+      favorite: false,
+    },
   ],
   "acc-2": [
-    { path: "acc-2/INBOX", name: "Inbox", kind: "inbox", accountId: "acc-2", total: 6, unread: 3, depth: 0, favorite: false },
+    {
+      path: "acc-2/INBOX",
+      name: "Inbox",
+      kind: "inbox",
+      accountId: "acc-2",
+      total: 6,
+      unread: 3,
+      depth: 0,
+      favorite: false,
+    },
   ],
 };
 
@@ -52,12 +103,15 @@ function spyOnReads() {
   return counts;
 }
 
-const settle = (ms = 1_600) => new Promise((resolve) => setTimeout(resolve, ms));
+const settle = (ms = 1_600) =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("eventOverlapsScope (WP 4.2, pure)", () => {
   it("unknown scope and All mail overlap everything", () => {
     expect(eventOverlapsScope([], "acc-1/INBOX")).toBe(true);
-    expect(eventOverlapsScope(ARRIVAL_SCOPE ? [ARRIVAL_SCOPE] : [], null)).toBe(true);
+    expect(eventOverlapsScope(ARRIVAL_SCOPE ? [ARRIVAL_SCOPE] : [], null)).toBe(
+      true,
+    );
   });
 
   it("equality and containment overlap; disjoint does not", () => {

@@ -1,20 +1,42 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { createPinia, setActivePinia } from "pinia";
 import { mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Account, Folder, MessageRef } from "../src/api/types";
 import MoveMenu from "../src/components/MoveMenu.vue";
 import { useAccountsStore } from "../src/stores/accounts";
-import type { Account, Folder, MessageRef } from "../src/api/types";
 
 const account: Account = {
-  id: "acc-1", label: "Ada", email: "ada@wernerstudio.example", type: "imap", colorIndex: 0,
-  identities: [{ id: "id1", email: "ada@wernerstudio.example", name: "Ada", isDefault: true }], favorite: false,
+  id: "acc-1",
+  label: "Ada",
+  email: "ada@wernerstudio.example",
+  type: "imap",
+  colorIndex: 0,
+  identities: [
+    {
+      id: "id1",
+      email: "ada@wernerstudio.example",
+      name: "Ada",
+      isDefault: true,
+    },
+  ],
+  favorite: false,
 };
 
 const folder = (path: string, name: string, kind: Folder["kind"]): Folder => ({
-  path, name, kind, accountId: "acc-1", total: 1, unread: 0, depth: path.split("/").length - 1, favorite: false,
+  path,
+  name,
+  kind,
+  accountId: "acc-1",
+  total: 1,
+  unread: 0,
+  depth: path.split("/").length - 1,
+  favorite: false,
 });
 
-const item: MessageRef = { id: "m-1", folderPath: "imap://ada@wernerstudio.example/INBOX" };
+const item: MessageRef = {
+  id: "m-1",
+  folderPath: "imap://ada@wernerstudio.example/INBOX",
+};
 
 /** The Move picker (review findings: ghost picker after scope switch +
  *  Escape must close it + delete-ish folders are never offered). */
@@ -33,7 +55,9 @@ describe("MoveMenu", () => {
     });
   });
 
-  function mountMenu(props: Partial<{ items: MessageRef[]; disabled: boolean }> = {}) {
+  function mountMenu(
+    props: Partial<{ items: MessageRef[]; disabled: boolean }> = {},
+  ) {
     return mount(MoveMenu, {
       props: { items: [item], ...props },
       global: { stubs: { IconGlyph: true } },
@@ -52,7 +76,9 @@ describe("MoveMenu", () => {
     const details = open(wrapper);
     expect(details.text()).toContain("Archive");
     for (const gone of ["Trash", "Junk", "Drafts"]) {
-      expect(details.find(`[data-folder-path$="/${gone}"]`).exists()).toBe(false);
+      expect(details.find(`[data-folder-path$="/${gone}"]`).exists()).toBe(
+        false,
+      );
     }
   });
 
@@ -79,7 +105,9 @@ describe("MoveMenu", () => {
     const wrapper = mountMenu({ attachTo: document.body });
     const details = open(wrapper);
     expect((details.element as HTMLDetailsElement).open).toBe(true);
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
     await wrapper.vm.$nextTick();
     expect((details.element as HTMLDetailsElement).open).toBe(false);
     wrapper.unmount();

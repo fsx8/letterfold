@@ -8,7 +8,7 @@
  */
 
 import type { MailBackend } from "./backend-interface";
-import { createMockBackend, __talariaMockArrive } from "./mock-backend";
+import { createMockBackend, __letterfoldMockArrive } from "./mock-backend";
 import { createRealBackend } from "./real-backend";
 
 export type { MailBackend } from "./backend-interface";
@@ -38,7 +38,8 @@ let instance: MailBackend | null = null;
 
 export function getBackend(): MailBackend {
   if (!instance) {
-    instance = resolveMode() === "mock" ? createMockBackend() : createRealBackend();
+    instance =
+      resolveMode() === "mock" ? createMockBackend() : createRealBackend();
   }
   return instance;
 }
@@ -54,6 +55,6 @@ export function backendKind(): "mock" | "real" {
  *  announces the arrival with its journal scope. */
 export function fireMockArrival(options?: { scoped?: boolean }): boolean {
   if (backendKind() !== "mock") return false;
-  __talariaMockArrive(options);
+  __letterfoldMockArrive(options);
   return true;
 }

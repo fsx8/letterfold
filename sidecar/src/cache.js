@@ -3,7 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /**
- * talaria result cache (Round-2 perf).
+ * letterfold result cache (Round-2 perf).
  *
  * A small in-memory TTL cache with stale-while-revalidate for the MCP tool
  * calls that are safe to reuse: read-only list/search tools whose answers
@@ -98,8 +98,8 @@ export const WRITE_TOOLS = new Set([
  *  documented post-jam JSON-RPC windows ran 7 → 15 → 22 min; 15 min keeps
  *  the register readable through the observed windows without presenting
  *  half-hour-old mail as current. Beyond it the honest answer is failure.
- *  Tune with TALARIA_MAX_STALE_MS. */
-const MAX_STALE_MS = Number(process.env.TALARIA_MAX_STALE_MS ?? 15 * 60_000);
+ *  Tune with LETTERFOLD_MAX_STALE_MS. */
+const MAX_STALE_MS = Number(process.env.LETTERFOLD_MAX_STALE_MS ?? 15 * 60_000);
 
 /** @type {Map<string, {at: number, value: any, flushedAt?: number}>} cache key -> entry */
 const store = new Map();

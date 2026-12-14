@@ -11,6 +11,8 @@
  * authenticates, Cloudflare Access is the gate.
  */
 
+import { PartialUpdateError } from "../stores/mail";
+import { useSettingsStore } from "../stores/settings";
 import type {
   CapabilityReport,
   MailBackend,
@@ -34,6 +36,15 @@ import type {
   UnsubscribeInfo,
   UpdateResult,
 } from "./backend-interface";
+import { fetchMessagePayload } from "./body-cache";
+import {
+  base64ToBytes,
+  bytesToText,
+  decodePart,
+  extractAttachment,
+  parseMimeParts,
+} from "./mime";
+import { createTabCoordinator, type TabCoordinator } from "./tab-coordination";
 import type {
   Account,
   AddressBook,
@@ -59,11 +70,6 @@ import type {
   SearchResult,
   TaskInfo,
 } from "./types";
-import { base64ToBytes, bytesToText, decodePart, extractAttachment, parseMimeParts } from "./mime";
-import { createTabCoordinator, type TabCoordinator } from "./tab-coordination";
-import { fetchMessagePayload } from "./body-cache";
-import { useSettingsStore } from "../stores/settings";
-import { PartialUpdateError } from "../stores/mail";
 
 /** Every column the register page needs; the sidecar lets us ask for them. */
 const ROW_FIELDS = [
@@ -96,7 +102,7 @@ export class BackendError extends Error {
  *  login page did. Exported so tests and surfaces pin the same string. */
 export const SESSION_ERROR_TEXT =
   "Your session with the access gate expired — the sidecar never saw this request. " +
-  "Open Talaria in a new tab to sign in again.";
+  "Open Letterfold in a new tab to sign in again.";
 
 /**
  * True when the answer to an /api request is the access gate's login page,
@@ -111,7 +117,10 @@ export const SESSION_ERROR_TEXT =
  * 200-with-HTML path is the one that fires in practice. `origin` is
  * injectable so the seam tests stay pure.
  */
-export function isAccessLoginResponse(response: Response, origin = window.location.origin): boolean {
+export function isAccessLoginResponse(
+  response: Response,
+  origin = window.location.origin,
+): boolean {
   const type = response.headers.get("content-type")?.toLowerCase() ?? "";
   if (type.startsWith("text/html")) return true;
   return response.redirected && !response.url.startsWith(origin);
@@ -129,7 +138,9 @@ export function isAccessLoginResponse(response: Response, origin = window.locati
  */
 export function rawSourceFailureText(cause: unknown): string {
   const text = cause instanceof Error ? cause.message : String(cause ?? "");
-  if (/failed to read raw source|zero size|no local copy|offline copy/i.test(text)) {
+  if (
+    /failed to read raw source|zero size|no local copy|offline copy/i.test(text)
+  ) {
     return (
       "Thunderbird has no readable copy of this message yet — the download may still be running. " +
       "Try again in a moment; if it keeps failing, open the message once in Thunderbird and retry."
@@ -149,7 +160,10 @@ interface Envelope<T> {
   dataAsOf?: string;
 }
 
-async function call<T>(tool: string, args: Record<string, unknown> = {}): Promise<T> {
+async function call<T>(
+  tool: string,
+  args: Record<string, unknown> = {},
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch("/api/tools/call", {
@@ -164,13 +178,19 @@ async function call<T>(tool: string, args: Record<string, unknown> = {}): Promis
     throw new BackendError(SESSION_ERROR_TEXT, false, "session");
   }
   if (response.status === 502) {
-    throw new BackendError("The sidecar cannot reach Thunderbird right now.", true);
+    throw new BackendError(
+      "The sidecar cannot reach Thunderbird right now.",
+      true,
+    );
   }
   let envelope: Envelope<T>;
   try {
     envelope = (await response.json()) as Envelope<T>;
   } catch {
-    throw new BackendError(`The sidecar answered HTTP ${response.status} with no JSON.`, true);
+    throw new BackendError(
+      `The sidecar answered HTTP ${response.status} with no JSON.`,
+      true,
+    );
   }
   if (envelope.stale) {
     // Dynamic import: stores import the api at module load; going the other
@@ -181,7 +201,9 @@ async function call<T>(tool: string, args: Record<string, unknown> = {}): Promis
   if (!envelope.ok) {
     const reason = envelope.error;
     throw new BackendError(
-      typeof reason === "string" && reason ? reason : JSON.stringify(reason) || `The "${tool}" call failed on the sidecar.`,
+      typeof reason === "string" && reason
+        ? reason
+        : JSON.stringify(reason) || `The "${tool}" call failed on the sidecar.`,
     );
   }
   if (envelope.data === undefined || envelope.data === null) {
@@ -205,7 +227,9 @@ function bool(value: unknown, fallback = false): boolean {
 }
 
 function strArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+  return Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === "string")
+    : [];
 }
 
 const FOLDER_KINDS: ReadonlySet<string> = new Set([
@@ -228,7 +252,10 @@ function asFolderKind(value: unknown): FolderKind {
 function mapAccount(raw: Record<string, unknown>, index: number): Account {
   const identities = Array.isArray(raw.identities)
     ? raw.identities
-        .filter((i): i is Record<string, unknown> => typeof i === "object" && i !== null)
+        .filter(
+          (i): i is Record<string, unknown> =>
+            typeof i === "object" && i !== null,
+        )
         .map((i) => ({
           id: str(i.id),
           email: str(i.email),
@@ -237,8 +264,11 @@ function mapAccount(raw: Record<string, unknown>, index: number): Account {
         }))
     : [];
   const email =
-    identities.find((i) => i.isDefault)?.email ?? identities[0]?.email ?? str(raw.name);
-  const displayName = identities.find((i) => i.isDefault)?.name ?? identities[0]?.name ?? "";
+    identities.find((i) => i.isDefault)?.email ??
+    identities[0]?.email ??
+    str(raw.name);
+  const displayName =
+    identities.find((i) => i.isDefault)?.name ?? identities[0]?.name ?? "";
   return {
     id: str(raw.id),
     label: displayName || email || str(raw.name, "Account"),
@@ -265,7 +295,10 @@ function mapFolder(raw: Record<string, unknown>): Folder {
 function mapSummary(raw: Record<string, unknown>): MessageSummary {
   const matched = Array.isArray(raw.matchedAttachments)
     ? raw.matchedAttachments
-        .filter((a): a is Record<string, unknown> => typeof a === "object" && a !== null)
+        .filter(
+          (a): a is Record<string, unknown> =>
+            typeof a === "object" && a !== null,
+        )
         .map((a) => ({
           name: str(a.name ?? a.fileName ?? a.filename, "attachment"),
           size: typeof a.size === "number" && a.size > 0 ? a.size : undefined,
@@ -286,7 +319,8 @@ function mapSummary(raw: Record<string, unknown>): MessageSummary {
     flagged: bool(raw.flagged),
     tags: strArray(raw.tags),
     preview: stripContentMarkers(str(raw.preview)),
-    hasAttachments: typeof raw.hasAttachments === "boolean" ? raw.hasAttachments : undefined,
+    hasAttachments:
+      typeof raw.hasAttachments === "boolean" ? raw.hasAttachments : undefined,
     ...(matched && matched.length > 0 ? { matchedAttachments: matched } : {}),
     ...(dupLocations.length > 0 ? { dupLocations } : {}),
   };
@@ -305,17 +339,25 @@ export function stripContentMarkers(text: string): string {
     .replace(/\n\s*$/, "");
 }
 
-function mapAuthentication(raw: Record<string, unknown> | undefined): MessageAuthentication | undefined {
+function mapAuthentication(
+  raw: Record<string, unknown> | undefined,
+): MessageAuthentication | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const auth: MessageAuthentication = {};
   if (raw.authservId !== undefined) auth.authservId = str(raw.authservId);
   if (raw.spf && typeof raw.spf === "object") {
     const spf = raw.spf as Record<string, unknown>;
-    auth.spf = { result: str(spf.result, "unknown"), domain: str(spf.domain) || undefined };
+    auth.spf = {
+      result: str(spf.result, "unknown"),
+      domain: str(spf.domain) || undefined,
+    };
   }
   if (Array.isArray(raw.dkim)) {
     auth.dkim = raw.dkim
-      .filter((d): d is Record<string, unknown> => typeof d === "object" && d !== null)
+      .filter(
+        (d): d is Record<string, unknown> =>
+          typeof d === "object" && d !== null,
+      )
       .map((d) => ({
         result: str(d.result, "unknown"),
         domain: str(d.domain) || undefined,
@@ -323,7 +365,10 @@ function mapAuthentication(raw: Record<string, unknown> | undefined): MessageAut
   }
   if (raw.dmarc && typeof raw.dmarc === "object") {
     const dmarc = raw.dmarc as Record<string, unknown>;
-    auth.dmarc = { result: str(dmarc.result, "unknown"), domain: str(dmarc.domain) || undefined };
+    auth.dmarc = {
+      result: str(dmarc.result, "unknown"),
+      domain: str(dmarc.domain) || undefined,
+    };
   }
   return auth;
 }
@@ -331,7 +376,9 @@ function mapAuthentication(raw: Record<string, unknown> | undefined): MessageAut
 function mapAttachments(raw: unknown): AttachmentInfo[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((a): a is Record<string, unknown> => typeof a === "object" && a !== null)
+    .filter(
+      (a): a is Record<string, unknown> => typeof a === "object" && a !== null,
+    )
     .map((a) => ({
       name: str(a.name ?? a.fileName ?? a.filename, "attachment"),
       size: typeof a.size === "number" && a.size > 0 ? a.size : undefined,
@@ -375,13 +422,16 @@ export function mapDetail(
     body: stripContentMarkers(str(raw.body)),
     bodyFormat,
     attachments: mapAttachments(raw.attachments),
-    authentication: mapAuthentication(raw.authentication as Record<string, unknown> | undefined),
+    authentication: mapAuthentication(
+      raw.authentication as Record<string, unknown> | undefined,
+    ),
     bodyTruncated: bool(raw.bodyTruncated),
     nextBodyOffset:
       typeof raw.nextBodyOffset === "number" && raw.nextBodyOffset > 0
         ? raw.nextBodyOffset
         : undefined,
-    bodyTotalChars: typeof raw.bodyTotalChars === "number" ? raw.bodyTotalChars : undefined,
+    bodyTotalChars:
+      typeof raw.bodyTotalChars === "number" ? raw.bodyTotalChars : undefined,
   };
 }
 
@@ -392,9 +442,18 @@ function mapDraftResult(data: Record<string, unknown>): DraftResult {
   if (!result.success) {
     throw new BackendError(str(data.error) || "The draft could not be saved.");
   }
-  if (typeof data.messageId === "string" && data.messageId) result.messageId = data.messageId;
-  if (typeof data.folderPath === "string" && data.folderPath) result.folderPath = data.folderPath;
-  for (const field of ["from", "to", "cc", "bcc", "subject", "warning"] as const) {
+  if (typeof data.messageId === "string" && data.messageId)
+    result.messageId = data.messageId;
+  if (typeof data.folderPath === "string" && data.folderPath)
+    result.folderPath = data.folderPath;
+  for (const field of [
+    "from",
+    "to",
+    "cc",
+    "bcc",
+    "subject",
+    "warning",
+  ] as const) {
     const value = data[field];
     if (typeof value === "string" && value) result[field] = value;
   }
@@ -418,10 +477,19 @@ function mapAddressBook(raw: Record<string, unknown>): AddressBook {
 function mapContactLine(value: unknown, typeFallback: string): ContactLine[] {
   if (!Array.isArray(value)) return [];
   return value
-    .filter((v): v is Record<string, unknown> => typeof v === "object" && v !== null)
+    .filter(
+      (v): v is Record<string, unknown> => typeof v === "object" && v !== null,
+    )
     .map((v) => ({
       type: str(v.type, typeFallback),
-      value: str(v.value ?? v.number ?? v.address ?? [v.street, v.city, v.postalCode, v.country].filter(Boolean).join(", ")),
+      value: str(
+        v.value ??
+          v.number ??
+          v.address ??
+          [v.street, v.city, v.postalCode, v.country]
+            .filter(Boolean)
+            .join(", "),
+      ),
     }))
     .filter((line) => line.value !== "");
 }
@@ -431,7 +499,11 @@ function mapContactSummary(raw: Record<string, unknown>): ContactSummary {
   return {
     id: str(raw.id),
     addressBookId: str(raw.addressBookId),
-    displayName: str(raw.displayName ?? [raw.firstName, raw.lastName].filter(Boolean).join(" "), "(unnamed)"),
+    displayName: str(
+      raw.displayName ??
+        [raw.firstName, raw.lastName].filter(Boolean).join(" "),
+      "(unnamed)",
+    ),
     email: str(raw.email) || emails[0]?.value || "",
     organization: str(raw.organization),
   };
@@ -453,13 +525,17 @@ function mapContactDetail(raw: Record<string, unknown>): ContactDetail {
   };
 }
 
-function mapCalendar(raw: Record<string, unknown>, index: number): CalendarInfo {
+function mapCalendar(
+  raw: Record<string, unknown>,
+  index: number,
+): CalendarInfo {
   return {
     id: str(raw.id),
     name: str(raw.name, "Calendar"),
     readOnly: bool(raw.readOnly),
     disabled: bool(raw.disabled),
-    supportsEvents: raw.supportsEvents === undefined ? true : bool(raw.supportsEvents),
+    supportsEvents:
+      raw.supportsEvents === undefined ? true : bool(raw.supportsEvents),
     supportsTasks: bool(raw.supportsTasks),
     colorIndex: index % ACCOUNT_PALETTE_SIZE,
   };
@@ -470,14 +546,20 @@ function mapEvent(raw: Record<string, unknown>): EventInfo {
   const end = str(raw.endDate ?? raw.end);
   const statusRaw = str(raw.status).toLowerCase();
   const status: EventInfo["status"] | undefined =
-    statusRaw === "tentative" || statusRaw === "confirmed" || statusRaw === "cancelled"
+    statusRaw === "tentative" ||
+    statusRaw === "confirmed" ||
+    statusRaw === "cancelled"
       ? (statusRaw as EventInfo["status"])
       : undefined;
   const showAsRaw = str(raw.showAs ?? raw.freeBusy).toLowerCase();
   const showAs: EventInfo["showAs"] | undefined =
-    showAsRaw === "busy" || showAsRaw === "free" ? (showAsRaw as EventInfo["showAs"]) : undefined;
+    showAsRaw === "busy" || showAsRaw === "free"
+      ? (showAsRaw as EventInfo["showAs"])
+      : undefined;
   const reminders = Array.isArray(raw.reminders)
-    ? raw.reminders.filter((r): r is number => typeof r === "number" && Number.isFinite(r))
+    ? raw.reminders.filter(
+        (r): r is number => typeof r === "number" && Number.isFinite(r),
+      )
     : undefined;
   return {
     id: str(raw.id),
@@ -487,7 +569,10 @@ function mapEvent(raw: Record<string, unknown>): EventInfo {
     startDate: start,
     endDate: end || start,
     // date-only (or midnight-to-midnight UTC) rows are all-day
-    allDay: raw.allDay === undefined ? /T00:00:00/.test(start) && start === end : bool(raw.allDay),
+    allDay:
+      raw.allDay === undefined
+        ? /T00:00:00/.test(start) && start === end
+        : bool(raw.allDay),
     location: stripContentMarkers(str(raw.location)),
     isRecurring: bool(raw.isRecurring),
     ...(status ? { status } : {}),
@@ -523,7 +608,9 @@ function mapTask(raw: Record<string, unknown>): TaskInfo {
  * not by comment discipline.
  */
 export function recentQueryArguments(now = Date.now()): string {
-  return new Date(Math.floor((now - 14 * 86_400_000) / 3_600_000) * 3_600_000).toISOString();
+  return new Date(
+    Math.floor((now - 14 * 86_400_000) / 3_600_000) * 3_600_000,
+  ).toISOString();
 }
 
 /** Floor an ISO instant to the hour — user ranges stay cache-stable within
@@ -537,8 +624,12 @@ export function floorToHour(iso: string): string {
 /** Map a DateRange onto the wire's startDate/endDate pair. "default" keeps
  *  the frozen 14-day formula; "all" omits both args (full-corpus walk);
  *  presets are computed from now and hour-floored. */
-export function dateRangeToArgs(range: DateRange, now = Date.now()): { startDate?: string; endDate?: string } {
-  if (range === "default" || range === undefined) return { startDate: recentQueryArguments(now) };
+export function dateRangeToArgs(
+  range: DateRange,
+  now = Date.now(),
+): { startDate?: string; endDate?: string } {
+  if (range === "default" || range === undefined)
+    return { startDate: recentQueryArguments(now) };
   if (range === "all") return {};
   const DAY = 86_400_000;
   if (range === "today") {
@@ -546,7 +637,10 @@ export function dateRangeToArgs(range: DateRange, now = Date.now()): { startDate
     start.setHours(0, 0, 0, 0);
     const end = new Date(now);
     end.setHours(23, 59, 59, 999);
-    return { startDate: floorToHour(start.toISOString()), endDate: floorToHour(end.toISOString()) };
+    return {
+      startDate: floorToHour(start.toISOString()),
+      endDate: floorToHour(end.toISOString()),
+    };
   }
   if (range === "7d" || range === "30d") {
     const days = range === "7d" ? 7 : 30;
@@ -579,7 +673,10 @@ export const TYPED_QUERY_MAX_DAYS = 365;
 
 /** The wide unscoped-typed-query bound, hour-floored. Pure + exported. */
 export function typedQueryStartDate(now = Date.now()): string {
-  return new Date(Math.floor((now - TYPED_QUERY_MAX_DAYS * 86_400_000) / 3_600_000) * 3_600_000).toISOString();
+  return new Date(
+    Math.floor((now - TYPED_QUERY_MAX_DAYS * 86_400_000) / 3_600_000) *
+      3_600_000,
+  ).toISOString();
 }
 
 /**
@@ -597,8 +694,14 @@ export function searchArgs(query: MessageQuery): Record<string, unknown> {
     offset: query.offset ?? 0,
   };
   const isDefaultView =
-    !query.text && !query.scopeFolder && !query.unreadOnly && !query.flaggedOnly &&
-    !query.searchBody && !query.tag && !query.attachmentName && !query.attachmentType &&
+    !query.text &&
+    !query.scopeFolder &&
+    !query.unreadOnly &&
+    !query.flaggedOnly &&
+    !query.searchBody &&
+    !query.tag &&
+    !query.attachmentName &&
+    !query.attachmentType &&
     !query.groupBy;
   const isGrouped = query.groupBy === "sender" || query.groupBy === "thread";
   // fields is not allowed with groupBy; explicit queries additionally ask
@@ -618,7 +721,8 @@ export function searchArgs(query: MessageQuery): Record<string, unknown> {
   if (query.attachmentName) {
     args.attachmentName = query.attachmentName;
   } else if (query.attachmentType) {
-    args.attachmentType = query.attachmentType === "pdf" ? "application/pdf" : "image/";
+    args.attachmentType =
+      query.attachmentType === "pdf" ? "application/pdf" : "image/";
   } else if (query.searchBody) {
     args.searchBody = true;
   }
@@ -641,7 +745,10 @@ export function searchArgs(query: MessageQuery): Record<string, unknown> {
 /** Map one grouped-search row (live capture, v0.26.1) onto a GroupRow.
  *  Sender rows: { sender, latestSubject, … }; thread rows:
  *  { subject, lastAuthor, … }. */
-function mapGroupRow(raw: Record<string, unknown>, kind: "sender" | "thread"): GroupRow {
+function mapGroupRow(
+  raw: Record<string, unknown>,
+  kind: "sender" | "thread",
+): GroupRow {
   return {
     kind,
     label: str(raw.sender ?? raw.subject, "(unknown)"),
@@ -656,9 +763,16 @@ function mapGroupRow(raw: Record<string, unknown>, kind: "sender" | "thread"): G
 }
 
 /** Sibling of mapSearchEnvelope for groupBy answers (WP 1.5). */
-function mapGroupEnvelope(data: Record<string, unknown>, fallbackLimit: number, kind: "sender" | "thread"): SearchResult {
+function mapGroupEnvelope(
+  data: Record<string, unknown>,
+  fallbackLimit: number,
+  kind: "sender" | "thread",
+): SearchResult {
   const rows = Array.isArray(data.groups)
-    ? data.groups.filter((g): g is Record<string, unknown> => typeof g === "object" && g !== null)
+    ? data.groups.filter(
+        (g): g is Record<string, unknown> =>
+          typeof g === "object" && g !== null,
+      )
     : [];
   const warning = str(data.warning) || undefined;
   const incomplete = data.incomplete === true ? true : undefined;
@@ -687,28 +801,32 @@ export function countArgs(query: MessageQuery): Record<string, unknown> {
     offset: 0,
     countOnly: true,
   };
-  for (
-    const key of [
-      "folderPath",
-      "unreadOnly",
-      "flaggedOnly",
-      "searchBody",
-      "startDate",
-      "endDate",
-      "tag",
-      "attachmentName",
-      "attachmentType",
-    ] as const
-  ) {
+  for (const key of [
+    "folderPath",
+    "unreadOnly",
+    "flaggedOnly",
+    "searchBody",
+    "startDate",
+    "endDate",
+    "tag",
+    "attachmentName",
+    "attachmentType",
+  ] as const) {
     if (base[key] !== undefined) args[key] = base[key];
   }
   return args;
 }
 
 /** Rows/envelope shared by searchMessages, getThread and bootstrap.recent. */
-function mapSearchEnvelope(data: Record<string, unknown>, fallbackLimit: number): SearchResult {
+function mapSearchEnvelope(
+  data: Record<string, unknown>,
+  fallbackLimit: number,
+): SearchResult {
   const rows = Array.isArray(data.messages)
-    ? data.messages.filter((m): m is Record<string, unknown> => typeof m === "object" && m !== null)
+    ? data.messages.filter(
+        (m): m is Record<string, unknown> =>
+          typeof m === "object" && m !== null,
+      )
     : [];
   const warning = str(data.warning) || undefined;
   const incomplete = data.incomplete === true ? true : undefined;
@@ -730,7 +848,9 @@ function mapSearchEnvelope(data: Record<string, unknown>, fallbackLimit: number)
  * the comma/space separated `<url>` forms and the List-Unsubscribe-Post
  * one-click declaration. Pure, exported — the mock uses it for parity.
  */
-export function parseUnsubscribeInfo(headers: string): UnsubscribeInfo | undefined {
+export function parseUnsubscribeInfo(
+  headers: string,
+): UnsubscribeInfo | undefined {
   if (!headers) return undefined;
   const unfold = headers.replace(/\r?\n[ \t]+/g, " ");
   const headerValue = (name: string): string | undefined => {
@@ -741,8 +861,10 @@ export function parseUnsubscribeInfo(headers: string): UnsubscribeInfo | undefin
   const post = headerValue("List-Unsubscribe-Post");
   if (!list && !post) return undefined;
   const info: UnsubscribeInfo = {};
-  if (post && /List-Unsubscribe\s*=\s*One-Click/i.test(post)) info.oneClick = true;
-  for (const match of list?.matchAll(/<(mailto:[^>]+|https?:\/\/[^>]+)>/gi) ?? []) {
+  if (post && /List-Unsubscribe\s*=\s*One-Click/i.test(post))
+    info.oneClick = true;
+  for (const match of list?.matchAll(/<(mailto:[^>]+|https?:\/\/[^>]+)>/gi) ??
+    []) {
     const url = match[1]!;
     if (/^mailto:/i.test(url)) info.mailto ??= url;
     else info.https ??= url;
@@ -775,12 +897,20 @@ function groupByFolder(items: MessageRef[]): Map<string, string[]> {
  *  trash (WP 7.2) is schema-exclusive with moveTo for the same reason.
  *  Exported pure for the seam tests (WP 4.1/7.2). */
 export function patchOf(patch: MessagePatch): Record<string, unknown> {
-  const tagsRequested = (patch.addTags?.length ?? 0) > 0 || (patch.removeTags?.length ?? 0) > 0;
+  const tagsRequested =
+    (patch.addTags?.length ?? 0) > 0 || (patch.removeTags?.length ?? 0) > 0;
   if (patch.moveTo !== undefined && patch.trash !== undefined) {
-    throw new BackendError("trash and moveTo are mutually exclusive — pick one destination.");
+    throw new BackendError(
+      "trash and moveTo are mutually exclusive — pick one destination.",
+    );
   }
-  if ((patch.moveTo !== undefined || patch.trash !== undefined) && tagsRequested) {
-    throw new BackendError("Tags and a move must not be combined in one call — apply them separately.");
+  if (
+    (patch.moveTo !== undefined || patch.trash !== undefined) &&
+    tagsRequested
+  ) {
+    throw new BackendError(
+      "Tags and a move must not be combined in one call — apply them separately.",
+    );
   }
   const args: Record<string, unknown> = {};
   if (patch.read !== undefined) args.read = patch.read;
@@ -800,7 +930,7 @@ const UPDATE_CHUNK = 50;
  * All three calls file into the identity's Drafts folder — never sent.
  * Bodies pass as HTML (isHtml: true): the editor's output is the draft's
  * content. saveDraft keeps its format once created, so a plain-text draft
- * edited here would keep text format — Talaria drafts are HTML from the
+ * edited here would keep text format — Letterfold drafts are HTML from the
  * first save, and updates carry keepQuote per call site (see below). */
 
 /** Recipient header for a field — undefined fields are omitted entirely
@@ -809,7 +939,9 @@ function recipientsHeader(recipients?: Recipient[]): string | undefined {
   if (recipients === undefined) return undefined;
   return recipients
     .filter((r) => r.email)
-    .map((r) => (r.name && r.name !== r.email ? `${r.name} <${r.email}>` : r.email))
+    .map((r) =>
+      r.name && r.name !== r.email ? `${r.name} <${r.email}>` : r.email,
+    )
     .join(", ");
 }
 
@@ -862,8 +994,15 @@ export function draftCallArgs(
   };
 }
 
-async function saveDraftCall(fields: DraftFields, draftId: string | undefined, keepQuote: boolean): Promise<DraftResult> {
-  const data = await call<Record<string, unknown>>("saveDraft", draftCallArgs(fields, draftId, keepQuote));
+async function saveDraftCall(
+  fields: DraftFields,
+  draftId: string | undefined,
+  keepQuote: boolean,
+): Promise<DraftResult> {
+  const data = await call<Record<string, unknown>>(
+    "saveDraft",
+    draftCallArgs(fields, draftId, keepQuote),
+  );
   return mapDraftResult(data);
 }
 
@@ -922,17 +1061,24 @@ export function emptyCallArgs(
   kind: string,
   accountId: string | undefined,
 ): { tool: "emptyTrash" | "emptyJunk"; args: Record<string, unknown> } {
-  const tool = kind === "trash" ? "emptyTrash" : kind === "junk" ? "emptyJunk" : null;
+  const tool =
+    kind === "trash" ? "emptyTrash" : kind === "junk" ? "emptyJunk" : null;
   if (!tool) {
     throw new BackendError("Only Trash or Junk can be emptied.");
   }
   if (!accountId) {
-    throw new BackendError("The folder's account could not be resolved — refusing to empty.");
+    throw new BackendError(
+      "The folder's account could not be resolved — refusing to empty.",
+    );
   }
   return { tool, args: { accountId } };
 }
 
-async function replyDraftCall(target: ComposeTarget, fields: DraftFields, replyAll: boolean): Promise<DraftResult> {
+async function replyDraftCall(
+  target: ComposeTarget,
+  fields: DraftFields,
+  replyAll: boolean,
+): Promise<DraftResult> {
   const data = await call<Record<string, unknown>>("replyToMessage", {
     messageId: target.id,
     folderPath: target.folderPath,
@@ -948,7 +1094,10 @@ async function replyDraftCall(target: ComposeTarget, fields: DraftFields, replyA
   return mapDraftResult(data);
 }
 
-async function forwardDraftCall(target: ComposeTarget, fields: DraftFields): Promise<DraftResult> {
+async function forwardDraftCall(
+  target: ComposeTarget,
+  fields: DraftFields,
+): Promise<DraftResult> {
   const data = await call<Record<string, unknown>>("forwardMessage", {
     messageId: target.id,
     folderPath: target.folderPath,
@@ -984,7 +1133,9 @@ export function createRealBackend(): MailBackend {
       ts: payload.ts,
       isHello: true,
       ...(typeof payload.pollMs === "number" ? { pollMs: payload.pollMs } : {}),
-      ...(payload.pollError !== undefined ? { pollError: payload.pollError } : {}),
+      ...(payload.pollError !== undefined
+        ? { pollError: payload.pollError }
+        : {}),
     };
   }
 
@@ -1014,7 +1165,9 @@ export function createRealBackend(): MailBackend {
           // first mail event). `isHello` lets the store skip the refresh
           // burst — a hello is not a change (Round-2 perf).
           try {
-            const payload = JSON.parse((event as MessageEvent).data) as MailEvent;
+            const payload = JSON.parse(
+              (event as MessageEvent).data,
+            ) as MailEvent;
             coordinator?.broadcastEvent("hello", payload);
             feedHello(payload);
           } catch {
@@ -1023,7 +1176,9 @@ export function createRealBackend(): MailBackend {
         });
         source.addEventListener("mail", (event) => {
           try {
-            const payload = JSON.parse((event as MessageEvent).data) as MailEvent;
+            const payload = JSON.parse(
+              (event as MessageEvent).data,
+            ) as MailEvent;
             coordinator?.broadcastEvent("mail", payload);
             feedMail(payload);
           } catch {
@@ -1084,7 +1239,10 @@ export function createRealBackend(): MailBackend {
    * copy of an IMAP message (owner-reported PDF download failure,
    * 2026-11-26) — that state can heal on its own, so the copy says so.
    */
-  async function pagedRawSource(id: string, folderPath: string): Promise<Uint8Array> {
+  async function pagedRawSource(
+    id: string,
+    folderPath: string,
+  ): Promise<Uint8Array> {
     const key = `${folderPath}\n${id}`;
     if (rawCache && rawCache.key === key) return rawCache.bytes;
     const chunks: string[] = [];
@@ -1104,10 +1262,17 @@ export function createRealBackend(): MailBackend {
         // markers; their TAG LETTERS are valid base64 alphabet, so they must be
         // unwrapped per page before stripping whitespace (learned live).
         chunks.push(
-          stripContentMarkers(str(data.rawSource ?? data.body)).replace(/\s+/g, ""),
+          stripContentMarkers(str(data.rawSource ?? data.body)).replace(
+            /\s+/g,
+            "",
+          ),
         );
-        const next = typeof data.nextBodyOffset === "number" ? data.nextBodyOffset : undefined;
-        if (!bool(data.bodyTruncated) || next === undefined || next <= offset) break;
+        const next =
+          typeof data.nextBodyOffset === "number"
+            ? data.nextBodyOffset
+            : undefined;
+        if (!bool(data.bodyTruncated) || next === undefined || next <= offset)
+          break;
         offset = next;
       }
     } catch (cause) {
@@ -1146,7 +1311,10 @@ export function createRealBackend(): MailBackend {
     async getPublicKey() {
       try {
         const response = await fetch("/push/public-key");
-        const payload = (await response.json()) as { ok?: boolean; publicKey?: string | null };
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          publicKey?: string | null;
+        };
         return payload.ok ? (payload.publicKey ?? null) : null;
       } catch {
         return null;
@@ -1171,7 +1339,8 @@ export function createRealBackend(): MailBackend {
       const key = await push.getPublicKey();
       if (!key) return "error";
       const permission = await Notification.requestPermission();
-      if (permission !== "granted") return permission === "denied" ? "denied" : "error";
+      if (permission !== "granted")
+        return permission === "denied" ? "denied" : "error";
       try {
         const registration = await navigator.serviceWorker.ready;
         const existing = await registration.pushManager.getSubscription();
@@ -1238,7 +1407,10 @@ export function createRealBackend(): MailBackend {
     async listAccounts() {
       const data = await call<unknown>("listAccounts");
       const list = Array.isArray(data)
-        ? data.filter((a): a is Record<string, unknown> => typeof a === "object" && a !== null)
+        ? data.filter(
+            (a): a is Record<string, unknown> =>
+              typeof a === "object" && a !== null,
+          )
         : [];
       return list.map((a, i) => mapAccount(a, i));
     },
@@ -1248,13 +1420,19 @@ export function createRealBackend(): MailBackend {
       if (accountId) args.accountId = accountId;
       const data = await call<unknown>("listFolders", args);
       const list = Array.isArray(data)
-        ? data.filter((f): f is Record<string, unknown> => typeof f === "object" && f !== null)
+        ? data.filter(
+            (f): f is Record<string, unknown> =>
+              typeof f === "object" && f !== null,
+          )
         : [];
       return list.map(mapFolder);
     },
 
     async searchMessages(query: MessageQuery): Promise<SearchResult> {
-      const data = await call<Record<string, unknown>>("searchMessages", searchArgs(query));
+      const data = await call<Record<string, unknown>>(
+        "searchMessages",
+        searchArgs(query),
+      );
       if (query.groupBy === "sender" || query.groupBy === "thread") {
         return mapGroupEnvelope(data, query.maxResults ?? 50, query.groupBy);
       }
@@ -1267,8 +1445,13 @@ export function createRealBackend(): MailBackend {
      * `fields` is an invalid combo with it, so the builder is bypassed
      * here deliberately.
      */
-    async countMessages(query: MessageQuery): Promise<{ count: number; incomplete: boolean }> {
-      const data = await call<Record<string, unknown>>("searchMessages", countArgs(query));
+    async countMessages(
+      query: MessageQuery,
+    ): Promise<{ count: number; incomplete: boolean }> {
+      const data = await call<Record<string, unknown>>(
+        "searchMessages",
+        countArgs(query),
+      );
       return { count: num(data.count), incomplete: data.incomplete === true };
     },
 
@@ -1284,7 +1467,10 @@ export function createRealBackend(): MailBackend {
       };
       if (query.daysBack) args.daysBack = query.daysBack;
       if (query.unreadOnly) args.unreadOnly = true;
-      const data = await call<Record<string, unknown>>("getRecentMessages", args);
+      const data = await call<Record<string, unknown>>(
+        "getRecentMessages",
+        args,
+      );
       return mapSearchEnvelope(data, query.maxResults ?? 50);
     },
 
@@ -1306,29 +1492,50 @@ export function createRealBackend(): MailBackend {
         throw new BackendError(SESSION_ERROR_TEXT, false, "session");
       }
       if (response.status === 502 || response.status === 503) {
-        throw new BackendError("The sidecar cannot reach Thunderbird right now.", true);
+        throw new BackendError(
+          "The sidecar cannot reach Thunderbird right now.",
+          true,
+        );
       }
       let payload: Record<string, unknown>;
       try {
         payload = (await response.json()) as Record<string, unknown>;
       } catch {
-        throw new BackendError(`Bootstrap answered HTTP ${response.status} with no JSON.`, true);
+        throw new BackendError(
+          `Bootstrap answered HTTP ${response.status} with no JSON.`,
+          true,
+        );
       }
       if (!payload.ok) {
-        throw new BackendError(str(payload.error) || "The bootstrap call failed on the sidecar.");
+        throw new BackendError(
+          str(payload.error) || "The bootstrap call failed on the sidecar.",
+        );
       }
       const list = (value: unknown): Record<string, unknown>[] =>
         Array.isArray(value)
-          ? value.filter((v): v is Record<string, unknown> => typeof v === "object" && v !== null)
+          ? value.filter(
+              (v): v is Record<string, unknown> =>
+                typeof v === "object" && v !== null,
+            )
           : [];
-      const recent = payload.recent && typeof payload.recent === "object"
-        ? mapSearchEnvelope(payload.recent as Record<string, unknown>, 50)
-        : { messages: [], totalMatches: 0, offset: 0, limit: 50, hasMore: false };
+      const recent =
+        payload.recent && typeof payload.recent === "object"
+          ? mapSearchEnvelope(payload.recent as Record<string, unknown>, 50)
+          : {
+              messages: [],
+              totalMatches: 0,
+              offset: 0,
+              limit: 50,
+              hasMore: false,
+            };
       return {
         accounts: list(payload.accounts).map((a, i) => mapAccount(a, i)),
         folders: list(payload.folders).map(mapFolder),
         recent,
-        unread: typeof payload.unread === "number" && Number.isFinite(payload.unread) ? payload.unread : null,
+        unread:
+          typeof payload.unread === "number" && Number.isFinite(payload.unread)
+            ? payload.unread
+            : null,
         generatedAt: str(payload.generatedAt, new Date().toISOString()),
       };
     },
@@ -1375,7 +1582,10 @@ export function createRealBackend(): MailBackend {
       for (let i = 0; i < items.length; i += 10) {
         const slice = items.slice(i, i + 10);
         const data = await call<Record<string, unknown>>("getMessages", {
-          messages: slice.map((item) => ({ messageId: item.id, folderPath: item.folderPath })),
+          messages: slice.map((item) => ({
+            messageId: item.id,
+            folderPath: item.folderPath,
+          })),
           bodyFormat: "markdown",
           maxBodyChars: 60_000,
         });
@@ -1401,7 +1611,8 @@ export function createRealBackend(): MailBackend {
           return {
             text: stripContentMarkers(str(cached.body)),
             nextBodyOffset:
-              typeof cached.nextBodyOffset === "number" && cached.nextBodyOffset > offset
+              typeof cached.nextBodyOffset === "number" &&
+              cached.nextBodyOffset > offset
                 ? cached.nextBodyOffset
                 : undefined,
             bodyTruncated: bool(cached.bodyTruncated),
@@ -1418,7 +1629,8 @@ export function createRealBackend(): MailBackend {
       return {
         text: stripContentMarkers(str(data.body)),
         nextBodyOffset:
-          typeof data.nextBodyOffset === "number" && data.nextBodyOffset > offset
+          typeof data.nextBodyOffset === "number" &&
+          data.nextBodyOffset > offset
             ? data.nextBodyOffset
             : undefined,
         bodyTruncated: bool(data.bodyTruncated),
@@ -1438,15 +1650,21 @@ export function createRealBackend(): MailBackend {
         headersOnly: true,
       });
       const rows = Array.isArray(data?.messages) ? data.messages : [];
-      const row = rows.find((r) => typeof r === "object" && r !== null) as Record<string, unknown> | undefined;
-      if (!row) throw new BackendError("The headers of this record could not be read.");
+      const row = rows.find((r) => typeof r === "object" && r !== null) as
+        | Record<string, unknown>
+        | undefined;
+      if (!row)
+        throw new BackendError("The headers of this record could not be read.");
       return mapHeaders(row);
     },
 
     /** WP 2.1: the inline (cid:) images from the cached raw source — the
      *  raw is already paged and cached for attachments, so this costs no
      *  extra fetch for a mail opened after its neighbours. */
-    async getMessageInlineImages(id, folderPath): Promise<Record<string, Uint8Array>> {
+    async getMessageInlineImages(
+      id,
+      folderPath,
+    ): Promise<Record<string, Uint8Array>> {
       const raw = bytesToText(await pagedRawSource(id, folderPath));
       const images: Record<string, Uint8Array> = {};
       for (const part of parseMimeParts(raw)) {
@@ -1458,7 +1676,11 @@ export function createRealBackend(): MailBackend {
       return images;
     },
 
-    async getAttachment(id, folderPath, attachment): Promise<AttachmentPayload> {
+    async getAttachment(
+      id,
+      folderPath,
+      attachment,
+    ): Promise<AttachmentPayload> {
       const raw = bytesToText(await pagedRawSource(id, folderPath));
       const bytes = extractAttachment(raw, attachment.name);
       if (!bytes) {
@@ -1473,7 +1695,8 @@ export function createRealBackend(): MailBackend {
 
     async updateMessages(items, patch): Promise<UpdateResult> {
       const patchArgs = patchOf(patch);
-      if (Object.keys(patchArgs).length === 0) return { updated: 0, notFound: [] };
+      if (Object.keys(patchArgs).length === 0)
+        return { updated: 0, notFound: [] };
       let updated = 0;
       const notFound: string[] = [];
       let warning: string | undefined;
@@ -1493,7 +1716,11 @@ export function createRealBackend(): MailBackend {
           if (bool(data.success)) {
             updated += num(data.updated);
             if (Array.isArray(data.notFound)) {
-              notFound.push(...data.notFound.filter((n): n is string => typeof n === "string"));
+              notFound.push(
+                ...data.notFound.filter(
+                  (n): n is string => typeof n === "string",
+                ),
+              );
             }
             const warn = str(data.warning);
             if (warn) warning = warning ? `${warning} ${warn}` : warn;
@@ -1501,7 +1728,10 @@ export function createRealBackend(): MailBackend {
               if (!notFound.includes(id)) appliedIds.push(id);
             }
           } else {
-            failure = new BackendError(str(data.error) || `The update of ${chunk.length} message(s) failed.`);
+            failure = new BackendError(
+              str(data.error) ||
+                `The update of ${chunk.length} message(s) failed.`,
+            );
             break outer;
           }
         }
@@ -1518,7 +1748,9 @@ export function createRealBackend(): MailBackend {
         name,
       });
       if (!bool(data.success)) {
-        throw new BackendError(str(data.error) || "The folder could not be created.");
+        throw new BackendError(
+          str(data.error) || "The folder could not be created.",
+        );
       }
       return { name, path: typeof data.path === "string" ? data.path : null };
     },
@@ -1529,19 +1761,26 @@ export function createRealBackend(): MailBackend {
     async runFilters(folderPath): Promise<FilterRunResult> {
       const folders = await call<unknown>("listFolders", {});
       const list = Array.isArray(folders)
-        ? folders.filter((f): f is Record<string, unknown> => typeof f === "object" && f !== null)
+        ? folders.filter(
+            (f): f is Record<string, unknown> =>
+              typeof f === "object" && f !== null,
+          )
         : [];
       const accountId = list.find((f) => f.path === folderPath)?.accountId;
       if (typeof accountId !== "string" || !accountId) {
         throw new BackendError("The folder's account could not be determined.");
       }
-      const data = await call<Record<string, unknown>>("applyFilters", { accountId, folderPath });
+      const data = await call<Record<string, unknown>>("applyFilters", {
+        accountId,
+        folderPath,
+      });
       const skipped = Array.isArray(data.skipped)
         ? data.skipped.filter((s): s is string => typeof s === "string")
         : [];
       const warning = str(data.warning) || undefined;
       return {
-        ran: data.ran === undefined ? bool(data.success, true) : data.ran === true,
+        ran:
+          data.ran === undefined ? bool(data.success, true) : data.ran === true,
         ...(skipped.length > 0 ? { skipped } : {}),
         ...(warning ? { warning } : {}),
       };
@@ -1557,7 +1796,10 @@ export function createRealBackend(): MailBackend {
           ? (data as Record<string, unknown>).filters
           : [];
       return (rows as unknown[])
-        .filter((r): r is Record<string, unknown> => typeof r === "object" && r !== null)
+        .filter(
+          (r): r is Record<string, unknown> =>
+            typeof r === "object" && r !== null,
+        )
         .map((r) => {
           const asStrings = (value: unknown): string[] => {
             if (!Array.isArray(value)) return [];
@@ -1566,7 +1808,9 @@ export function createRealBackend(): MailBackend {
                 typeof entry === "string"
                   ? entry
                   : entry && typeof entry === "object"
-                    ? Object.values(entry as Record<string, unknown>).filter((v) => typeof v === "string").join(" ")
+                    ? Object.values(entry as Record<string, unknown>)
+                        .filter((v) => typeof v === "string")
+                        .join(" ")
                     : "",
               )
               .filter(Boolean);
@@ -1574,7 +1818,10 @@ export function createRealBackend(): MailBackend {
           return {
             name: str(r.name, "(unnamed rule)"),
             enabled: bool(r.enabled, true),
-            manual: /manually/i.test(str(r.manualRun ?? r.manual)) || r.manual === true || undefined,
+            manual:
+              /manually/i.test(str(r.manualRun ?? r.manual)) ||
+              r.manual === true ||
+              undefined,
             conditions: asStrings(r.conditions ?? r.conditionList),
             actions: asStrings(r.actions ?? r.actionList),
           };
@@ -1601,7 +1848,10 @@ export function createRealBackend(): MailBackend {
     async listSavedSearches(): Promise<Folder[]> {
       const data = await call<unknown>("listFolders", { savedSearches: true });
       const list = Array.isArray(data)
-        ? data.filter((f): f is Record<string, unknown> => typeof f === "object" && f !== null)
+        ? data.filter(
+            (f): f is Record<string, unknown> =>
+              typeof f === "object" && f !== null,
+          )
         : [];
       return list.map((raw) => ({
         ...mapFolder(raw),
@@ -1612,13 +1862,18 @@ export function createRealBackend(): MailBackend {
     /**
      * WP 3.2: create a saved search. The live schema (createFolder
      * savedSearch) requires searchFolderPaths + conditions; the minimal
-     * Talaria template is ONE scope folder + ONE "subject contains"
+     * Letterfold template is ONE scope folder + ONE "subject contains"
      * condition, mapped onto the addon's term shape. The parent folder is
      * the first scope path — where Thunderbird files the virtual folder.
      */
-    async createSavedSearch(name, scopePaths, conditions): Promise<CreateFolderResult> {
+    async createSavedSearch(
+      name,
+      scopePaths,
+      conditions,
+    ): Promise<CreateFolderResult> {
       const parentPath = scopePaths[0];
-      if (!parentPath) throw new BackendError("A saved search needs a folder to live under.");
+      if (!parentPath)
+        throw new BackendError("A saved search needs a folder to live under.");
       const data = await call<Record<string, unknown>>("createFolder", {
         parentFolderPath: parentPath,
         name,
@@ -1633,22 +1888,35 @@ export function createRealBackend(): MailBackend {
         },
       });
       if (!bool(data.success)) {
-        throw new BackendError(str(data.error) || "The saved search could not be created.");
+        throw new BackendError(
+          str(data.error) || "The saved search could not be created.",
+        );
       }
       return { name, path: typeof data.path === "string" ? data.path : null };
     },
 
     /* ---- W2 drafts composer (Round 3, Stage 3) ---- */
 
-    async saveDraft(fields: DraftFields, draftId?: string, keepQuote = true): Promise<DraftResult> {
+    async saveDraft(
+      fields: DraftFields,
+      draftId?: string,
+      keepQuote = true,
+    ): Promise<DraftResult> {
       return saveDraftCall(fields, draftId, keepQuote);
     },
 
-    async replyDraft(target: ComposeTarget, fields: DraftFields, replyAll: boolean): Promise<DraftResult> {
+    async replyDraft(
+      target: ComposeTarget,
+      fields: DraftFields,
+      replyAll: boolean,
+    ): Promise<DraftResult> {
       return replyDraftCall(target, fields, replyAll);
     },
 
-    async forwardDraft(target: ComposeTarget, fields: DraftFields): Promise<DraftResult> {
+    async forwardDraft(
+      target: ComposeTarget,
+      fields: DraftFields,
+    ): Promise<DraftResult> {
       return forwardDraftCall(target, fields);
     },
 
@@ -1669,11 +1937,16 @@ export function createRealBackend(): MailBackend {
         return false;
       }
       try {
-        const payload = (await response.json()) as { ok?: boolean; data?: { tools?: Array<{ name?: unknown }> } };
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          data?: { tools?: Array<{ name?: unknown }> };
+        };
         const names = (payload.data?.tools ?? [])
           .map((t) => (typeof t?.name === "string" ? t.name : ""))
           .filter(Boolean);
-        return ["saveDraft", "replyToMessage", "forwardMessage"].every((name) => names.includes(name));
+        return ["saveDraft", "replyToMessage", "forwardMessage"].every((name) =>
+          names.includes(name),
+        );
       } catch {
         return false;
       }
@@ -1694,16 +1967,23 @@ export function createRealBackend(): MailBackend {
       if (isAccessLoginResponse(response)) {
         throw new BackendError(SESSION_ERROR_TEXT, false, "session");
       }
-      const payload = (await response.json().catch(() => null)) as
-        | { ok?: boolean; data?: { tools?: Array<{ name?: unknown }> } }
-        | null;
+      const payload = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: { tools?: Array<{ name?: unknown }> };
+      } | null;
       const tools = (payload?.data?.tools ?? [])
         .map((t) => (typeof t?.name === "string" ? t.name : ""))
         .filter(Boolean);
-      const access = await call<Record<string, unknown>>("getAccountAccess", {});
+      const access = await call<Record<string, unknown>>(
+        "getAccountAccess",
+        {},
+      );
       const accounts = Array.isArray(access.accounts)
         ? access.accounts
-            .filter((a): a is Record<string, unknown> => typeof a === "object" && a !== null)
+            .filter(
+              (a): a is Record<string, unknown> =>
+                typeof a === "object" && a !== null,
+            )
             .map((a) => ({
               id: str(a.id),
               name: str(a.name),
@@ -1728,7 +2008,10 @@ export function createRealBackend(): MailBackend {
      * proper threading.
      */
     async sendMail(fields: SendFields): Promise<SendResult> {
-      const data = await call<Record<string, unknown>>("sendMail", sendCallArgs(fields));
+      const data = await call<Record<string, unknown>>(
+        "sendMail",
+        sendCallArgs(fields),
+      );
       const result: SendResult = { success: data.success === true };
       if (!result.success) {
         result.error = str(data.error) || "The send failed.";
@@ -1749,10 +2032,16 @@ export function createRealBackend(): MailBackend {
     async emptyFolder(folderPath): Promise<{ ok: boolean }> {
       const folders = await call<unknown>("listFolders", {});
       const list = Array.isArray(folders)
-        ? folders.filter((f): f is Record<string, unknown> => typeof f === "object" && f !== null)
+        ? folders.filter(
+            (f): f is Record<string, unknown> =>
+              typeof f === "object" && f !== null,
+          )
         : [];
       const found = list.find((f) => f.path === folderPath);
-      const { tool, args } = emptyCallArgs(str(found?.type), str(found?.accountId) || undefined);
+      const { tool, args } = emptyCallArgs(
+        str(found?.type),
+        str(found?.accountId) || undefined,
+      );
       const data = await call<Record<string, unknown>>(tool, args);
       return { ok: data.success === true || data.ok === true };
     },
@@ -1760,37 +2049,56 @@ export function createRealBackend(): MailBackend {
     async listAddressBooks() {
       const data = await call<unknown>("listAddressBooks");
       const list = Array.isArray(data)
-        ? data.filter((b): b is Record<string, unknown> => typeof b === "object" && b !== null)
+        ? data.filter(
+            (b): b is Record<string, unknown> =>
+              typeof b === "object" && b !== null,
+          )
         : [];
       return list.map(mapAddressBook);
     },
 
-    async searchContacts(query, offset = 0, addressBookId?: string): Promise<ContactSearchResult> {
-      const args: Record<string, unknown> = { query: query ?? "", maxResults: 50 };
+    async searchContacts(
+      query,
+      offset = 0,
+      addressBookId?: string,
+    ): Promise<ContactSearchResult> {
+      const args: Record<string, unknown> = {
+        query: query ?? "",
+        maxResults: 50,
+      };
       if (offset > 0) args.offset = offset;
       // WP 2.18: scope to one address book when the caller pins one (the
       // addon arg is `addressBookId`; the generic proxy passes it through).
       if (addressBookId) args.addressBookId = addressBookId;
       const data = await call<Record<string, unknown>>("searchContacts", args);
       const rows = Array.isArray(data.contacts)
-        ? data.contacts.filter((c): c is Record<string, unknown> => typeof c === "object" && c !== null)
+        ? data.contacts.filter(
+            (c): c is Record<string, unknown> =>
+              typeof c === "object" && c !== null,
+          )
         : [];
       return {
         contacts: rows.map(mapContactSummary),
         hasMore: bool(data.hasMore),
-        nextOffset: typeof data.nextOffset === "number" ? data.nextOffset : undefined,
+        nextOffset:
+          typeof data.nextOffset === "number" ? data.nextOffset : undefined,
       };
     },
 
     async getContact(id) {
-      const data = await call<Record<string, unknown>>("getContact", { contactId: id });
+      const data = await call<Record<string, unknown>>("getContact", {
+        contactId: id,
+      });
       return mapContactDetail(data);
     },
 
     async listCalendars() {
       const data = await call<unknown>("listCalendars");
       const list = Array.isArray(data)
-        ? data.filter((c): c is Record<string, unknown> => typeof c === "object" && c !== null)
+        ? data.filter(
+            (c): c is Record<string, unknown> =>
+              typeof c === "object" && c !== null,
+          )
         : [];
       return list.map((c, i) => mapCalendar(c, i));
     },
@@ -1802,7 +2110,10 @@ export function createRealBackend(): MailBackend {
         maxResults: 100,
       });
       const list = Array.isArray(data)
-        ? data.filter((e): e is Record<string, unknown> => typeof e === "object" && e !== null)
+        ? data.filter(
+            (e): e is Record<string, unknown> =>
+              typeof e === "object" && e !== null,
+          )
         : [];
       return list.map(mapEvent);
     },
@@ -1810,7 +2121,10 @@ export function createRealBackend(): MailBackend {
     async listTasks(): Promise<TaskInfo[]> {
       const data = await call<unknown>("listTasks", { maxResults: 200 });
       const list = Array.isArray(data)
-        ? data.filter((t): t is Record<string, unknown> => typeof t === "object" && t !== null)
+        ? data.filter(
+            (t): t is Record<string, unknown> =>
+              typeof t === "object" && t !== null,
+          )
         : [];
       return list.filter((t) => !bool(t.completed)).map(mapTask);
     },
@@ -1847,12 +2161,22 @@ export function createRealBackend(): MailBackend {
         if (!payload.ok) return null;
         const entries = Array.isArray(payload.entries)
           ? payload.entries
-              .filter((e): e is Record<string, unknown> => typeof e === "object" && e !== null)
-              .filter((e) => typeof e.tool === "string" && typeof e.ageMs === "number")
-              .map((e) => ({ tool: e.tool as string, ageMs: e.ageMs as number }))
+              .filter(
+                (e): e is Record<string, unknown> =>
+                  typeof e === "object" && e !== null,
+              )
+              .filter(
+                (e) =>
+                  typeof e.tool === "string" && typeof e.ageMs === "number",
+              )
+              .map((e) => ({
+                tool: e.tool as string,
+                ageMs: e.ageMs as number,
+              }))
           : [];
         return {
-          size: typeof payload.size === "number" ? payload.size : entries.length,
+          size:
+            typeof payload.size === "number" ? payload.size : entries.length,
           entries,
         };
       } catch {

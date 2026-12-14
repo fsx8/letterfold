@@ -5,11 +5,11 @@
 
 import { computed, ref } from "vue";
 import IconGlyph from "./IconGlyph.vue";
-import { ALL_THEMES, TALARIA_THEMES, THEME_GROUPS, themeEntry, type ThemeEntry } from "../theming";
+import { ALL_THEMES, LETTERFOLD_THEMES, THEME_GROUPS, themeEntry, type ThemeEntry } from "../theming";
 import { useSettingsStore } from "../stores/settings";
 
 /**
- * Review #17: the theme browser — "Identity" (System + the two Talaria
+ * Review #17: the theme browser — "Identity" (System + the two Letterfold
  * looks, large preview cards) and, beneath it, "Palettes" as a SEARCHABLE
  * list with swatch strips and a LIVE PREVIEW ON HOVER. Every component
  * speaks semantic tokens, so previewing is a one-attribute paint
@@ -27,18 +27,18 @@ const needle = ref("");
 /** Part 3: the 30+ palettes hide behind "More themes" — open by default
  *  only when the active theme already is one of them. */
 const palettesOpen = ref(
-  settings.themeId !== "system" && !TALARIA_THEMES.some((t) => t.id === settings.themeId),
+  settings.themeId !== "system" && !LETTERFOLD_THEMES.some((t) => t.id === settings.themeId),
 );
 
 const emit = defineEmits<{ picked: [] }>();
 
 const palettes = computed<ThemeEntry[]>(() =>
-  ALL_THEMES.filter((entry) => !TALARIA_THEMES.some((t) => t.id === entry.id)),
+  ALL_THEMES.filter((entry) => !LETTERFOLD_THEMES.some((t) => t.id === entry.id)),
 );
 
 const filteredGroups = computed(() => {
   const q = needle.value.trim().toLowerCase();
-  const groups = THEME_GROUPS.filter((group) => group.label !== "Talaria");
+  const groups = THEME_GROUPS.filter((group) => group.label !== "Letterfold");
   if (!q) return groups;
   return groups
     .map((group) => ({
@@ -82,7 +82,7 @@ function nameOf(id: string): string {
 
 <template>
   <div class="space-y-3">
-    <!-- Identity: System + the two Talaria looks, as preview cards -->
+    <!-- Identity: System + the two Letterfold looks, as preview cards -->
     <div class="grid gap-2" :class="dense ? 'grid-cols-1' : 'grid-cols-[repeat(auto-fill,minmax(170px,1fr))]'">
       <button
         type="button"
@@ -102,7 +102,7 @@ function nameOf(id: string): string {
       </button>
 
       <button
-        v-for="entry in TALARIA_THEMES"
+        v-for="entry in LETTERFOLD_THEMES"
         :key="entry.id"
         type="button"
         class="group flex items-center gap-2.5 rounded-field border px-2.5 py-2 text-left transition-colors"

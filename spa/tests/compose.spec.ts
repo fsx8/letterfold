@@ -1,11 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { useAccountsStore } from "../src/stores/accounts";
-import { useCapabilitiesStore } from "../src/stores/capabilities";
-import { forwardQuoteHtml, newestNonDraft, replyQuoteHtml, useComposeStore } from "../src/stores/compose";
-import { useMailStore } from "../src/stores/mail";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getBackend } from "../src/api";
 import type { Account, Folder, MessageSummary } from "../src/api/types";
+import { useAccountsStore } from "../src/stores/accounts";
+import { useCapabilitiesStore } from "../src/stores/capabilities";
+import {
+  forwardQuoteHtml,
+  newestNonDraft,
+  replyQuoteHtml,
+  useComposeStore,
+} from "../src/stores/compose";
+import { useMailStore } from "../src/stores/mail";
 
 /** Minimal account/folder seeds: the composer needs one visible identity
  *  with a Drafts-capable account in the rail. */
@@ -15,7 +20,14 @@ const account: Account = {
   email: "ada@wernerstudio.example",
   type: "imap",
   colorIndex: 0,
-  identities: [{ id: "id1", email: "ada@wernerstudio.example", name: "Ada Werner", isDefault: true }],
+  identities: [
+    {
+      id: "id1",
+      email: "ada@wernerstudio.example",
+      name: "Ada Werner",
+      isDefault: true,
+    },
+  ],
   favorite: false,
 };
 
@@ -33,7 +45,11 @@ const folder = (path: string, kind: Folder["kind"], unread = 0): Folder => ({
 function seedAccount() {
   const accounts = useAccountsStore();
   accounts.applySnapshot([account], {
-    "acc-1": [folder("imap://ada@wernerstudio.example/INBOX", "inbox", 3), folder("imap://ada@wernerstudio.example/Drafts", "drafts"), folder("imap://ada@wernerstudio.example/Trash", "trash")],
+    "acc-1": [
+      folder("imap://ada@wernerstudio.example/INBOX", "inbox", 3),
+      folder("imap://ada@wernerstudio.example/Drafts", "drafts"),
+      folder("imap://ada@wernerstudio.example/Trash", "trash"),
+    ],
   });
   return accounts;
 }
@@ -80,12 +96,14 @@ describe("compose store — the honest close guard (review finding 3)", () => {
     const compose = await openComposer();
     const backend = getBackend();
     const slow = Promise.resolve(true);
-    const spy = vi
-      .spyOn(backend, "saveDraft")
-      .mockImplementation(async () => {
-        await new Promise((r) => setTimeout(r, 20));
-        return { success: true, messageId: "d-race", folderPath: "imap://ada@wernerstudio.example/Drafts" };
-      });
+    const spy = vi.spyOn(backend, "saveDraft").mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      return {
+        success: true,
+        messageId: "d-race",
+        folderPath: "imap://ada@wernerstudio.example/Drafts",
+      };
+    });
     void slow;
     compose.setBody("<p>race</p>");
     const inflight = compose.save({ manual: false }); // blur flush in flight
@@ -100,7 +118,9 @@ describe("compose store — the honest close guard (review finding 3)", () => {
   it("a REAL save failure asks honestly with closeReason saveFailed", async () => {
     const compose = await openComposer();
     const backend = getBackend();
-    const spy = vi.spyOn(backend, "saveDraft").mockRejectedValue(new Error("sidecar down"));
+    const spy = vi
+      .spyOn(backend, "saveDraft")
+      .mockRejectedValue(new Error("sidecar down"));
     compose.setBody("<p>unsaved</p>");
     await compose.attemptClose();
     expect(compose.confirm).toBe("close");
@@ -144,9 +164,13 @@ describe("compose store — the honest close guard (review finding 3)", () => {
       // paths — the send pipeline resolves the Trash via the store.
       const backend = getBackend();
       const accounts = useAccountsStore();
-      const [mockAccounts, mockFolders] = await Promise.all([backend.listAccounts(), backend.listFolders(null)]);
+      const [mockAccounts, mockFolders] = await Promise.all([
+        backend.listAccounts(),
+        backend.listFolders(null),
+      ]);
       const grouped: Record<string, Folder[]> = {};
-      for (const folder of mockFolders) (grouped[folder.accountId] ??= []).push(folder);
+      for (const folder of mockFolders)
+        (grouped[folder.accountId] ??= []).push(folder);
       accounts.applySnapshot(mockAccounts, grouped);
       // Force the probe ON (mirrors the Tier 3 server flip; the DEFAULT
       // mock probe never lists sendMail).
@@ -172,7 +196,9 @@ describe("compose store — the honest close guard (review finding 3)", () => {
       compose.subject = "Send pipeline round-trip";
       compose.setBody("<p>Sent from the pipeline test.</p>");
       const backend = getBackend();
-      const draftsBefore = await backend.searchMessages({ text: "Send pipeline round-trip" });
+      const draftsBefore = await backend.searchMessages({
+        text: "Send pipeline round-trip",
+      });
       const sentSpy = vi.spyOn(backend, "sendMail");
       expect(await compose.send()).toBe(true);
       expect(sentSpy).toHaveBeenCalledTimes(1);
@@ -180,12 +206,19 @@ describe("compose store — the honest close guard (review finding 3)", () => {
       // The redundant draft was filed to Trash (the move rides the write
       // queue — settle before reading server truth).
       await useMailStore().whenWritesSettle();
-      const trash = (await backend.listFolders(null)).find((f) => f.kind === "trash")!;
-      const trashRows = await backend.searchMessages({ text: "Send pipeline round-trip", scopeFolder: trash.path });
+      const trash = (await backend.listFolders(null)).find(
+        (f) => f.kind === "trash",
+      )!;
+      const trashRows = await backend.searchMessages({
+        text: "Send pipeline round-trip",
+        scopeFolder: trash.path,
+      });
       expect(trashRows.totalMatches).toBe(draftsBefore.totalMatches + 1);
       // The marginalia says Sent.
       const { useToastStore } = await import("../src/stores/toast");
-      expect(useToastStore().items.some((t) => (t.text ?? "").startsWith("Sent ·"))).toBe(true);
+      expect(
+        useToastStore().items.some((t) => (t.text ?? "").startsWith("Sent ·")),
+      ).toBe(true);
       sentSpy.mockRestore();
     });
 
@@ -203,7 +236,9 @@ describe("compose store — the honest close guard (review finding 3)", () => {
     it("a save failure before send aborts the pipeline honestly", async () => {
       const compose = await openSendableComposer();
       const backend = getBackend();
-      vi.spyOn(backend, "saveDraft").mockRejectedValue(new Error("sidecar down"));
+      vi.spyOn(backend, "saveDraft").mockRejectedValue(
+        new Error("sidecar down"),
+      );
       compose.subject = "Never sent";
       compose.setBody("<p>x</p>");
       expect(await compose.send()).toBe(false);
@@ -227,10 +262,16 @@ describe("composer attachments (WP 5.1)", () => {
 
   it("fields() carries a non-empty attachment list (and omits an empty one)", async () => {
     const compose = await openComposer();
-    const ok = await compose.addAttachments([new File([new Uint8Array(1024)], "brief.pdf", { type: "application/pdf" })]);
+    const ok = await compose.addAttachments([
+      new File([new Uint8Array(1024)], "brief.pdf", {
+        type: "application/pdf",
+      }),
+    ]);
     expect(ok).toBe(true);
     expect(compose.fields().attachments?.[0]?.name).toBe("brief.pdf");
-    expect(compose.fields().attachments?.[0]?.content.length).toBeGreaterThan(0);
+    expect(compose.fields().attachments?.[0]?.content.length).toBeGreaterThan(
+      0,
+    );
     expect(compose.dirty).toBe(true);
     compose.removeAttachment("brief.pdf");
     expect(compose.fields().attachments).toBeUndefined();
@@ -238,8 +279,12 @@ describe("composer attachments (WP 5.1)", () => {
 
   it("refuses a list over the 20 MB total cap, honestly", async () => {
     const compose = await openComposer();
-    const big = new File([new Uint8Array(11 * 1024 * 1024)], "big.bin", { type: "application/octet-stream" });
-    const second = new File([new Uint8Array(11 * 1024 * 1024)], "big2.bin", { type: "application/octet-stream" });
+    const big = new File([new Uint8Array(11 * 1024 * 1024)], "big.bin", {
+      type: "application/octet-stream",
+    });
+    const second = new File([new Uint8Array(11 * 1024 * 1024)], "big2.bin", {
+      type: "application/octet-stream",
+    });
     expect(await compose.addAttachments([big])).toBe(true);
     expect(await compose.addAttachments([second])).toBe(false); // refused
     expect(compose.attachments.length).toBe(1);
@@ -251,12 +296,16 @@ describe("composer attachments (WP 5.1)", () => {
       {
         subject: "S",
         body: "B",
-        attachments: [{ name: "a.pdf", contentType: "application/pdf", content: "QUJD" }],
+        attachments: [
+          { name: "a.pdf", contentType: "application/pdf", content: "QUJD" },
+        ],
       },
       "draft-1",
       true,
     );
-    expect(args.attachments).toEqual([{ name: "a.pdf", contentType: "application/pdf", base64: "QUJD" }]);
+    expect(args.attachments).toEqual([
+      { name: "a.pdf", contentType: "application/pdf", base64: "QUJD" },
+    ]);
     expect(args.keepAttachments).toBe(false);
     // An update WITHOUT attachments keeps the draft's own set.
     const keeping = draftCallArgs({ subject: "S", body: "B" }, "draft-1", true);
@@ -268,11 +317,16 @@ describe("composer attachments (WP 5.1)", () => {
     const { sendCallArgs } = await import("../src/api/real-backend");
     const args = sendCallArgs({
       from: "self@example.test",
-      to: [{ name: "", email: "a@example.test" }, { name: "", email: "b@example.test" }],
+      to: [
+        { name: "", email: "a@example.test" },
+        { name: "", email: "b@example.test" },
+      ],
       cc: [{ name: "", email: "c@example.test" }],
       subject: "S",
       body: "<p>B</p>",
-      attachments: [{ name: "a.pdf", contentType: "application/pdf", content: "QUJD" }],
+      attachments: [
+        { name: "a.pdf", contentType: "application/pdf", content: "QUJD" },
+      ],
     });
     // Confirmed live schema (Tier 3 flip, 2026-11-25): skipReview defaults
     // FALSE — which opens Thunderbird's compose window on the host — so
@@ -285,20 +339,31 @@ describe("composer attachments (WP 5.1)", () => {
     expect(args.bcc).toBeUndefined();
     expect(args.subject).toBe("S");
     expect(args.from).toBe("self@example.test");
-    expect(args.attachments).toEqual([{ name: "a.pdf", contentType: "application/pdf", base64: "QUJD" }]);
+    expect(args.attachments).toEqual([
+      { name: "a.pdf", contentType: "application/pdf", base64: "QUJD" },
+    ]);
     // Minimal fields: only the required pair plus the two flags.
     const minimal = sendCallArgs({ subject: "S", body: "B" });
-    expect(Object.keys(minimal).sort()).toEqual(["body", "isHtml", "skipReview", "subject"]);
+    expect(Object.keys(minimal).sort()).toEqual([
+      "body",
+      "isHtml",
+      "skipReview",
+      "subject",
+    ]);
   });
 
   it("the mock stores attachments on the draft and lists them on reopen", async () => {
     const compose = await openComposer();
     compose.subject = "Attachment round-trip";
-    await compose.addAttachments([new File([new Uint8Array(2048)], "demo.txt", { type: "text/plain" })]);
+    await compose.addAttachments([
+      new File([new Uint8Array(2048)], "demo.txt", { type: "text/plain" }),
+    ]);
     await compose.save({ manual: false });
     const id = compose.draftId!;
     const backend = getBackend();
-    const draftsPath = backend.listFolders(null).then ? (await backend.listFolders(null)).find((f) => f.kind === "drafts")!.path : "";
+    const draftsPath = backend.listFolders(null).then
+      ? (await backend.listFolders(null)).find((f) => f.kind === "drafts")!.path
+      : "";
     const detail = await backend.getMessage(id, draftsPath);
     expect(detail.attachments.map((a) => a.name)).toContain("demo.txt");
   });
@@ -325,8 +390,10 @@ describe("the composer sanitizer (WP 5.2)", () => {
 
   it("strips a data: href (the image policy never widens anchors)", async () => {
     const { sanitizeComposerBody } = await import("../src/stores/compose");
-    const out = sanitizeComposerBody('<a href="data:text/html;base64,PHNjcmlwdD4=">sneaky</a>');
-    expect(out).not.toContain("href=\"data:");
+    const out = sanitizeComposerBody(
+      '<a href="data:text/html;base64,PHNjcmlwdD4=">sneaky</a>',
+    );
+    expect(out).not.toContain('href="data:');
   });
 });
 
@@ -355,14 +422,20 @@ describe("plain-text mode (WP 5.3)", () => {
     await compose.save({ manual: false });
     const id = compose.draftId!;
     const backend = getBackend();
-    const draftsPath = (await backend.listFolders(null)).find((f) => f.kind === "drafts")!.path;
+    const draftsPath = (await backend.listFolders(null)).find(
+      (f) => f.kind === "drafts",
+    )!.path;
     const detail = await backend.getMessage(id, draftsPath);
     expect(detail.bodyFormat).toBe("text");
     expect(detail.body).toBe("Just text — no markup at all.");
     // Reopen: the store reads the format back (locked, draftId set).
     const accounts = useAccountsStore();
     accounts.applySnapshot([account], {
-      "acc-1": [folder("imap://ada@wernerstudio.example/INBOX", "inbox"), folder("imap://ada@wernerstudio.example/Drafts", "drafts"), folder("imap://ada@wernerstudio.example/Trash", "trash")],
+      "acc-1": [
+        folder("imap://ada@wernerstudio.example/INBOX", "inbox"),
+        folder("imap://ada@wernerstudio.example/Drafts", "drafts"),
+        folder("imap://ada@wernerstudio.example/Trash", "trash"),
+      ],
     });
     const mail = useMailStore();
     mail.messages = [
@@ -387,15 +460,25 @@ describe("plain-text mode (WP 5.3)", () => {
 
   it("the wire builder never sends isHtml on a plain update", async () => {
     const { draftCallArgs } = await import("../src/api/real-backend");
-    const args = draftCallArgs({ body: "plain text", isHtml: undefined }, "draft-9", true);
+    const args = draftCallArgs(
+      { body: "plain text", isHtml: undefined },
+      "draft-9",
+      true,
+    );
     expect(args.isHtml).toBeUndefined();
-    const html = draftCallArgs({ body: "<p>rich</p>", isHtml: true }, "draft-9", true);
+    const html = draftCallArgs(
+      { body: "<p>rich</p>", isHtml: true },
+      "draft-9",
+      true,
+    );
     expect(html.isHtml).toBe(true);
   });
 });
 
 describe("quote fidelity (review fix: raw ISO dates + raw markdown in quotes)", () => {
-  const detail = (overrides: Partial<Parameters<typeof forwardQuoteHtml>[0]> = {}) => ({
+  const detail = (
+    overrides: Partial<Parameters<typeof forwardQuoteHtml>[0]> = {},
+  ) => ({
     author: "Mareike Sander <mareike@sander-bauhaus.example>",
     date: "2026-11-25T14:32:00Z",
     subject: "Logo refresh",
@@ -415,14 +498,21 @@ describe("quote fidelity (review fix: raw ISO dates + raw markdown in quotes)", 
   });
 
   it("an HTML body passes its sanitized markup through", () => {
-    const html = replyQuoteHtml(detail({ body: "<p>Keep <strong>this</strong></p><script>alert(1)</script>" }));
+    const html = replyQuoteHtml(
+      detail({
+        body: "<p>Keep <strong>this</strong></p><script>alert(1)</script>",
+      }),
+    );
     expect(html).toContain("<blockquote>");
     expect(html).not.toContain("<script");
   });
 
   it("a markdown body is quoted as ESCAPED TEXT — no raw `**` source interpreted as HTML", () => {
     const html = replyQuoteHtml(
-      detail({ body: "**bold** stays literal\nsecond line <em>not markup</em>", bodyFormat: "markdown" }),
+      detail({
+        body: "**bold** stays literal\nsecond line <em>not markup</em>",
+        bodyFormat: "markdown",
+      }),
     );
     // the literal source characters survive (escaped), never become markup
     expect(html).toContain("**bold** stays literal");
@@ -433,7 +523,9 @@ describe("quote fidelity (review fix: raw ISO dates + raw markdown in quotes)", 
   });
 
   it("a plain-text body quotes the same way (escaped, br-joined)", () => {
-    const html = forwardQuoteHtml(detail({ body: "Line one.\nLine two.", bodyFormat: "text" }));
+    const html = forwardQuoteHtml(
+      detail({ body: "Line one.\nLine two.", bodyFormat: "text" }),
+    );
     expect(html).toContain("Line one.<br />Line two.");
     expect(html).toContain("-------- Original Message --------");
   });
@@ -460,9 +552,13 @@ describe("send() cleanup (review fix: a filing failure must not un-send)", () =>
     const compose = useComposeStore();
     const backend = getBackend();
     const accounts = useAccountsStore();
-    const [mockAccounts, mockFolders] = await Promise.all([backend.listAccounts(), backend.listFolders(null)]);
+    const [mockAccounts, mockFolders] = await Promise.all([
+      backend.listAccounts(),
+      backend.listFolders(null),
+    ]);
     const grouped: Record<string, Folder[]> = {};
-    for (const folder of mockFolders) (grouped[folder.accountId] ??= []).push(folder);
+    for (const folder of mockFolders)
+      (grouped[folder.accountId] ??= []).push(folder);
     accounts.applySnapshot(mockAccounts, grouped);
     const caps = useCapabilitiesStore();
     const report = await backend.getCapabilityReport!();
@@ -489,15 +585,27 @@ describe("send() cleanup (review fix: a filing failure must not un-send)", () =>
     const { useToastStore } = await import("../src/stores/toast");
     const toast = useToastStore();
     expect(await compose.send()).toBe(true); // the send itself succeeded
-    expect(toast.items.some((t) => (t.text ?? "").includes("Sent — filing the draft copy failed"))).toBe(true);
+    expect(
+      toast.items.some((t) =>
+        (t.text ?? "").includes("Sent — filing the draft copy failed"),
+      ),
+    ).toBe(true);
     // The generic send-failure surface never fired.
-    expect(toast.items.some((t) => /The send failed\./.test(t.text ?? ""))).toBe(false);
-    expect(toast.items.some((t) => /could not be saved/.test(t.text ?? ""))).toBe(false);
+    expect(
+      toast.items.some((t) => /The send failed\./.test(t.text ?? "")),
+    ).toBe(false);
+    expect(
+      toast.items.some((t) => /could not be saved/.test(t.text ?? "")),
+    ).toBe(false);
   });
 });
 
 describe("newestNonDraft (WP 2.6)", () => {
-  const row = (id: string, date: string, folderPath: string): MessageSummary => ({
+  const row = (
+    id: string,
+    date: string,
+    folderPath: string,
+  ): MessageSummary => ({
     id,
     folderPath,
     subject: `S ${id}`,
@@ -545,12 +653,19 @@ describe("compose store — the draft-conflict probe (WP 2.17)", () => {
     const compose = useComposeStore();
     await compose.probeCapability();
     const created = await backend.saveDraft!(
-      { from: "ada@wernerstudio.example", subject: "Conflict probe", body: "<p>first</p>", isHtml: true },
+      {
+        from: "ada@wernerstudio.example",
+        subject: "Conflict probe",
+        body: "<p>first</p>",
+        isHtml: true,
+      },
       undefined,
       false,
     );
     const id = created.messageId!;
-    const draftsPath = (await backend.listFolders(null)).find((f) => f.kind === "drafts")!.path;
+    const draftsPath = (await backend.listFolders(null)).find(
+      (f) => f.kind === "drafts",
+    )!.path;
     const summary: MessageSummary = {
       id,
       folderPath: draftsPath,
@@ -576,74 +691,110 @@ describe("compose store — the draft-conflict probe (WP 2.17)", () => {
     return { compose, backend, id, draftsPath };
   }
 
-  it("openDraft records the server baseline; a successful save refreshes it", { timeout: 20_000 }, async () => {
-    const { compose, backend, id, draftsPath } = await openDraftSheet();
-    expect(compose.serverSnapshot?.subject).toBe("Conflict probe");
-    expect(compose.serverSnapshot?.body).toContain("first");
-    compose.setBody("<p>second</p>");
-    const wrote = await compose.save({ manual: true });
-    expect(wrote).toBe(true);
-    expect(compose.serverSnapshot?.body).toContain("second");
-    const stored = await backend.getMessage(id, draftsPath);
-    expect(stored.body).toContain("second");
-  });
+  it(
+    "openDraft records the server baseline; a successful save refreshes it",
+    { timeout: 20_000 },
+    async () => {
+      const { compose, backend, id, draftsPath } = await openDraftSheet();
+      expect(compose.serverSnapshot?.subject).toBe("Conflict probe");
+      expect(compose.serverSnapshot?.body).toContain("first");
+      compose.setBody("<p>second</p>");
+      const wrote = await compose.save({ manual: true });
+      expect(wrote).toBe(true);
+      expect(compose.serverSnapshot?.body).toContain("second");
+      const stored = await backend.getMessage(id, draftsPath);
+      expect(stored.body).toContain("second");
+    },
+  );
 
-  it("a drifted server copy raises the conflict and blocks the autosave write", { timeout: 20_000 }, async () => {
-    const { compose, backend, id, draftsPath } = await openDraftSheet();
-    compose.draftOpenedAt = Date.now() - 6_000; // past the fresh-sheet guard
-    // Thunderbird rewrites the same draft under our feet:
-    await backend.saveDraft!({ subject: "Conflict probe — TB edit", body: "<p>theirs</p>" }, id, false);
-    const saveSpy = vi.spyOn(backend, "saveDraft"); // watches OUR autosave only
-    compose.subject = "my version wins";
-    compose.setBody("<p>mine</p>");
-    const wrote = await compose.save({ manual: false });
-    expect(wrote).toBe(false);
-    expect(compose.confirm).toBe("conflict");
-    expect(saveSpy).not.toHaveBeenCalled(); // the write never crossed the seam
-    // Overwrite: one bypass, the pending save lands.
-    const overwrote = await compose.overwriteConflict();
-    expect(overwrote).toBe(true);
-    expect(compose.confirm).toBeNull();
-    const stored = await backend.getMessage(id, draftsPath);
-    expect(stored.subject).toBe("my version wins");
-  });
+  it(
+    "a drifted server copy raises the conflict and blocks the autosave write",
+    { timeout: 20_000 },
+    async () => {
+      const { compose, backend, id, draftsPath } = await openDraftSheet();
+      compose.draftOpenedAt = Date.now() - 6_000; // past the fresh-sheet guard
+      // Thunderbird rewrites the same draft under our feet:
+      await backend.saveDraft!(
+        { subject: "Conflict probe — TB edit", body: "<p>theirs</p>" },
+        id,
+        false,
+      );
+      const saveSpy = vi.spyOn(backend, "saveDraft"); // watches OUR autosave only
+      compose.subject = "my version wins";
+      compose.setBody("<p>mine</p>");
+      const wrote = await compose.save({ manual: false });
+      expect(wrote).toBe(false);
+      expect(compose.confirm).toBe("conflict");
+      expect(saveSpy).not.toHaveBeenCalled(); // the write never crossed the seam
+      // Overwrite: one bypass, the pending save lands.
+      const overwrote = await compose.overwriteConflict();
+      expect(overwrote).toBe(true);
+      expect(compose.confirm).toBeNull();
+      const stored = await backend.getMessage(id, draftsPath);
+      expect(stored.subject).toBe("my version wins");
+    },
+  );
 
-  it("Keep the Thunderbird version reloads the server copy, drops dirty, closes", { timeout: 20_000 }, async () => {
-    const { compose, backend, id, draftsPath } = await openDraftSheet();
-    compose.draftOpenedAt = Date.now() - 6_000;
-    await backend.saveDraft!({ subject: "Conflict probe — TB edit", body: "<p>theirs</p>" }, id, false);
-    compose.setBody("<p>mine</p>");
-    await compose.save({ manual: false });
-    expect(compose.confirm).toBe("conflict");
-    await compose.keepServerDraft();
-    expect(compose.open).toBe(false);
-    expect(compose.dirty).toBe(false);
-    // The stored copy is untouched — Thunderbird's version won.
-    const stored = await backend.getMessage(id, draftsPath);
-    expect(stored.subject).toBe("Conflict probe — TB edit");
-  });
+  it(
+    "Keep the Thunderbird version reloads the server copy, drops dirty, closes",
+    { timeout: 20_000 },
+    async () => {
+      const { compose, backend, id, draftsPath } = await openDraftSheet();
+      compose.draftOpenedAt = Date.now() - 6_000;
+      await backend.saveDraft!(
+        { subject: "Conflict probe — TB edit", body: "<p>theirs</p>" },
+        id,
+        false,
+      );
+      compose.setBody("<p>mine</p>");
+      await compose.save({ manual: false });
+      expect(compose.confirm).toBe("conflict");
+      await compose.keepServerDraft();
+      expect(compose.open).toBe(false);
+      expect(compose.dirty).toBe(false);
+      // The stored copy is untouched — Thunderbird's version won.
+      const stored = await backend.getMessage(id, draftsPath);
+      expect(stored.subject).toBe("Conflict probe — TB edit");
+    },
+  );
 
-  it("manual saves skip the probe (explicit intent)", { timeout: 20_000 }, async () => {
-    const { compose, backend } = await openDraftSheet();
-    compose.draftOpenedAt = Date.now() - 6_000;
-    await backend.saveDraft!({ subject: "Conflict probe — TB edit" }, compose.draftId!, false);
-    compose.setBody("<p>mine, deliberately</p>");
-    const wrote = await compose.save({ manual: true });
-    expect(wrote).toBe(true);
-    expect(compose.confirm).toBeNull();
-  });
+  it(
+    "manual saves skip the probe (explicit intent)",
+    { timeout: 20_000 },
+    async () => {
+      const { compose, backend } = await openDraftSheet();
+      compose.draftOpenedAt = Date.now() - 6_000;
+      await backend.saveDraft!(
+        { subject: "Conflict probe — TB edit" },
+        compose.draftId!,
+        false,
+      );
+      compose.setBody("<p>mine, deliberately</p>");
+      const wrote = await compose.save({ manual: true });
+      expect(wrote).toBe(true);
+      expect(compose.confirm).toBeNull();
+    },
+  );
 
-  it("a freshly opened sheet (<5s) skips the probe", { timeout: 20_000 }, async () => {
-    const { compose, backend } = await openDraftSheet();
-    await backend.saveDraft!({ subject: "Conflict probe — TB edit" }, compose.draftId!, false);
-    compose.setBody("<p>mine, too</p>");
-    // PIN the freshness premise: on a slow runner the openDraft awaits
-    // alone can exceed the 5s window, and the probe would legitimately
-    // run (raising the conflict) instead of being skipped. The test is
-    // about the SKIPP state, so freshness is set explicitly.
-    compose.draftOpenedAt = Date.now();
-    const wrote = await compose.save({ manual: false });
-    expect(wrote).toBe(true);
-    expect(compose.confirm).toBeNull();
-  });
+  it(
+    "a freshly opened sheet (<5s) skips the probe",
+    { timeout: 20_000 },
+    async () => {
+      const { compose, backend } = await openDraftSheet();
+      await backend.saveDraft!(
+        { subject: "Conflict probe — TB edit" },
+        compose.draftId!,
+        false,
+      );
+      compose.setBody("<p>mine, too</p>");
+      // PIN the freshness premise: on a slow runner the openDraft awaits
+      // alone can exceed the 5s window, and the probe would legitimately
+      // run (raising the conflict) instead of being skipped. The test is
+      // about the SKIPP state, so freshness is set explicitly.
+      compose.draftOpenedAt = Date.now();
+      const wrote = await compose.save({ manual: false });
+      expect(wrote).toBe(true);
+      expect(compose.confirm).toBeNull();
+    },
+  );
 });

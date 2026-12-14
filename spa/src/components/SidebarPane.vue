@@ -173,7 +173,7 @@ function onDrop(event: DragEvent, folder: Folder) {
   if (!canDrop(folder)) return;
   event.preventDefault();
   const raw =
-    event.dataTransfer?.getData("application/x-talaria-rows") || event.dataTransfer?.getData("text/plain");
+    event.dataTransfer?.getData("application/x-letterfold-rows") || event.dataTransfer?.getData("text/plain");
   if (!raw) return;
   let items: MessageRef[] = [];
   try {

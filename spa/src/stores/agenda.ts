@@ -23,8 +23,11 @@ export const AGENDA_MAX_WEEK_OFFSET = 8;
 export function weekStartOf(now = new Date()): Date {
   let firstDay = 1; // Monday
   try {
-    const locale = new Intl.Locale(Intl.DateTimeFormat().resolvedOptions().locale);
-    const weekInfo = (locale as unknown as { weekInfo?: { firstDay?: number } }).weekInfo;
+    const locale = new Intl.Locale(
+      Intl.DateTimeFormat().resolvedOptions().locale,
+    );
+    const weekInfo = (locale as unknown as { weekInfo?: { firstDay?: number } })
+      .weekInfo;
     if (typeof weekInfo?.firstDay === "number") firstDay = weekInfo.firstDay;
   } catch {
     /* keep the ISO Monday fallback */
@@ -62,10 +65,12 @@ export const useAgendaStore = defineStore("agenda", {
       return state.calendars.filter((c) => !c.disabled && c.supportsEvents);
     },
     calendarName(state) {
-      return (id: string): string => state.calendars.find((c) => c.id === id)?.name ?? "Calendar";
+      return (id: string): string =>
+        state.calendars.find((c) => c.id === id)?.name ?? "Calendar";
     },
     calendarColorIndex(state) {
-      return (id: string): number => state.calendars.find((c) => c.id === id)?.colorIndex ?? 5;
+      return (id: string): number =>
+        state.calendars.find((c) => c.id === id)?.colorIndex ?? 5;
     },
     openTaskCount(state): number {
       return state.tasks.length;
@@ -85,20 +90,29 @@ export const useAgendaStore = defineStore("agenda", {
      *  renders only at offset 0. */
     days(state): AgendaDay[] {
       const { start } = this.weekWindow;
-      const buckets = new Map<string, { events: EventInfo[]; isToday: boolean }>();
+      const buckets = new Map<
+        string,
+        { events: EventInfo[]; isToday: boolean }
+      >();
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       for (let i = 0; i < 7; i++) {
         const day = new Date(start.getTime() + i * DAY_MS);
         buckets.set(day.toDateString(), {
           events: [],
-          isToday: state.weekOffset === 0 && day.toDateString() === today.toDateString(),
+          isToday:
+            state.weekOffset === 0 &&
+            day.toDateString() === today.toDateString(),
         });
       }
       for (const event of state.events) {
         const date = new Date(event.startDate);
         if (Number.isNaN(date.getTime())) continue;
-        const key = new Date(date.getFullYear(), date.getMonth(), date.getDate()).toDateString();
+        const key = new Date(
+          date.getFullYear(),
+          date.getMonth(),
+          date.getDate(),
+        ).toDateString();
         const bucket = buckets.get(key);
         if (bucket) bucket.events.push(event);
       }
@@ -121,14 +135,18 @@ export const useAgendaStore = defineStore("agenda", {
       if (this.loading) return;
       // Refresh at most every five minutes (or on demand — every range
       // change forces, so the TTL never swallows a navigation).
-      if (!force && this.loadedAt && Date.now() - this.loadedAt < 5 * 60_000) return;
+      if (!force && this.loadedAt && Date.now() - this.loadedAt < 5 * 60_000)
+        return;
       this.loading = true;
       this.error = null;
       try {
         const { start, end } = this.weekWindow;
         const [calendars, events, tasks] = await Promise.all([
           backend.listCalendars(),
-          backend.listEvents({ start: start.toISOString(), end: end.toISOString() }),
+          backend.listEvents({
+            start: start.toISOString(),
+            end: end.toISOString(),
+          }),
           backend.listTasks(),
         ]);
         this.calendars = calendars;
@@ -137,7 +155,10 @@ export const useAgendaStore = defineStore("agenda", {
         this.tasks = tasks;
         this.loadedAt = Date.now();
       } catch (cause) {
-        this.error = cause instanceof Error ? cause.message : "The agenda could not be loaded.";
+        this.error =
+          cause instanceof Error
+            ? cause.message
+            : "The agenda could not be loaded.";
       } finally {
         this.loading = false;
       }

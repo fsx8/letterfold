@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it } from "vitest";
 import { useSettingsStore } from "../src/stores/settings";
 
 /** WP 2.22: the app-badge preference — the full settings-store pattern
@@ -29,10 +29,16 @@ describe("settings store — showAppBadge (WP 2.22)", () => {
   });
 
   it("a missing field answers the default (true); a defined non-boolean maps to false (house pattern)", () => {
-    localStorage.setItem("talaria.settings", JSON.stringify({ themeId: "system" }));
+    localStorage.setItem(
+      "letterfold.settings",
+      JSON.stringify({ themeId: "system" }),
+    );
     setActivePinia(createPinia());
     expect(useSettingsStore().showAppBadge).toBe(true);
-    localStorage.setItem("talaria.settings", JSON.stringify({ showAppBadge: "yes" }));
+    localStorage.setItem(
+      "letterfold.settings",
+      JSON.stringify({ showAppBadge: "yes" }),
+    );
     setActivePinia(createPinia());
     expect(useSettingsStore().showAppBadge).toBe(false);
   });

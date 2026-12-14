@@ -71,7 +71,9 @@ export function folderToken(path: string): string {
  *  store whenever the folder tree changes (boot, loadFolders). On a token
  *  collision the FIRST insertion wins — deterministic for a given folder
  *  order; the losing folder stays reachable by browsing, not by URL. */
-export function tokenMapFromFolders(folders: Iterable<{ path: string }>): Map<string, string> {
+export function tokenMapFromFolders(
+  folders: Iterable<{ path: string }>,
+): Map<string, string> {
   const map = new Map<string, string>();
   for (const folder of folders) {
     const token = folderToken(folder.path);
@@ -82,7 +84,10 @@ export function tokenMapFromFolders(folders: Iterable<{ path: string }>): Map<st
 
 /** Token → URI, or null on a miss (renamed/gone folder) — the caller falls
  *  back to All mail silently. */
-export function resolveFolderToken(map: Map<string, string>, token: string): string | null {
+export function resolveFolderToken(
+  map: Map<string, string>,
+  token: string,
+): string | null {
   return map.get(token) ?? null;
 }
 
@@ -140,10 +145,14 @@ export interface ParsedRoute {
  *  scheme) parses as the register root, never an error. */
 export function parseUrl(pathname: string, search: string): ParsedRoute {
   const q = new URLSearchParams(search).get("q");
-  if (pathname === "/contacts") return { view: "contacts", folderToken: null, messageId: null, q };
-  if (pathname === "/agenda") return { view: "agenda", folderToken: null, messageId: null, q };
-  if (pathname === "/settings") return { view: "settings", folderToken: null, messageId: null, q };
-  if (pathname === "/search") return { view: "mail", folderToken: null, messageId: null, q };
+  if (pathname === "/contacts")
+    return { view: "contacts", folderToken: null, messageId: null, q };
+  if (pathname === "/agenda")
+    return { view: "agenda", folderToken: null, messageId: null, q };
+  if (pathname === "/settings")
+    return { view: "settings", folderToken: null, messageId: null, q };
+  if (pathname === "/search")
+    return { view: "mail", folderToken: null, messageId: null, q };
   const match = pathname.match(/^\/f\/([0-9a-zA-Z]{1,8})(?:\/([^/]+))?$/);
   if (match) {
     return {
@@ -161,10 +170,16 @@ export function normalizeRouteState(value: unknown): RouteState | null {
   if (typeof value !== "object" || value === null) return null;
   const row = value as Partial<RouteState>;
   const out: RouteState = {};
-  if (row.view === "mail" || row.view === "contacts" || row.view === "agenda" || row.view === "settings") {
+  if (
+    row.view === "mail" ||
+    row.view === "contacts" ||
+    row.view === "agenda" ||
+    row.view === "settings"
+  ) {
     out.view = row.view;
   }
-  if (row.folderPath === null || typeof row.folderPath === "string") out.folderPath = row.folderPath;
+  if (row.folderPath === null || typeof row.folderPath === "string")
+    out.folderPath = row.folderPath;
   if (typeof row.messageId === "string") out.messageId = row.messageId;
   if (typeof row.q === "string") out.q = row.q;
   if (row.viaMessage === true) out.viaMessage = true;

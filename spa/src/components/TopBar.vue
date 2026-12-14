@@ -543,7 +543,7 @@ function toggleBodySearchFromMenu(event: Event) {
            rule. Hidden on phones: the row there is menu + search + gear. -->
       <div class="hidden flex-none items-center gap-2.5 md:flex lg:w-[var(--rail-width)]" aria-hidden="true">
         <LogoMark :size="26" />
-        <span class="text-[16px] font-bold tracking-tight">Talaria</span>
+        <span class="text-[16px] font-bold tracking-tight">Letterfold</span>
       </div>
 
       <!-- Compose carries no header button any more (2026-12-10): the
@@ -568,7 +568,7 @@ function toggleBodySearchFromMenu(event: Event) {
             class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-base-content/55"
           />
           <input
-            id="talaria-search"
+            id="letterfold-search"
             ref="searchInput"
             type="search"
             class="search-input grow min-w-0 bg-transparent pl-8 pr-1 text-[14px]"

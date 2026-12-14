@@ -1,4 +1,4 @@
-# Talaria — the sidecar + SPA in one image.
+# Letterfold — the sidecar + SPA in one image.
 #
 # Stage 1 builds the SPA (vue-tsc + vite) and the sidecar's production
 # dependencies. Both outputs are pure JS — architecture-independent — so
@@ -7,7 +7,7 @@
 # per-architecture and only copies files.
 #
 # Built and published by .github/workflows/docker.yml on every push to
-# main: ghcr.io/fsx8/talaria.
+# main: ghcr.io/fsx8/letterfold.
 #
 # The container shares Thunderbird's network namespace in deployment (see
 # sidecar/compose.example.yaml) so the commonpost addon stays loopback-only
@@ -19,11 +19,11 @@ FROM --platform=$BUILDPLATFORM node:26-slim AS build
 WORKDIR /app
 # Both packages are pnpm-managed (version pinned by each packageManager
 # field). Node 26 ships no corepack, so pnpm is installed directly.
-RUN npm install -g --no-fund --no-audit pnpm@12.23.0
-COPY spa/package.json spa/pnpm-lock.yaml spa/
+RUN npm install -g --no-fund --no-audit pnpm@12.29.0
+COPY spa/package.json spa/pnpm-lock.yaml spa/pnpm-workspace.yaml spa/
 RUN cd spa && pnpm install --frozen-lockfile
 COPY spa/ spa/
-# pnpm run build = vue-tsc --noEmit && vite build → ../sidecar/public
+# pnpm run build = vue-tsc --noEmit && vp build → ../sidecar/public
 RUN cd spa && pnpm run build
 # --prod keeps vite-plus (dev-only tooling) out of the image; pnpm's
 # symlinked node_modules layout is fully relative, so the plain COPY into
@@ -36,10 +36,10 @@ FROM node:26-slim
 WORKDIR /app
 # WP 4.7: the deployed image tag, surfaced by /api/health (docker.yml passes
 # the metadata-action version; a bare `docker build` can pass --build-arg).
-ARG TALARIA_IMAGE_TAG=dev
+ARG LETTERFOLD_IMAGE_TAG=dev
 ENV NODE_ENV=production \
-    TALARIA_PUBLIC_DIR=/app/public \
-    TALARIA_IMAGE_TAG=${TALARIA_IMAGE_TAG}
+    LETTERFOLD_PUBLIC_DIR=/app/public \
+    LETTERFOLD_IMAGE_TAG=${LETTERFOLD_IMAGE_TAG}
 COPY --from=build /app/sidecar/node_modules ./node_modules
 COPY sidecar/package.json ./package.json
 COPY sidecar/src ./src

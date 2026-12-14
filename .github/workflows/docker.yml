@@ -48,6 +48,6 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            TALARIA_IMAGE_TAG=${{ steps.meta.outputs.version }}
+            LETTERFOLD_IMAGE_TAG=${{ steps.meta.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

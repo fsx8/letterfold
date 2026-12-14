@@ -9,8 +9,8 @@
  * `messages → filterPage → groupedRegisterRows → virtualizer`.
  */
 
-import { parseAddress } from "./format";
 import type { MessageSummary } from "../api/types";
+import { parseAddress } from "./format";
 
 export interface QuickFilterState {
   /** Case-insensitive substring over the parsed sender name/email, the
@@ -27,17 +27,20 @@ export function quickFilterActive(state: QuickFilterState): boolean {
 
 /** The loaded page, narrowed. Pure — recomputed on every refresh, so SSE
  *  arrivals re-apply the filter without extra wiring. */
-export function filterPage(rows: MessageSummary[], state: QuickFilterState): MessageSummary[] {
+export function filterPage(
+  rows: MessageSummary[],
+  state: QuickFilterState,
+): MessageSummary[] {
   const needle = state.text.trim().toLowerCase();
   return rows.filter((row) => {
     if (state.withAttachments && row.hasAttachments !== true) return false;
     if (!needle) return true;
     const author = parseAddress(row.author);
     return (
-      author.name.toLowerCase().includes(needle)
-      || author.email.toLowerCase().includes(needle)
-      || row.subject.toLowerCase().includes(needle)
-      || row.preview.toLowerCase().includes(needle)
+      author.name.toLowerCase().includes(needle) ||
+      author.email.toLowerCase().includes(needle) ||
+      row.subject.toLowerCase().includes(needle) ||
+      row.preview.toLowerCase().includes(needle)
     );
   });
 }

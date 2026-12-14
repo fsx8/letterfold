@@ -25,7 +25,9 @@ export function focusablesIn(root: ParentNode): HTMLElement[] {
       "[tabindex]:not([tabindex='-1'])",
     ].join(", "),
   );
-  return [...nodes].filter((el) => el.offsetParent !== null || el === document.activeElement);
+  return [...nodes].filter(
+    (el) => el.offsetParent !== null || el === document.activeElement,
+  );
 }
 
 export interface FocusTrap {
@@ -47,7 +49,10 @@ export function createFocusTrap(): FocusTrap {
   return {
     engage(target: HTMLElement, initial?: HTMLElement | null) {
       root = target;
-      restoreTarget = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      restoreTarget =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
       if (initial) initial.focus();
     },
 

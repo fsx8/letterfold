@@ -302,7 +302,7 @@ const copiesLabel = computed(() => {
 
 /* ---- WP 2.6: the drag payload — the row alone, or the whole checked
  *  batch when the dragged row is itself checked (select mode). Carries
- *  MessageRef pairs as application/x-talaria-rows with a text/plain
+ *  MessageRef pairs as application/x-letterfold-rows with a text/plain
  *  fallback; the rail's drop targets resolve and gate them. ---- */
 function onDragstart(event: DragEvent) {
   if (!props.summary || ui.isPhone) return;
@@ -311,7 +311,7 @@ function onDragstart(event: DragEvent) {
     ? mail.checkedItems
     : [{ id: props.summary.id, folderPath: props.summary.folderPath }];
   const payload = JSON.stringify({ items });
-  event.dataTransfer?.setData("application/x-talaria-rows", payload);
+  event.dataTransfer?.setData("application/x-letterfold-rows", payload);
   event.dataTransfer?.setData("text/plain", payload);
   if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
 }

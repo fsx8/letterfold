@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { base64ToBytes, countRemoteImages, extractAttachment, extractPartByContentId, isTrackingPixel, parseMimeParts } from "../src/api/mime";
+import {
+  base64ToBytes,
+  countRemoteImages,
+  extractAttachment,
+  extractPartByContentId,
+  isTrackingPixel,
+  parseMimeParts,
+} from "../src/api/mime";
 
 /** A minimal RFC 822 message with one base64 attachment whose filename is
  *  RFC 2047 encoded — the client-side export/download path. */
@@ -90,7 +97,9 @@ describe("extractPartByContentId (WP 2.1)", () => {
   it("extracts by angle-bracket Content-ID from a cid: reference", () => {
     const bytes = extractPartByContentId(CID_RAW, "banner@demo.example");
     expect(bytes).not.toBeNull();
-    expect(Array.from(bytes!)).toEqual(Array.from(base64ToBytes("iVBORw0KGgo=")));
+    expect(Array.from(bytes!)).toEqual(
+      Array.from(base64ToBytes("iVBORw0KGgo=")),
+    );
   });
 
   it("matches bare (unbracketed) Content-IDs too", () => {

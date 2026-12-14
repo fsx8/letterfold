@@ -28,7 +28,7 @@ import { useMailStore } from "./mail";
  *  vitest seam pins these strings; copy drift breaks it. */
 export const SESSION_BANNER_TEXT =
   "Session expired — the access gate no longer admits this tab. " +
-  "Open Talaria in a new tab to sign in again; this register keeps its last known page.";
+  "Open Letterfold in a new tab to sign in again; this register keeps its last known page.";
 export const SESSION_NEW_TAB_LABEL = "Open a new tab";
 
 export const useConnectionStore = defineStore("connection", {
@@ -60,7 +60,10 @@ export const useConnectionStore = defineStore("connection", {
     /** The envelope answered from the sidecar's last-good cache; the rail
      *  footer renders "as of" while this is set. A fresh answer clears it. */
     noteStaleRead(dataAsOf?: string) {
-      this.staleReadAsOf = typeof dataAsOf === "string" && dataAsOf ? dataAsOf : new Date().toISOString();
+      this.staleReadAsOf =
+        typeof dataAsOf === "string" && dataAsOf
+          ? dataAsOf
+          : new Date().toISOString();
     },
     noteSuccess() {
       this.failedCalls = 0;
@@ -85,7 +88,11 @@ export const useConnectionStore = defineStore("connection", {
       const mail = useMailStore();
       const accounts = useAccountsStore();
       this.failedCalls = 0;
-      await Promise.allSettled([mail.refresh(), accounts.refreshUnread(), getBackend().getHealth()]);
+      await Promise.allSettled([
+        mail.refresh(),
+        accounts.refreshUnread(),
+        getBackend().getHealth(),
+      ]);
     },
 
     /** Wire the seam's connection stream once per session (App.vue mount).

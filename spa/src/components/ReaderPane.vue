@@ -614,7 +614,7 @@ watch(
 
 const unsubscribe = computed(() => mail.headersFor(mail.selectedId)?.unsubscribe);
 
-/** mailto route → a prefilled DRAFT (never a send — Talaria drafts only). */
+/** mailto route → a prefilled DRAFT (never a send — Letterfold drafts only). */
 function unsubscribeByMail() {
   const mailto = unsubscribe.value?.mailto;
   if (!mailto || !compose.entryVisible) return;

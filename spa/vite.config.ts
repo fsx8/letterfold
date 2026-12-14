@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
-import { defineConfig, type Plugin } from "vite";
-import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
+import vue from "@vitejs/plugin-vue";
 import { VitePWA } from "vite-plugin-pwa";
+import { defineConfig, type Plugin } from "vite-plus";
 
 // Same-origin deploy: the sidecar (sidecar/) serves the built
 // SPA from ../sidecar/public and answers /api/* + /events itself. In dev we proxy
 // those to a reachable sidecar (default http://thunderbird:8942, reachable
-// from the compose_default network; override with TALARIA_ORIGIN).
-const sidecarOrigin = process.env.TALARIA_ORIGIN ?? "http://thunderbird:8942";
+// from the compose_default network; override with LETTERFOLD_ORIGIN).
+const sidecarOrigin =
+  process.env.LETTERFOLD_ORIGIN ?? "http://thunderbird:8942";
 const pkgVersion: string = (
   JSON.parse(
     readFileSync(new URL("./package.json", import.meta.url), "utf8"),
@@ -26,7 +27,7 @@ const pkgVersion: string = (
  */
 function messageFixturePlugin(): Plugin {
   return {
-    name: "talaria-message-fixture",
+    name: "letterfold-message-fixture",
     configurePreviewServer(server) {
       server.middlewares.use("/api/message", (req, res) => {
         const url = new URL(req.url ?? "/", "http://localhost");
@@ -43,8 +44,7 @@ function messageFixturePlugin(): Plugin {
             ccList: "",
             date: new Date().toISOString(),
             tags: [],
-            body:
-              "<p><strong>Offline replay record.</strong> Served from the message body cache.</p>",
+            body: "<p><strong>Offline replay record.</strong> Served from the message body cache.</p>",
             bodyIsHtml: true,
             attachments: [],
             bodyTruncated: false,
@@ -61,7 +61,12 @@ function messageFixturePlugin(): Plugin {
         // containing "fail".
         if (id.includes("fail")) {
           res.statusCode = 502;
-          res.end(JSON.stringify({ ok: false, error: "fixture tool failure (502, uncached)" }));
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: "fixture tool failure (502, uncached)",
+            }),
+          );
           return;
         }
         res.end(JSON.stringify(payload));
@@ -74,7 +79,9 @@ export default defineConfig({
   plugins: [
     vue(),
     tailwindcss(),
-    ...(process.env.TALARIA_MESSAGE_FIXTURE === "1" ? [messageFixturePlugin()] : []),
+    ...(process.env.LETTERFOLD_MESSAGE_FIXTURE === "1"
+      ? [messageFixturePlugin()]
+      : []),
     VitePWA({
       registerType: "autoUpdate",
       // The generated sw.js carries skipWaiting() + clientsClaim()
@@ -95,8 +102,8 @@ export default defineConfig({
         // Stable install identity: survives start_url changes and prevents
         // Chrome from re-deriving the app id from start_url.
         id: "/",
-        name: "Talaria",
-        short_name: "Talaria",
+        name: "Letterfold",
+        short_name: "Letterfold",
         description:
           "Register view of your Thunderbird mail — read, search and organize from desk or phone.",
         lang: "en",
@@ -151,7 +158,7 @@ export default defineConfig({
             urlPattern: /\/api\/message\?/,
             handler: "CacheFirst",
             options: {
-              cacheName: "talaria-message-bodies",
+              cacheName: "letterfold-message-bodies",
               cacheableResponse: { statuses: [200] },
             },
           },
@@ -164,6 +171,12 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Dev-only: hosts a tunnel/proxy may serve the dev server under
+    // (comma list, leading dot = any subdomain). No hostname in the repo.
+    allowedHosts: (process.env.LETTERFOLD_DEV_ALLOWED_HOSTS ?? "")
+      .split(",")
+      .map((h) => h.trim())
+      .filter(Boolean),
     proxy: {
       "/api": { target: sidecarOrigin, changeOrigin: true },
       "/health": { target: sidecarOrigin, changeOrigin: true },
@@ -181,5 +194,71 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2025",
     sourcemap: false,
+  },
+  // Vite+ unified toolchain (migrated 2026-12-13): lint/fmt/check run from
+  // this config (greenfield for the SPA — previously no lint/format
+  // tooling). `vp check` chains vue-tsc (see package.json `check`) because
+  // tsgolint cannot type-check .vue SFCs; .vue files are excluded from
+  // lint/fmt for the same reason (oxlint/oxfmt cannot parse them) —
+  // vue-tsc remains their gate. TypeScript stays on ^6: vue-tsc cannot
+  // drive the native TS7 package (see letterfold AGENTS.md).
+  lint: {
+    options: {
+      typeAware: true,
+      // vue-tsc (chained into `check`) is the type gate: tsgolint cannot
+      // resolve .vue SFC imports and would flood TS2307 diagnostics over
+      // every component test. Type-aware RULES still run via its program.
+      typeCheck: false,
+    },
+    plugins: ["typescript", "vitest"],
+    categories: {
+      correctness: "error",
+    },
+    rules: {
+      "no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
+      // Type-aware rules that collide with deliberate patterns
+      // (Tier-1 dispositions).
+      "typescript/no-floating-promises": "off",
+      "typescript/no-base-to-string": "off",
+      "typescript/restrict-template-expressions": "off",
+      "typescript/no-misused-spread": "off",
+      "typescript/no-redundant-type-constituents": "off",
+      // `void x;` marks deliberate rest-omit/fire-and-forget spots as used
+      // (Tier-1 disposition, cf. games/carbitrage).
+      "typescript/no-meaningless-void-operator": "off",
+      // Conditional expects after narrowing/loop guards are the
+      // deliberate pattern in the seam suites (davai disposition).
+      "vitest/no-conditional-expect": "off",
+      "vitest/require-mock-type-parameters": "off",
+      "vitest/require-to-throw-message": "off",
+    },
+    overrides: [
+      {
+        files: ["**/*.test.{ts,tsx}"],
+        rules: {
+          "typescript/unbound-method": "off",
+        },
+      },
+    ],
+    // Harness scripts (scripts/*.mjs) are ops tooling, never linted
+    // before this carrier existed — they stay fmt-covered below.
+    ignorePatterns: [
+      "dist/**",
+      "node_modules/**",
+      "coverage/**",
+      "scripts/**",
+      "**/*.vue",
+    ],
+  },
+  fmt: {
+    printWidth: 80,
+    trailingComma: "all",
+    sortImports: {
+      partitionByNewline: true,
+      newlinesBetween: false,
+      ignoreCase: true,
+    },
+    sortTailwindcss: true,
+    ignorePatterns: ["dist/**", "node_modules/**", "coverage/**", "**/*.vue"],
   },
 });

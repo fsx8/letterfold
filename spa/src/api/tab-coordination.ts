@@ -3,7 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /**
- * WP 4.6: multi-tab coordination over BroadcastChannel("talaria").
+ * WP 4.6: multi-tab coordination over BroadcastChannel("letterfold").
  *
  * Problem: every tab opened its own EventSource("/events") — N tabs meant
  * N connections and N refresh bursts per event. Design: one heartbeat
@@ -66,8 +66,12 @@ export interface TabElection {
   tick(now: number): ElectionSnapshot;
 }
 
-export function createTabElection(options: TabElectionOptions = {}): TabElection {
-  const selfId = options.selfId ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+export function createTabElection(
+  options: TabElectionOptions = {},
+): TabElection {
+  const selfId =
+    options.selfId ??
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const staleMs = options.staleMs ?? 3_000;
   /** id → last-seen epoch ms (peers only; self is added at tick time). */
   const members = new Map<string, number>();
@@ -78,7 +82,11 @@ export function createTabElection(options: TabElectionOptions = {}): TabElection
     }
     const alive = [selfId, ...members.keys()].sort();
     const leaderId = alive[0] ?? selfId;
-    return { role: leaderId === selfId ? "leader" : "follower", leaderId, members: alive };
+    return {
+      role: leaderId === selfId ? "leader" : "follower",
+      leaderId,
+      members: alive,
+    };
   }
 
   return {
@@ -141,7 +149,7 @@ export function createTabCoordinator(
   hooks: TabCoordinatorHooks,
   options: TabCoordinatorOptions = {},
 ): TabCoordinator {
-  const channelId = options.channelId ?? "talaria";
+  const channelId = options.channelId ?? "letterfold";
   const heartbeatMs = options.heartbeatMs ?? 1_000;
   const staleMs = options.staleMs ?? 3_000;
   const now = options.now ?? (() => Date.now());
@@ -163,7 +171,10 @@ export function createTabCoordinator(
     channel = null;
   }
 
-  const election = createTabElection({ staleMs, ...(options.selfId ? { selfId: options.selfId } : {}) });
+  const election = createTabElection({
+    staleMs,
+    ...(options.selfId ? { selfId: options.selfId } : {}),
+  });
   let role: TabRole = "follower";
   let timer: ReturnType<typeof setInterval> | null = null;
   let disposed = false;
@@ -201,7 +212,12 @@ export function createTabCoordinator(
     channel.onmessage = (event) => {
       if (disposed) return;
       const message = event.data as TabMessage;
-      if (!message || typeof message !== "object" || typeof message.id !== "string") return;
+      if (
+        !message ||
+        typeof message !== "object" ||
+        typeof message.id !== "string"
+      )
+        return;
       if (message.id === election.selfId) return; // our own echo
       if (message.kind === "event") {
         if (message.channel === "hello" || message.channel === "mail") {

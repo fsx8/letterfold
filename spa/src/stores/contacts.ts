@@ -36,10 +36,13 @@ export const useContactsStore = defineStore("contacts", {
 
   getters: {
     selectedDetail(state): ContactDetail | null {
-      return state.selectedId ? (state.detailById.get(state.selectedId) ?? null) : null;
+      return state.selectedId
+        ? (state.detailById.get(state.selectedId) ?? null)
+        : null;
     },
     bookName(state) {
-      return (id: string): string => state.books.find((b) => b.id === id)?.name ?? "Address book";
+      return (id: string): string =>
+        state.books.find((b) => b.id === id)?.name ?? "Address book";
     },
   },
 
@@ -53,7 +56,10 @@ export const useContactsStore = defineStore("contacts", {
         this.books = await backend.listAddressBooks();
         await this.search("", 0);
       } catch (cause) {
-        this.error = cause instanceof Error ? cause.message : "The address books could not be loaded.";
+        this.error =
+          cause instanceof Error
+            ? cause.message
+            : "The address books could not be loaded.";
       } finally {
         this.loading = false;
       }
@@ -74,7 +80,11 @@ export const useContactsStore = defineStore("contacts", {
       try {
         // WP 2.18: the pinned book threads through the seam (undefined =
         // every book).
-        const result = await getBackend().searchContacts(query, offset, this.activeBook ?? undefined);
+        const result = await getBackend().searchContacts(
+          query,
+          offset,
+          this.activeBook ?? undefined,
+        );
         if (offset === 0) {
           this.contacts = result.contacts;
         } else {
@@ -85,7 +95,8 @@ export const useContactsStore = defineStore("contacts", {
         this.nextOffset = result.nextOffset;
         this.totalKnown = this.contacts.length;
       } catch (cause) {
-        this.error = cause instanceof Error ? cause.message : "The contact search failed.";
+        this.error =
+          cause instanceof Error ? cause.message : "The contact search failed.";
       } finally {
         this.loading = false;
         this.appending = false;
@@ -117,10 +128,14 @@ export const useContactsStore = defineStore("contacts", {
         this.detailOrder.push(id);
         while (this.detailOrder.length > DETAIL_CACHE_MAX) {
           const evicted = this.detailOrder.shift();
-          if (evicted && evicted !== this.selectedId) this.detailById.delete(evicted);
+          if (evicted && evicted !== this.selectedId)
+            this.detailById.delete(evicted);
         }
       } catch (cause) {
-        this.detailError = cause instanceof Error ? cause.message : "Opening the contact card failed.";
+        this.detailError =
+          cause instanceof Error
+            ? cause.message
+            : "Opening the contact card failed.";
         this.selectedId = null;
       } finally {
         this.detailLoading = false;

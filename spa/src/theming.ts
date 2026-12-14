@@ -3,7 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /**
- * The theme registry: every theme the pickers offer — the two Talaria
+ * The theme registry: every theme the pickers offer — the two Letterfold
  * identities (registered in style.css via `@plugin "daisyui/theme"`) plus
  * daisyUI's built-ins (enabled with `themes: all`) — grouped for display.
  * Each entry carries its color-scheme so the OS-preference default and the
@@ -22,15 +22,19 @@ export interface ThemeGroup {
   entries: ThemeEntry[];
 }
 
-export const TALARIA_THEMES: ThemeEntry[] = [
-  { id: "talaria-light", name: "Talaria Day", scheme: "light" },
-  { id: "talaria-dark", name: "Talaria Night", scheme: "dark" },
+export const LETTERFOLD_THEMES: ThemeEntry[] = [
+  { id: "letterfold-light", name: "Letterfold Day", scheme: "light" },
+  { id: "letterfold-dark", name: "Letterfold Night", scheme: "dark" },
 ];
 
-const theme = (id: string, name: string, scheme: "light" | "dark"): ThemeEntry => ({ id, name, scheme });
+const theme = (
+  id: string,
+  name: string,
+  scheme: "light" | "dark",
+): ThemeEntry => ({ id, name, scheme });
 
 export const THEME_GROUPS: ThemeGroup[] = [
-  { label: "Talaria", entries: TALARIA_THEMES },
+  { label: "Letterfold", entries: LETTERFOLD_THEMES },
   {
     label: "Light",
     entries: [
@@ -83,7 +87,9 @@ export const THEME_GROUPS: ThemeGroup[] = [
   },
 ];
 
-export const ALL_THEMES: ThemeEntry[] = THEME_GROUPS.flatMap((group) => group.entries);
+export const ALL_THEMES: ThemeEntry[] = THEME_GROUPS.flatMap(
+  (group) => group.entries,
+);
 
 export function themeEntry(id: string): ThemeEntry | undefined {
   return ALL_THEMES.find((entry) => entry.id === id);
@@ -91,10 +97,12 @@ export function themeEntry(id: string): ThemeEntry | undefined {
 
 /**
  * "system" is not a theme — it resolves through the OS preference onto the
- * Talaria identity, so an unset install lands on the brand in the right
+ * Letterfold identity, so an unset install lands on the brand in the right
  * color-scheme. Concrete ids pass through (validated by the caller).
  */
 export function resolveThemeId(preference: string): string {
   if (preference !== "system") return preference;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "talaria-dark" : "talaria-light";
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "letterfold-dark"
+    : "letterfold-light";
 }

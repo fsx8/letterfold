@@ -24,16 +24,22 @@ describe("rawSourceFailureText — honest error voice for raw-source reads", () 
   });
 
   it("translates the sidecar's historical JSON-wrapped form", () => {
-    const out = rawSourceFailureText(new Error('{"error":"Failed to read raw source"}'));
+    const out = rawSourceFailureText(
+      new Error('{"error":"Failed to read raw source"}'),
+    );
     expect(out).not.toMatch(/Failed to read raw source/);
     expect(out).toContain("no readable copy");
   });
 
   it("translates the zero-size and no-local-copy failure modes", () => {
-    expect(rawSourceFailureText(new Error("Message has zero size - cannot read raw source"))).toContain(
-      "no readable copy",
-    );
-    expect(rawSourceFailureText(new Error("no local copy of message"))).toContain("no readable copy");
+    expect(
+      rawSourceFailureText(
+        new Error("Message has zero size - cannot read raw source"),
+      ),
+    ).toContain("no readable copy");
+    expect(
+      rawSourceFailureText(new Error("no local copy of message")),
+    ).toContain("no readable copy");
   });
 
   it("passes other backend messages through unchanged", () => {
@@ -42,7 +48,11 @@ describe("rawSourceFailureText — honest error voice for raw-source reads", () 
   });
 
   it("has a last-resort line for empty causes", () => {
-    expect(rawSourceFailureText(undefined)).toBe("The message source could not be read.");
-    expect(rawSourceFailureText(new Error(""))).toBe("The message source could not be read.");
+    expect(rawSourceFailureText(undefined)).toBe(
+      "The message source could not be read.",
+    );
+    expect(rawSourceFailureText(new Error(""))).toBe(
+      "The message source could not be read.",
+    );
   });
 });

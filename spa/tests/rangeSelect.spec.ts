@@ -2,10 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { rangeIds, useMailStore } from "../src/stores/mail";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { MessageSummary } from "../src/api/types";
+import { rangeIds, useMailStore } from "../src/stores/mail";
 
 /** WP 2.7: shift-click range selection — the pure window, the anchor
  *  lifecycle, and the union semantics (shift-clicks never move the anchor). */

@@ -1,4 +1,4 @@
-# AGENTS.md — Talaria (unofficial Thunderbird web client)
+# AGENTS.md — Letterfold (unofficial Thunderbird web client)
 
 Working rules for agents and humans in this repo. Companion docs: `README.md`
 (project + self-hosting), `DESIGN.md` (the design contract), `CONTRIBUTING.md`
@@ -19,17 +19,17 @@ leave Thunderbird.
 
 ## Deployment model
 
-- The published image **ghcr.io/fsx8/talaria** (built by GitHub Actions on
+- The published image **ghcr.io/fsx8/letterfold** (built by GitHub Actions on
   every push to main, `Dockerfile` at the repo root) contains the sidecar
   AND the built SPA. In deployment it shares the Thunderbird container's
   network namespace (`network_mode: service:thunderbird` in compose) so
   the addon stays loopback-only. See `sidecar/compose.example.yaml` for
   the shape; push subscriptions persist in a volume at `/app/data`.
-- Deploy = `docker compose pull talaria && docker compose up -d talaria`
+- Deploy = `docker compose pull letterfold && docker compose up -d letterfold`
   on the deployment host (or however your stack updates images). There is
   no bind-mount and no in-container build step.
 - After any **Thunderbird container restart**: recreate the addon sidecar
-  AND the talaria sidecar — a plain container `restart` re-attaches the TB
+  AND the letterfold sidecar — a plain container `restart` re-attaches the TB
   netns and the shared-netns services die.
 
 ## Verification discipline (every change)
@@ -68,7 +68,13 @@ pnpm**, not npm — the version is pinned in each `packageManager`, and
 `pnpm-workspace.yaml`) are the lockfiles (no `package-lock.json`).
 Formatting + linting is Vite+ (`vp`, config in `sidecar/vite.config.ts`):
 `pnpm check` in the sidecar is the gate (Oxfmt + Oxlint; type-aware
-linting stays off — plain JS with JSDoc, no tsconfig). Docker + CI
+linting stays off — plain JS with JSDoc, no tsconfig). The SPA joined the
+same setup 2026-12-13 (`spa/vite.config.ts` lint/fmt blocks; `pnpm check`
+chains `vue-tsc --noEmit && vp check` since tsgolint cannot type-check
+.vue SFCs — vue-tsc stays the SFC gate; `.vue` files are lint/fmt-excluded). The sidecar's
+`vite-plus` is aligned estate-wide to 1.10.0 (2026-12-13) like the other
+Tier-1 integrations; its `.vscode/` pins the Oxc formatter + Vite Plus
+extension pack. Docker + CI
 install pnpm directly (node:26 images ship no corepack). Dependency
 bumps go to the newest versions that actually work as a set — as of
 2026-11-24: TS 6.0.3 (not 7: vue-tsc 3.3 cannot drive the native TS7
@@ -129,7 +135,7 @@ v1.65.1-noble).
 "The Registrar" — the mailbox as a bound register you consult, never amend
 (that's why read-only was the natural first posture). **2026-12-10
 overhaul:** surfaces are NEUTRAL (color means something — the blue
-primary/accent is the only working color; Talaria Night is flat graphite
+primary/accent is the only working color; Letterfold Night is flat graphite
 `#0e0f10/#17181a`, not blue; the canvas is flat, no drift tints; panels
 16px radius with a barely-there shadow). Light = day register (near-white
 neutrals, iron ink); dark = night register. Agate tabular meta columns,
@@ -181,7 +187,7 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   the 2026-11-28 drill reproduced the split state and it reports
   honestly: initialize green + bridge down), and never abandon an
   in-flight save (the harnesses poll instead of crashing for exactly
-  this reason). Talaria composes reply AND forward drafts client-side
+  this reason). Letterfold composes reply AND forward drafts client-side
   via `saveDraft` (quotes in the editor), and the sidecar refuses both
   tools outright (guard at `sidecar/src/index.js` ~line 990) so no path
   can re-trigger the wedge. Do not call them. WP 7.4 lifts the guard
@@ -245,10 +251,10 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   `/apple-touch-icon.png`, `/favicon.svg` only (never `/`, never
   `/api`) — likely, not guaranteed (mixed public reports). Verify on
   device via `chrome://webapks` showing a manifest URL.
-- **Availability triage order for "Talaria is down" reports** (the
+- **Availability triage order for "Letterfold is down" reports** (the
   2026-11-28 morning report was an expired Access session — the full
   timeline + evidence lives in `docs/local/outage-2026-11-28.md`): (1)
-  did ANY request reach the origin? (`docker logs talaria` access lines —
+  did ANY request reach the origin? (`docker logs letterfold` access lines —
   that morning had zero origin traffic all day), (2) is the tunnel alive?
   (cloudflared: sibling hostnames passing = connector fine), (3) sidecar
   uptime/RestartCount, (4) `poll failed` lines vs health `bridge.status`.
@@ -256,7 +262,7 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   Cloudflare edge incident and dead cellular all look identical, and the
   origin is the only witness that can rule itself out. During a real
   bridge-down window, cached reads now keep answering (`stale: true` +
-  `dataAsOf` on the envelope, 15 min cap via `TALARIA_MAX_STALE_MS`)
+  `dataAsOf` on the envelope, 15 min cap via `LETTERFOLD_MAX_STALE_MS`)
   while cold keys 502 honestly — tool-level errors are never masked by
   stale data.
 - **The policy pin recipe (durable addon version across restarts)**: any
@@ -381,7 +387,7 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   Diagnostics still announces the cadence). There is no global unread
   pill in the header: the rail's All-mail/account/folder rows carry the
   reconciled tally (unread only; Drafts shows its total).
-- **The logo is the owner's artwork** (`spa/public/logo_talaria.svg` is
+- **The logo is the owner's artwork** (`spa/public/logo_letterfold.svg` is
   the tracked master; `LogoMark.vue` + favicon/PWA set adapt it —
   `pnpm icons` rasterizes from the master and asserts favicon.svg
   matches its wing geometry): brand hues ride theme variables
@@ -429,7 +435,7 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   (`noGlobalUnreadPill`, `unreadOnlyCounts`), w1-mock F5 reads the rail
   tally, phase4 `mockRailFeedQuiet`, `tests/folio.spec.ts` now pins the
   rail All-mail tally, `tests/ops-status.spec.ts` pins the hidden healthy
-  cadence line. Single search input id `#talaria-search` at ALL widths
+  cadence line. Single search input id `#letterfold-search` at ALL widths
   (the `-phone` twin is gone).
 - **2026-12-10 overhaul part 2 pins (message list — do not revert):**
   register head = row 1 (select-all checkbox `[data-testid="select-all-visible"]`
@@ -484,7 +490,7 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   the reader toolbar is `hidden md:flex`. Composer: clean header (no
   avatar), hairline field stack (no boxed table; labels 12.5px, w-12),
   quiet format bar, primary Send/Save-draft bottom-LEFT with the honest
-  note on its own line above it. Settings: System/Talaria Day/Night
+  note on its own line above it. Settings: System/Letterfold Day/Night
   cards stay; the 30+ palettes collapse behind "More themes"
   (`more-themes-toggle`, auto-open only when the active theme is a
   palette); Appearance itself stays EXPANDED. `.active-rule` is retired

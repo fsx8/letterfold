@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { useSearchesStore } from "../src/stores/searches";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockBackend } from "../src/api/mock-backend";
+import { useSearchesStore } from "../src/stores/searches";
 
 /** WP 1.1 (Tier 1): the body-search surface — matches land in bodies only
  *  when the flag is set, and addon warnings ride the envelope honestly. */
@@ -11,7 +11,10 @@ describe("search surface — searchBody + warning plumbing (WP 1.1)", () => {
     // "umgewandelten" lives inside m-101's body — not in subject, preview
     // or any header column the regular word search scans.
     const headers = await backend.searchMessages({ text: "umgewandelten" });
-    const bodies = await backend.searchMessages({ text: "umgewandelten", searchBody: true });
+    const bodies = await backend.searchMessages({
+      text: "umgewandelten",
+      searchBody: true,
+    });
     expect(headers.totalMatches).toBe(0);
     expect(bodies.totalMatches).toBe(1);
     expect(bodies.messages[0]?.subject).toContain("Logo refresh");
@@ -19,40 +22,73 @@ describe("search surface — searchBody + warning plumbing (WP 1.1)", () => {
 
   it("surfaces a warning for terms under 3 characters via the envelope", async () => {
     const backend = createMockBackend();
-    const result = await backend.searchMessages({ text: "xy", searchBody: true });
+    const result = await backend.searchMessages({
+      text: "xy",
+      searchBody: true,
+    });
     expect(result.warning).toBeTruthy();
     expect(result.warning).toMatch(/3 characters/i);
   });
 
   it("body search respects the unread flag combination", async () => {
     const backend = createMockBackend();
-    const unreadAll = await backend.searchMessages({ text: "", unreadOnly: true });
-    const unreadBodies = await backend.searchMessages({ text: "die", unreadOnly: true, searchBody: true });
+    const unreadAll = await backend.searchMessages({
+      text: "",
+      unreadOnly: true,
+    });
+    const unreadBodies = await backend.searchMessages({
+      text: "die",
+      unreadOnly: true,
+      searchBody: true,
+    });
     expect(unreadBodies.messages.every((m) => !m.read)).toBe(true);
-    expect(unreadBodies.totalMatches).toBeLessThanOrEqual(unreadAll.totalMatches);
+    expect(unreadBodies.totalMatches).toBeLessThanOrEqual(
+      unreadAll.totalMatches,
+    );
   });
 });
 
 describe("search surface — attachment filters (WP 1.2)", () => {
   it("matches by MIME prefix and lists the matched files per row", async () => {
     const backend = createMockBackend();
-    const pdfs = await backend.searchMessages({ text: "", attachmentType: "pdf" });
+    const pdfs = await backend.searchMessages({
+      text: "",
+      attachmentType: "pdf",
+    });
     expect(pdfs.totalMatches).toBeGreaterThan(0);
     for (const row of pdfs.messages) {
       expect(row.matchedAttachments?.length).toBeGreaterThan(0);
-      expect(row.matchedAttachments?.every((a) => (a.contentType ?? "").includes("pdf"))).toBe(true);
+      expect(
+        row.matchedAttachments?.every((a) =>
+          (a.contentType ?? "").includes("pdf"),
+        ),
+      ).toBe(true);
     }
-    const images = await backend.searchMessages({ text: "", attachmentType: "image" });
+    const images = await backend.searchMessages({
+      text: "",
+      attachmentType: "image",
+    });
     // Exactly one seeded image attachment (the demo PNG beside the logo PDF).
     expect(images.totalMatches).toBe(1);
-    expect(images.messages[0]?.matchedAttachments?.[0]?.contentType).toBe("image/png");
+    expect(images.messages[0]?.matchedAttachments?.[0]?.contentType).toBe(
+      "image/png",
+    );
   });
 
   it("matches by filename substring", async () => {
     const backend = createMockBackend();
-    const hits = await backend.searchMessages({ text: "", attachmentName: "rechnung" });
+    const hits = await backend.searchMessages({
+      text: "",
+      attachmentName: "rechnung",
+    });
     expect(hits.totalMatches).toBeGreaterThan(0);
-    expect(hits.messages.every((m) => m.matchedAttachments?.every((a) => a.name.toLowerCase().includes("rechnung")))).toBe(true);
+    expect(
+      hits.messages.every((m) =>
+        m.matchedAttachments?.every((a) =>
+          a.name.toLowerCase().includes("rechnung"),
+        ),
+      ),
+    ).toBe(true);
   });
 
   it("attachment filters and body search are mutually exclusive via the store", () => {
@@ -73,10 +109,18 @@ describe("search surface — attachment filters (WP 1.2)", () => {
 describe("search surface — tag filter (WP 1.4)", () => {
   it("narrow by a known tag; an unknown tag answers with the known list", async () => {
     const backend = createMockBackend();
-    const important = await backend.searchMessages({ text: "", tag: "Important" });
+    const important = await backend.searchMessages({
+      text: "",
+      tag: "Important",
+    });
     expect(important.totalMatches).toBeGreaterThan(0);
-    expect(important.messages.every((m) => m.tags.includes("Important"))).toBe(true);
-    const unknown = await backend.searchMessages({ text: "", tag: "Nonexistent" });
+    expect(important.messages.every((m) => m.tags.includes("Important"))).toBe(
+      true,
+    );
+    const unknown = await backend.searchMessages({
+      text: "",
+      tag: "Nonexistent",
+    });
     expect(unknown.totalMatches).toBe(0);
     expect(unknown.warning).toMatch(/known tags/i);
   });
@@ -97,7 +141,10 @@ describe("search surface — duplicate collapsing (WP 1.6)", () => {
   it("scoping to one folder leaves no copies to report", async () => {
     const backend = createMockBackend();
     const all = await backend.searchMessages({ text: "Rechnung 24816" });
-    const scoped = await backend.searchMessages({ text: "Rechnung 24816", scopeFolder: all.messages[0]!.folderPath });
+    const scoped = await backend.searchMessages({
+      text: "Rechnung 24816",
+      scopeFolder: all.messages[0]!.folderPath,
+    });
     expect(scoped.totalMatches).toBe(1);
     expect(scoped.messages[0]?.dupLocations).toBeUndefined();
   });
@@ -106,10 +153,16 @@ describe("search surface — duplicate collapsing (WP 1.6)", () => {
 describe("search surface — group modes (WP 1.5)", () => {
   it("groups by sender with the newest non-draft member", async () => {
     const backend = createMockBackend();
-    const result = await backend.searchMessages({ text: "", groupBy: "sender", maxResults: 50 });
+    const result = await backend.searchMessages({
+      text: "",
+      groupBy: "sender",
+      maxResults: 50,
+    });
     expect(result.groups?.length).toBeGreaterThan(0);
     expect(result.messages).toEqual([]); // group answers carry no message rows
-    const mareike = result.groups?.find((g) => g.kind === "sender" && g.label.includes("Mareike"));
+    const mareike = result.groups?.find(
+      (g) => g.kind === "sender" && g.label.includes("Mareike"),
+    );
     expect(mareike).toBeTruthy();
     // Her newest non-draft is m-101 (the 42-minute-old reply), never a draft.
     expect(mareike?.latestId).toBe("m-101");
@@ -119,8 +172,14 @@ describe("search surface — group modes (WP 1.5)", () => {
 
   it("groups by thread across folders", async () => {
     const backend = createMockBackend();
-    const result = await backend.searchMessages({ text: "", groupBy: "thread", maxResults: 50 });
-    const logo = result.groups?.find((g) => g.kind === "thread" && g.label.includes("Logo refresh"));
+    const result = await backend.searchMessages({
+      text: "",
+      groupBy: "thread",
+      maxResults: 50,
+    });
+    const logo = result.groups?.find(
+      (g) => g.kind === "thread" && g.label.includes("Logo refresh"),
+    );
     expect(logo).toBeTruthy();
     // The thread spans Inbox, Archive and Sent; drafts never lead it.
     expect(logo!.count).toBeGreaterThanOrEqual(3);
@@ -200,8 +259,15 @@ describe("searches store — captured filters + scope (WP 2.15)", () => {
 
   it("an OLD snapshot (4 fields) loads with the captured fields absent", () => {
     localStorage.setItem(
-      "talaria.searches",
-      JSON.stringify([{ id: "s-1", name: "Old", query: "rechnung", createdAt: "2026-01-01T00:00:00Z" }]),
+      "letterfold.searches",
+      JSON.stringify([
+        {
+          id: "s-1",
+          name: "Old",
+          query: "rechnung",
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+      ]),
     );
     const fresh = useSearchesStore();
     expect(fresh.items).toHaveLength(1);
@@ -212,7 +278,11 @@ describe("searches store — captured filters + scope (WP 2.15)", () => {
 
   it("a captured entry round-trips through storage", () => {
     const store = useSearchesStore();
-    store.add("Scoped", "rechnung", { unreadOnly: true, flaggedOnly: false, scopeFolder: "imap://a@mail.example/INBOX" });
+    store.add("Scoped", "rechnung", {
+      unreadOnly: true,
+      flaggedOnly: false,
+      scopeFolder: "imap://a@mail.example/INBOX",
+    });
     setActivePinia(createPinia());
     const fresh = useSearchesStore();
     expect(fresh.items[0]!.unreadOnly).toBe(true);
@@ -229,9 +299,17 @@ describe("searches store — captured filters + scope (WP 2.15)", () => {
 
   it("unknown captured fields normalize away on load (write-back normalizes)", () => {
     localStorage.setItem(
-      "talaria.searches",
+      "letterfold.searches",
       JSON.stringify([
-        { id: "s-1", name: "Odd", query: "x", createdAt: "2026-01-01T00:00:00Z", unreadOnly: "yes", scopeFolder: 42, extra: true },
+        {
+          id: "s-1",
+          name: "Odd",
+          query: "x",
+          createdAt: "2026-01-01T00:00:00Z",
+          unreadOnly: "yes",
+          scopeFolder: 42,
+          extra: true,
+        },
       ]),
     );
     const fresh = useSearchesStore();
@@ -245,7 +323,10 @@ describe("searches store — captured filters + scope (WP 2.15)", () => {
 
   it("add() captures; a same-query rename-overwrite re-captures", () => {
     const store = useSearchesStore();
-    store.add("First", "q", { unreadOnly: true, scopeFolder: "imap://a@mail.example/INBOX" });
+    store.add("First", "q", {
+      unreadOnly: true,
+      scopeFolder: "imap://a@mail.example/INBOX",
+    });
     store.add("Second", "q", { unreadOnly: false, scopeFolder: null });
     expect(store.items).toHaveLength(1);
     expect(store.items[0]!.name).toBe("Second");
@@ -290,9 +371,12 @@ describe("searches store — recent queries (WP 2.14)", () => {
   });
 
   it("a corrupt ring loads as empty", () => {
-    localStorage.setItem("talaria.search-recents", "not json");
+    localStorage.setItem("letterfold.search-recents", "not json");
     expect(useSearchesStore().recentQueries).toEqual([]);
-    localStorage.setItem("talaria.search-recents", JSON.stringify(["ok", 42, "fine"]));
+    localStorage.setItem(
+      "letterfold.search-recents",
+      JSON.stringify(["ok", 42, "fine"]),
+    );
     setActivePinia(createPinia()); // a fresh store re-reads storage
     expect(useSearchesStore().recentQueries).toEqual(["ok", "fine"]);
   });

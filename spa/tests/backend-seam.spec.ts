@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getBackend } from "../src/api";
 import { useMailStore } from "../src/stores/mail";
 
@@ -17,23 +17,37 @@ describe("demo register via the MailBackend seam", () => {
     expect(result.totalMatches).toBeGreaterThan(0);
     expect(
       result.messages.every((m) =>
-        `${m.subject} ${m.author} ${m.recipients} ${m.preview}`.toLowerCase().includes("rechnung"),
+        `${m.subject} ${m.author} ${m.recipients} ${m.preview}`
+          .toLowerCase()
+          .includes("rechnung"),
       ),
     ).toBe(true);
   });
 
   it("honors the from: operator", async () => {
     const backend = getBackend();
-    const result = await backend.searchMessages({ text: "from:mareike@sander-bauhaus.de" });
+    const result = await backend.searchMessages({
+      text: "from:mareike@sander-bauhaus.de",
+    });
     expect(result.totalMatches).toBeGreaterThan(0);
-    expect(result.messages.every((m) => m.author.toLowerCase().includes("mareike@sander-bauhaus.de"))).toBe(true);
+    expect(
+      result.messages.every((m) =>
+        m.author.toLowerCase().includes("mareike@sander-bauhaus.de"),
+      ),
+    ).toBe(true);
   });
 
   it("honors the subject: operator with quoted phrases", async () => {
     const backend = getBackend();
-    const result = await backend.searchMessages({ text: 'subject:"Logo refresh"' });
+    const result = await backend.searchMessages({
+      text: 'subject:"Logo refresh"',
+    });
     expect(result.totalMatches).toBeGreaterThan(0);
-    expect(result.messages.every((m) => m.subject.toLowerCase().includes("logo refresh"))).toBe(true);
+    expect(
+      result.messages.every((m) =>
+        m.subject.toLowerCase().includes("logo refresh"),
+      ),
+    ).toBe(true);
   });
 
   it("returns summaries with the load-bearing fields", async () => {
@@ -75,7 +89,9 @@ describe("searchContacts — the addressBookId seam extension (WP 2.18)", () => 
     const all = await backend.searchContacts("", 0);
     const scoped = await backend.searchContacts("", 0, books[0]!.id);
     expect(scoped.contacts.length).toBeGreaterThan(0);
-    expect(scoped.contacts.every((c) => c.addressBookId === books[0]!.id)).toBe(true);
+    expect(scoped.contacts.every((c) => c.addressBookId === books[0]!.id)).toBe(
+      true,
+    );
     expect(scoped.contacts.length).toBeLessThan(all.contacts.length);
     // An unknown book scopes to nothing — honest, never a silent widen.
     const empty = await backend.searchContacts("", 0, "no-such-book");
@@ -97,7 +113,9 @@ describe("the recents digest (WP 1.9)", () => {
     const result = await backend.getRecentMessages!({ daysBack: 7 });
     expect(result.messages.length).toBeGreaterThan(0);
     expect(result.totalMatches).toBeGreaterThanOrEqual(result.messages.length);
-    expect(result.messages.every((m) => typeof m.folderPath === "string" && m.id)).toBe(true);
+    expect(
+      result.messages.every((m) => typeof m.folderPath === "string" && m.id),
+    ).toBe(true);
     // Newest first, like the register page.
     const dates = result.messages.map((m) => m.date);
     expect([...dates].sort().reverse()).toEqual(dates);
@@ -108,12 +126,16 @@ describe("the recents digest (WP 1.9)", () => {
     const day = await backend.getRecentMessages!({ daysBack: 1 });
     const week = await backend.getRecentMessages!({ daysBack: 7 });
     expect(day.totalMatches).toBeLessThan(week.totalMatches);
-    const unread = await backend.getRecentMessages!({ daysBack: 30, unreadOnly: true });
+    const unread = await backend.getRecentMessages!({
+      daysBack: 30,
+      unreadOnly: true,
+    });
     expect(unread.messages.every((m) => !m.read)).toBe(true);
   });
 
   it("digestDaysBack adds slack and caps at 30", async () => {
-    const { digestDaysBack, digestIsCapped } = await import("../src/stores/boot");
+    const { digestDaysBack, digestIsCapped } =
+      await import("../src/stores/boot");
     const now = Date.parse("2026-11-25T12:00:00.000Z");
     expect(digestDaysBack("2026-11-25T09:00:00.000Z", now)).toBe(1);
     expect(digestDaysBack("2026-11-24T12:00:00.000Z", now)).toBe(2);
@@ -123,7 +145,8 @@ describe("the recents digest (WP 1.9)", () => {
   });
 
   it("lastVisit round-trips and the digest filters by it", async () => {
-    const { stampLastVisit, loadLastVisit, loadRecentDigest } = await import("../src/stores/boot");
+    const { stampLastVisit, loadLastVisit, loadRecentDigest } =
+      await import("../src/stores/boot");
     // First visit: no digest, no popover.
     const first = await loadRecentDigest();
     expect(first.rows).toEqual([]);
@@ -131,7 +154,10 @@ describe("the recents digest (WP 1.9)", () => {
     // Leave + return: the stamp round-trips and rows newer than it arrive.
     stampLastVisit();
     expect(loadLastVisit()).toBeTruthy();
-    localStorage.setItem("talaria.lastVisit", new Date(Date.now() - 2 * 86_400_000).toISOString());
+    localStorage.setItem(
+      "letterfold.lastVisit",
+      new Date(Date.now() - 2 * 86_400_000).toISOString(),
+    );
     const second = await loadRecentDigest();
     expect(second.lastVisit).toBeTruthy();
     expect(second.rows.length).toBeGreaterThan(0);
@@ -140,7 +166,10 @@ describe("the recents digest (WP 1.9)", () => {
 
   it("a digest row opens through select() with its explicit ref", async () => {
     const { loadRecentDigest } = await import("../src/stores/boot");
-    localStorage.setItem("talaria.lastVisit", new Date(Date.now() - 2 * 86_400_000).toISOString());
+    localStorage.setItem(
+      "letterfold.lastVisit",
+      new Date(Date.now() - 2 * 86_400_000).toISOString(),
+    );
     const { rows } = await loadRecentDigest();
     const mail = useMailStore();
     expect(rows.length).toBeGreaterThan(0);
@@ -189,7 +218,9 @@ describe("parseUnsubscribeInfo (WP 2.2)", () => {
 describe("listFilters (WP 4.3)", () => {
   it("the seam never grows filter-write tools", async () => {
     const backend = getBackend() as unknown as Record<string, unknown>;
-    const forbidden = Object.keys(backend).filter((k) => /filter.*(create|update|delete|reorder)/i.test(k));
+    const forbidden = Object.keys(backend).filter((k) =>
+      /filter.*(create|update|delete|reorder)/i.test(k),
+    );
     expect(forbidden).toEqual([]);
   });
 
@@ -209,7 +240,8 @@ describe("listFilters (WP 4.3)", () => {
  *  forbidden-tool filter, and unknown-tool tolerance. */
 describe("getCapabilityReport (WP 6.1)", () => {
   it("the default mock mirrors the live deployment: 21 enabled tools, never send/deletes", async () => {
-    const { createMockBackend, MOCK_LIVE_TOOLS } = await import("../src/api/mock-backend");
+    const { createMockBackend, MOCK_LIVE_TOOLS } =
+      await import("../src/api/mock-backend");
     const backend = createMockBackend();
     const report = await backend.getCapabilityReport!();
     expect(report.tools).toEqual([...MOCK_LIVE_TOOLS]);
@@ -221,13 +253,25 @@ describe("getCapabilityReport (WP 6.1)", () => {
     // verified live 2026-11-26) — "drafts"/"read-write" were fabrications.
     expect(report.mode).toBe("all");
     expect(report.accounts.length).toBeGreaterThan(0);
-    expect(Object.keys(report.accounts[0]!).sort()).toEqual(["id", "name", "type"]);
+    expect(Object.keys(report.accounts[0]!).sort()).toEqual([
+      "id",
+      "name",
+      "type",
+    ]);
   });
 
   it("a Tier 3 override may list send/deletes but never the hard-forbidden set", async () => {
     const { createMockBackend } = await import("../src/api/mock-backend");
     const backend = createMockBackend({
-      tools: ["sendMail", "deleteMessages", "emptyTrash", "emptyJunk", "saveDraft", "displayMessage", "some-unknown-tool"],
+      tools: [
+        "sendMail",
+        "deleteMessages",
+        "emptyTrash",
+        "emptyJunk",
+        "saveDraft",
+        "displayMessage",
+        "some-unknown-tool",
+      ],
     });
     const report = await backend.getCapabilityReport!();
     expect(report.tools).toContain("sendMail");
@@ -248,7 +292,10 @@ describe("mapEvent fields (WP 6.2)", () => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     const end = new Date(start.getTime() + 7 * 86_400_000 + 3_600_000);
-    const events = await backend.listEvents({ start: start.toISOString(), end: end.toISOString() });
+    const events = await backend.listEvents({
+      start: start.toISOString(),
+      end: end.toISOString(),
+    });
     const cancelled = events.find((e) => e.status === "cancelled");
     const tentative = events.find((e) => e.status === "tentative");
     const free = events.find((e) => e.showAs === "free");
@@ -266,10 +313,16 @@ describe("mapEvent fields (WP 6.2)", () => {
     const backend = createMockBackend();
     const start = new Date();
     start.setHours(0, 0, 0, 0);
-    const events = await backend.listEvents({ start: start.toISOString(), end: new Date(start.getTime() + 7 * 86_400_000).toISOString() });
+    const events = await backend.listEvents({
+      start: start.toISOString(),
+      end: new Date(start.getTime() + 7 * 86_400_000).toISOString(),
+    });
+    expect(events.length).toBeGreaterThan(0);
     for (const event of events) {
-      if (event.reminders) expect(event.reminders.every((r) => Number.isFinite(r))).toBe(true);
-      if (event.status) expect(["tentative", "confirmed", "cancelled"]).toContain(event.status);
+      if (event.reminders)
+        expect(event.reminders.every((r) => Number.isFinite(r))).toBe(true);
+      if (event.status)
+        expect(["tentative", "confirmed", "cancelled"]).toContain(event.status);
       if (event.showAs) expect(["busy", "free"]).toContain(event.showAs);
     }
   });
@@ -284,35 +337,62 @@ describe("emptyFolder (WP 7.3)", () => {
     const { createMockBackend } = await import("../src/api/mock-backend");
     const backend = createMockBackend();
     expect(typeof backend.emptyFolder).toBe("function");
-    const inbox = (await backend.listFolders(null)).find((f) => f.kind === "inbox")!;
-    await expect(backend.emptyFolder!(inbox.path)).rejects.toThrow(/Only Trash or Junk/i);
+    const inbox = (await backend.listFolders(null)).find(
+      (f) => f.kind === "inbox",
+    )!;
+    await expect(backend.emptyFolder!(inbox.path)).rejects.toThrow(
+      /Only Trash or Junk/i,
+    );
   });
 
   it("emptying removes the fixtures from the discarded folder", async () => {
     const { createMockBackend } = await import("../src/api/mock-backend");
     const backend = createMockBackend();
-    const trash = (await backend.listFolders(null)).find((f) => f.kind === "trash")!;
+    const trash = (await backend.listFolders(null)).find(
+      (f) => f.kind === "trash",
+    )!;
     // seed the folder via one real trash move, then empty it
-    const row = (await backend.searchMessages({ text: "", maxResults: 1 })).messages[0]!;
-    await backend.updateMessages([{ id: row.id, folderPath: row.folderPath }], { trash: true });
-    const before = await backend.searchMessages({ text: "", scopeFolder: trash.path, maxResults: 50 });
+    const row = (await backend.searchMessages({ text: "", maxResults: 1 }))
+      .messages[0]!;
+    await backend.updateMessages([{ id: row.id, folderPath: row.folderPath }], {
+      trash: true,
+    });
+    const before = await backend.searchMessages({
+      text: "",
+      scopeFolder: trash.path,
+      maxResults: 50,
+    });
     expect(before.totalMatches).toBeGreaterThan(0);
     const result = await backend.emptyFolder!(trash.path);
     expect(result.ok).toBe(true);
-    const after = await backend.searchMessages({ text: "", scopeFolder: trash.path, maxResults: 50 });
+    const after = await backend.searchMessages({
+      text: "",
+      scopeFolder: trash.path,
+      maxResults: 50,
+    });
     expect(after.totalMatches).toBe(0);
   });
 
   it("the empties are account-scoped, never blanket (WP 3.7 live schema)", async () => {
     const { emptyCallArgs } = await import("../src/api/real-backend");
-    expect(emptyCallArgs("trash", "acct-1")).toEqual({ tool: "emptyTrash", args: { accountId: "acct-1" } });
-    expect(emptyCallArgs("junk", "acct-1")).toEqual({ tool: "emptyJunk", args: { accountId: "acct-1" } });
+    expect(emptyCallArgs("trash", "acct-1")).toEqual({
+      tool: "emptyTrash",
+      args: { accountId: "acct-1" },
+    });
+    expect(emptyCallArgs("junk", "acct-1")).toEqual({
+      tool: "emptyJunk",
+      args: { accountId: "acct-1" },
+    });
     // Live schema (Tier 3 flip, 2026-11-25): emptyTrash/emptyJunk take an
     // optional accountId, and an OMITTED one empties every accessible
     // account's folder — the builder refuses instead of ever producing it.
     expect(() => emptyCallArgs("trash", undefined)).toThrow(/refusing/i);
-    expect(() => emptyCallArgs("inbox", "acct-1")).toThrow(/Only Trash or Junk/i);
-    expect(() => emptyCallArgs("inbox", undefined)).toThrow(/Only Trash or Junk/i);
+    expect(() => emptyCallArgs("inbox", "acct-1")).toThrow(
+      /Only Trash or Junk/i,
+    );
+    expect(() => emptyCallArgs("inbox", undefined)).toThrow(
+      /Only Trash or Junk/i,
+    );
   });
 
   it("the affordance probe-gates per kind (the DEFAULT probe stays dark)", async () => {
@@ -341,18 +421,28 @@ describe("the safety boundary (WP 7.1 rewrite)", () => {
   });
 
   it("the DEFAULT mock probe never lists sendMail or the deletes (pre-flip honesty)", async () => {
-    const { createMockBackend, MOCK_LIVE_TOOLS } = await import("../src/api/mock-backend");
+    const { createMockBackend, MOCK_LIVE_TOOLS } =
+      await import("../src/api/mock-backend");
     const backend = createMockBackend();
     const report = await backend.getCapabilityReport!();
     expect(report.tools).toEqual([...MOCK_LIVE_TOOLS]);
-    for (const tool of ["sendMail", "deleteMessages", "emptyTrash", "emptyJunk", "displayMessage"]) {
+    for (const tool of [
+      "sendMail",
+      "deleteMessages",
+      "emptyTrash",
+      "emptyJunk",
+      "displayMessage",
+    ]) {
       expect(report.tools).not.toContain(tool);
     }
   });
 
   it("a probe override is the ONLY way send shows — and it then gates the UI", async () => {
-    const { createMockBackend, MOCK_LIVE_TOOLS } = await import("../src/api/mock-backend");
-    const flipped = createMockBackend({ tools: [...MOCK_LIVE_TOOLS, "sendMail"] });
+    const { createMockBackend, MOCK_LIVE_TOOLS } =
+      await import("../src/api/mock-backend");
+    const flipped = createMockBackend({
+      tools: [...MOCK_LIVE_TOOLS, "sendMail"],
+    });
     const report = await flipped.getCapabilityReport!();
     expect(report.tools).toContain("sendMail");
     // canSend reads the capabilities probe: the default pinia (no probe)

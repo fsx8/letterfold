@@ -11,7 +11,7 @@ import { useSettingsStore } from "../stores/settings";
 
 /**
  * The TopBar theme entry point. Review #17: a two-level picker — the
- * product's own identity (System + Talaria Day / Talaria Night) as large
+ * product's own identity (System + Letterfold Day / Letterfold Night) as large
  * preview cards, then the other palettes as a searchable list with live
  * hover previews. The heavy lifting lives in ThemeBrowser.
  */

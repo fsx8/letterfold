@@ -20,7 +20,7 @@ withDefaults(
 </script>
 
 <template>
-  <component :is="tag" class="talaria-panel">
+  <component :is="tag" class="letterfold-panel">
     <slot />
   </component>
 </template>

@@ -9,7 +9,12 @@ import { undoGroupsOf, undoLabelOf } from "../src/stores/mail";
  */
 
 const ref = (id: string) => ({ id, folderPath: "imap://a/INBOX" });
-const prior = (id: string, read: boolean, flagged: boolean, tags: string[] = []) => ({
+const prior = (
+  id: string,
+  read: boolean,
+  flagged: boolean,
+  tags: string[] = [],
+) => ({
   row: { id },
   read,
   flagged,
@@ -18,9 +23,9 @@ const prior = (id: string, read: boolean, flagged: boolean, tags: string[] = [])
 
 describe("undoGroupsOf", () => {
   it("inverts a single flag", () => {
-    expect(undoGroupsOf([ref("a")], [prior("a", true, false)], { flagged: true })).toEqual([
-      { items: [ref("a")], patch: { flagged: false } },
-    ]);
+    expect(
+      undoGroupsOf([ref("a")], [prior("a", true, false)], { flagged: true }),
+    ).toEqual([{ items: [ref("a")], patch: { flagged: false } }]);
   });
 
   it("leaves items the patch did not change out of the undo", () => {
@@ -35,10 +40,16 @@ describe("undoGroupsOf", () => {
   it("restores each item's own read state in a mixed batch", () => {
     const groups = undoGroupsOf(
       [ref("a"), ref("b"), ref("c")],
-      [prior("a", false, false), prior("b", true, false), prior("c", false, false)],
+      [
+        prior("a", false, false),
+        prior("b", true, false),
+        prior("c", false, false),
+      ],
       { read: true },
     );
-    expect(groups).toEqual([{ items: [ref("a"), ref("c")], patch: { read: false } }]);
+    expect(groups).toEqual([
+      { items: [ref("a"), ref("c")], patch: { read: false } },
+    ]);
   });
 
   it("only removes tags the patch actually added, re-adds only tags it removed", () => {
@@ -47,7 +58,9 @@ describe("undoGroupsOf", () => {
       [prior("a", true, false, ["Work"]), prior("b", true, false, [])],
       { addTags: ["Work"], removeTags: ["Later"] },
     );
-    expect(groups).toEqual([{ items: [ref("b")], patch: { removeTags: ["Work"] } }]);
+    expect(groups).toEqual([
+      { items: [ref("b")], patch: { removeTags: ["Work"] } },
+    ]);
   });
 
   it("returns nothing for items it never captured", () => {

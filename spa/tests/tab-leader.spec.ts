@@ -16,7 +16,8 @@ import {
  * tiny real-time intervals so its actual setInterval heartbeats run.
  */
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A manual bus: every post lands on every connected channel's handler. */
 function makeBus() {
@@ -53,7 +54,14 @@ interface Probe {
 }
 
 function probe(): Probe {
-  return { opens: 0, closes: 0, streamOpen: false, events: [], states: [], roleChanges: [] };
+  return {
+    opens: 0,
+    closes: 0,
+    streamOpen: false,
+    events: [],
+    states: [],
+    roleChanges: [],
+  };
 }
 
 function hooksOf(p: Probe): TabCoordinatorHooks {
@@ -67,7 +75,9 @@ function hooksOf(p: Probe): TabCoordinatorHooks {
       p.streamOpen = false;
     },
     onLedEvent(channel, payload) {
-      p.events.push(`${channel}:${(payload as { unread?: number })?.unread ?? "?"}`);
+      p.events.push(
+        `${channel}:${(payload as { unread?: number })?.unread ?? "?"}`,
+      );
     },
     onLedState(up) {
       p.states.push(up);
@@ -95,7 +105,10 @@ describe("createTabElection (pure, clock-injected)", () => {
 
   it("prunes silent members past the stale window", () => {
     const election = createTabElection({ selfId: "a-tab", staleMs: 3_000 });
-    election.handleMessage({ kind: "hb", id: "z-tab", ts: 1_000_000 }, 1_000_000);
+    election.handleMessage(
+      { kind: "hb", id: "z-tab", ts: 1_000_000 },
+      1_000_000,
+    );
     const snap = election.tick(1_000_000 + 3_001);
     expect(snap.members).toEqual(["a-tab"]);
     expect(snap.role).toBe("leader");
@@ -115,8 +128,16 @@ describe("createTabCoordinator (mock channel, real-time)", () => {
     const bus = makeBus();
     const a = probe();
     const b = probe();
-    const ca = createTabCoordinator(hooksOf(a), { channelFactory: bus.factory, selfId: "a-old", ...FAST });
-    const cb = createTabCoordinator(hooksOf(b), { channelFactory: bus.factory, selfId: "b-new", ...FAST });
+    const ca = createTabCoordinator(hooksOf(a), {
+      channelFactory: bus.factory,
+      selfId: "a-old",
+      ...FAST,
+    });
+    const cb = createTabCoordinator(hooksOf(b), {
+      channelFactory: bus.factory,
+      selfId: "b-new",
+      ...FAST,
+    });
     await sleep(120);
     expect(ca.role).toBe("leader");
     expect(cb.role).toBe("follower");
@@ -130,8 +151,16 @@ describe("createTabCoordinator (mock channel, real-time)", () => {
     const bus = makeBus();
     const a = probe();
     const b = probe();
-    const ca = createTabCoordinator(hooksOf(a), { channelFactory: bus.factory, selfId: "a-old", ...FAST });
-    const cb = createTabCoordinator(hooksOf(b), { channelFactory: bus.factory, selfId: "b-new", ...FAST });
+    const ca = createTabCoordinator(hooksOf(a), {
+      channelFactory: bus.factory,
+      selfId: "a-old",
+      ...FAST,
+    });
+    const cb = createTabCoordinator(hooksOf(b), {
+      channelFactory: bus.factory,
+      selfId: "b-new",
+      ...FAST,
+    });
     await sleep(120);
     expect(ca.role).toBe("leader");
     expect(b.streamOpen).toBe(false);
@@ -151,8 +180,16 @@ describe("createTabCoordinator (mock channel, real-time)", () => {
     const bus = makeBus();
     const a = probe();
     const b = probe();
-    const ca = createTabCoordinator(hooksOf(a), { channelFactory: bus.factory, selfId: "a-old", ...FAST });
-    const cb = createTabCoordinator(hooksOf(b), { channelFactory: bus.factory, selfId: "b-new", ...FAST });
+    const ca = createTabCoordinator(hooksOf(a), {
+      channelFactory: bus.factory,
+      selfId: "a-old",
+      ...FAST,
+    });
+    const cb = createTabCoordinator(hooksOf(b), {
+      channelFactory: bus.factory,
+      selfId: "b-new",
+      ...FAST,
+    });
     await sleep(120);
     ca.broadcastEvent("mail", { unread: 7, previous: 5, ts: "t" });
     ca.broadcastState(true);
@@ -166,8 +203,16 @@ describe("createTabCoordinator (mock channel, real-time)", () => {
     const bus = makeBus();
     const a = probe();
     const b = probe();
-    const ca = createTabCoordinator(hooksOf(a), { channelFactory: bus.factory, selfId: "a-old", ...FAST });
-    const cb = createTabCoordinator(hooksOf(b), { channelFactory: bus.factory, selfId: "b-new", ...FAST });
+    const ca = createTabCoordinator(hooksOf(a), {
+      channelFactory: bus.factory,
+      selfId: "a-old",
+      ...FAST,
+    });
+    const cb = createTabCoordinator(hooksOf(b), {
+      channelFactory: bus.factory,
+      selfId: "b-new",
+      ...FAST,
+    });
     await sleep(120);
     expect(ca.role).toBe("leader");
     ca.dispose(); // bye → the peer re-elects on the message, no prune wait
