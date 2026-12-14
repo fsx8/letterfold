@@ -537,7 +537,7 @@ await page.waitForTimeout(700);
 // WP 1.5: list mode — group rows carry count badges, Select hides,
 // a sender row re-files the search as from:, a conversation row opens.
 result.steps.selectVisibleEntries = await page.isVisible(
-  '[data-testid="select-all-visible"]',
+  '[data-testid="select-mode-toggle"]',
 );
 await page.click('[data-testid="view-menu"]');
 await page.waitForSelector('div[role="menu"][aria-label="View and filters"]', {
@@ -556,7 +556,7 @@ result.steps.groupRowsShown = await page.$$eval(
 );
 result.steps.selectHiddenInGroups =
   (await page.$$eval(
-    '[data-testid="select-all-visible"]',
+    '[data-testid="select-mode-toggle"]',
     (els) => els.length,
   )) === 0;
 // click the first sender group → the search field carries from:
@@ -591,7 +591,7 @@ await page.click(
 );
 await page.waitForTimeout(900);
 result.steps.selectBackInEntries = await page.isVisible(
-  '[data-testid="select-all-visible"]',
+  '[data-testid="select-mode-toggle"]',
 );
 
 /* ---- Tier 1 reader group (WP 2.1/2.4/2.5/2.7) ---- */

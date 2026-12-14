@@ -96,9 +96,9 @@ try {
     await dp.waitForTimeout(250);
     await openReader(dp);
     await dp.screenshot({ path: join(out, `${scheme}-1440-reader.png`) });
-    // select mode (head select-all entry — checks every loaded row)
+    // select mode (the head selection toggle — nothing checked yet)
     await dp
-      .locator('[data-testid="select-all-visible"]')
+      .locator('[data-testid="select-mode-toggle"]')
       .click()
       .catch(() => {});
     await dp
@@ -157,7 +157,7 @@ try {
     await mp.keyboard.press("Escape");
     await mp.waitForTimeout(250);
     await mp
-      .locator('[data-testid="select-all-visible"]')
+      .locator('[data-testid="select-mode-toggle"]')
       .click()
       .catch(() => {});
     await mp.waitForTimeout(400);

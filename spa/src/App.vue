@@ -176,14 +176,18 @@ function onKeydown(event: KeyboardEvent) {
     return;
   }
   const target = event.target as HTMLElement | null;
-  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+  // Text entry swallows the single-key shortcuts; a focused checkbox (the
+  // batch selection) does not — Escape must still leave selection mode.
+  const toggleInput =
+    target?.tagName === "INPUT" && ["checkbox", "radio"].includes((target as HTMLInputElement).type);
+  if (target && ((target.tagName === "INPUT" && !toggleInput) || target.tagName === "TEXTAREA" || target.isContentEditable)) {
     return;
   }
   // Activation keys on focused controls belong to the control: Enter on a
   // button (e.g. the saved-search ✕) must click it, not re-file the register.
   if (
     target &&
-    (target.tagName === "BUTTON" || target.tagName === "A" || target.tagName === "SELECT" || target.tagName === "SUMMARY") &&
+    (toggleInput || target.tagName === "BUTTON" || target.tagName === "A" || target.tagName === "SELECT" || target.tagName === "SUMMARY") &&
     (event.key === "Enter" || event.key === " ")
   ) {
     return;
@@ -209,6 +213,8 @@ function onKeydown(event: KeyboardEvent) {
       ui.closeRailDrawer();
     } else if (ui.phoneView === "reader") {
       ui.backToList();
+    } else if (mail.selectMode) {
+      mail.exitSelectMode(); // the selection toggle's keyboard twin
     } else if (mail.selectedId) {
       mail.clearSelection();
     }

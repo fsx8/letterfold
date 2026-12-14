@@ -574,11 +574,9 @@ async function fireArrival(p, options = {}) {
   const batchIndexes = await movableRowIndexes(2);
   const rowA = p.locator("[data-row-id]").nth(batchIndexes[0]);
   const rowB = p.locator("[data-row-id]").nth(batchIndexes[1]);
-  // head-checkbox entry (checks all) → second click clears to an empty
-  // batch, so the shift-range below starts from nothing (part 2)
-  await p.locator('[data-testid="select-all-visible"]').click();
-  await p.waitForTimeout(200);
-  await p.locator('[data-testid="select-all-visible"]').click();
+  // the selection toggle enters select mode with NOTHING checked
+  // (2026-12-14 — the old head checkbox entered checking every row)
+  await p.locator('[data-testid="select-mode-toggle"]').click();
   await p.waitForTimeout(300);
   await rowA.locator('input[type="checkbox"]').click();
   // WP 2.7: shift-click checks the anchor→target range in one gesture. The

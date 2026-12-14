@@ -225,7 +225,11 @@ describe("cache — the outage answer (flushed + bridge down)", () => {
     expect(servedOther.stale).toBe(false);
   });
 
-  it("TTL-aged entries keep today's serve-stale-then-revalidate behavior", async () => {
+  it("TTL-aged entries on a healthy bridge are served and revalidated WITHOUT the degraded flag", async () => {
+    // Regression (2026-12-14): every read past its TTL used to answer
+    // `stale: true`, which the SPA renders as "Thunderbird isn't answering
+    // right now" — a normal reload after a minute of idle flashed the
+    // outage banner on a perfectly healthy bridge.
     const args = { query: "swr-1" };
     await cachedCallMeta("searchMessages", args, async () => ({ v: "old" }));
     vi.setSystemTime(1_000_000_000_000 + 61_000); // past the 60 s TTL
@@ -233,7 +237,7 @@ describe("cache — the outage answer (flushed + bridge down)", () => {
       v: "new",
     }));
     expect(served).toMatchObject({
-      stale: true,
+      stale: false,
       cached: true,
       value: { v: "old" },
     });
@@ -246,5 +250,114 @@ describe("cache — the outage answer (flushed + bridge down)", () => {
       cached: true,
       value: { v: "new" },
     });
+  });
+
+  it("a TTL-aged entry turns degraded once its background refresh finds the bridge down", async () => {
+    const args = { query: "swr-down-1" };
+    await cachedCallMeta("searchMessages", args, async () => ({ v: "good" }));
+    vi.setSystemTime(1_000_000_000_000 + 61_000);
+    // first access after the TTL: still served as routine revalidation
+    const first = await cachedCallMeta("searchMessages", args, async () => {
+      throw downErr();
+    });
+    expect(first.stale).toBe(false);
+    await settle(); // the background refresh failed: 'down'
+    const second = await cachedCallMeta("searchMessages", args, async () => {
+      throw downErr();
+    });
+    expect(second).toMatchObject({ stale: true, value: { v: "good" } });
+    // recovery: the entry is retried synchronously and heals at once
+    const healed = await cachedCallMeta("searchMessages", args, async () => ({
+      v: "back",
+    }));
+    expect(healed.stale).toBe(false);
+  });
+
+  it("a tool-level rpc error in the background refresh never degrades the entry", async () => {
+    const args = { query: "swr-rpc-1" };
+    await cachedCallMeta("searchMessages", args, async () => ({ v: "good" }));
+    vi.setSystemTime(1_000_000_000_000 + 61_000);
+    const rpcErr = Object.assign(new Error("tool says no"), { kind: "rpc" });
+    await cachedCallMeta("searchMessages", args, async () => {
+      throw rpcErr;
+    });
+    await settle();
+    const again = await cachedCallMeta("searchMessages", args, async () => {
+      throw rpcErr;
+    });
+    expect(again.stale).toBe(false);
+  });
+});
+
+/**
+ * 2026-12-14 ("I mark it read, then it turns unread again"): a read that
+ * STARTED before a write's flush carries pre-write data. It must not be
+ * joined by a post-flush caller, and must not land in the store as fresh.
+ */
+describe("cache — reads racing a write's flush", () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  it("a post-flush read does not join a pre-flush in-flight fetch", async () => {
+    const args = { query: "race-join" };
+    await cachedCallMeta("searchMessages", args, async () => ({ v: "old" }));
+    flushTool("searchMessages");
+    const slow = deferred<{ v: string }>();
+    // a read starts against the flushed entry (pre-write answer pending)…
+    const before = cachedCallMeta("searchMessages", args, () => slow.promise);
+    // …the write lands and flushes again…
+    flushTool("searchMessages");
+    // …a read after the write must fetch on its own
+    const after = cachedCallMeta("searchMessages", args, async () => ({
+      v: "post-write",
+    }));
+    slow.resolve({ v: "pre-write" });
+    expect((await before).value).toEqual({ v: "pre-write" });
+    expect((await after).value).toEqual({ v: "post-write" });
+    // and the store keeps the newer answer
+    const next = await cachedCallMeta("searchMessages", args, async () => ({
+      v: "unexpected",
+    }));
+    expect(next.value).toEqual({ v: "post-write" });
+  });
+
+  it("a fetch flushed while in flight is stored as flushed, not fresh", async () => {
+    const args = { query: "race-store" };
+    const slow = deferred<{ v: string }>();
+    const cold = cachedCallMeta("searchMessages", args, () => slow.promise);
+    flushTool("searchMessages"); // the write lands mid-fetch (no entry yet)
+    slow.resolve({ v: "pre-write" });
+    await cold;
+    const fetcher = vi.fn(async () => ({ v: "post-write" }));
+    const next = await cachedCallMeta("searchMessages", args, fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(next.value).toEqual({ v: "post-write" });
+  });
+
+  it("a background refresh started before a flush cannot mark the entry fresh", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(2_000_000_000_000);
+    try {
+      const args = { query: "race-swr" };
+      await cachedCallMeta("searchMessages", args, async () => ({ v: "old" }));
+      vi.setSystemTime(2_000_000_000_000 + 61_000); // past the TTL
+      const slow = deferred<{ v: string }>();
+      // SWR answer + background refresh in flight
+      await cachedCallMeta("searchMessages", args, () => slow.promise);
+      flushTool("searchMessages");
+      slow.resolve({ v: "pre-write" });
+      await vi.advanceTimersByTimeAsync(0);
+      const fetcher = vi.fn(async () => ({ v: "post-write" }));
+      const next = await cachedCallMeta("searchMessages", args, fetcher);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(next.value).toEqual({ v: "post-write" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

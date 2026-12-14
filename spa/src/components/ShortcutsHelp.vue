@@ -59,6 +59,8 @@ const groups: Array<{ title: string; rows: Row[] }> = [
       { keys: ["K"], label: "Previous message" },
       { keys: ["Enter", "O"], label: "Open the highlighted message" },
       { keys: ["X"], label: "Toggle batch selection on the row" },
+      { keys: ["Shift", "Click"], label: "Select a range of messages" },
+      { keys: ["Ctrl", "Click"], label: "Add a message to the selection (⌘-click on a Mac)" },
       { keys: ["F"], label: "Flag / unflag the message" },
       { keys: ["E"], label: "Archive the message" },
       { keys: ["M"], label: "Open the move menu" },
@@ -90,7 +92,7 @@ const groups: Array<{ title: string; rows: Row[] }> = [
   {
     title: "Sheets & overlays",
     rows: [
-      { keys: ["Esc"], label: "Close the reader, a menu or this overlay" },
+      { keys: ["Esc"], label: "Leave selection mode, close the reader, a menu or this overlay" },
       { keys: ["Ctrl", "K"], label: "Open the command palette — jump to folders, accounts, searches, contacts" },
     ],
   },

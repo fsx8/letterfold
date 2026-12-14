@@ -32,6 +32,11 @@ import { useSearchesStore } from "./searches";
 import { useSettingsStore } from "./settings";
 import { useToastStore } from "./toast";
 import { useUiStore } from "./ui";
+import {
+  CONFIRM_WINDOW_MS,
+  type IntentPatch,
+  WriteIntents,
+} from "./write-intents";
 
 /**
  * The register page (message list) and the record sheet (reader).
@@ -72,8 +77,53 @@ export function diffArrivals(
 const DETAIL_CACHE_MAX = 24;
 /** Mark a record as read this long after opening it (settings-gated). */
 const MARK_READ_DELAY_MS = 900;
-/** How long a moved row stays locally suppressed (IMAP echoes can linger). */
-const MOVE_ECHO_MS = 20_000;
+/** How long a moved row stays locally suppressed AFTER the backend accepted
+ *  the move — the same honest window as read/flag/tag changes
+ *  (write-intents.ts). Before the ack (queued / in flight) the suppression
+ *  has no end: a refresh while the move waits in the write queue must never
+ *  resurrect the row (2026-12-14 — the old fixed 20 s window started at
+ *  ENQUEUE and expired behind a busy queue). After the window, a row the
+ *  server still files under its old folder shows again and the store says
+ *  so (reportContradictions). */
+const MOVE_ECHO_MS = CONFIRM_WINDOW_MS;
+
+/** A pending move/delete: the old row stays hidden until `until`. */
+export interface PendingMove {
+  until: number;
+  /** destination folder path */
+  to: string;
+  /** null while queued / in flight */
+  ackedAt: number | null;
+  /** a post-ack refresh no longer listed the row (or listed it under `to`) */
+  confirmed: boolean;
+}
+
+/** The store's pending read/flag/tag intents (see write-intents.ts):
+ *  re-applied over every incoming row while queued/in flight, and for at
+ *  most CONFIRM_WINDOW_MS after the ack until the server agrees. Module
+ *  level and non-reactive — the store mirrors its ids into `intentIds`. */
+export const writeIntents = new WriteIntents();
+
+/** Moves the server still contradicted after their window (drained by
+ *  reportContradictions; non-reactive). */
+let moveContradictions: Array<{
+  id: string;
+  folderPath: string;
+  to: string;
+}> = [];
+
+/** The one timer that refreshes when the earliest confirmation window
+ *  closes, so a contradiction surfaces on time even on an idle tab. */
+let confirmTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** The honest label of a change (the contradiction toast names it). */
+export function patchLabel(patch: IntentPatch): string {
+  if (patch.read !== undefined)
+    return patch.read ? "Marked read" : "Marked unread";
+  if (patch.flagged !== undefined)
+    return patch.flagged ? "Flagged" : "Flag cleared";
+  return "Tags updated";
+}
 /** Letterfold's own per-call chunk (the addon has no schema cap; 50 keeps
  *  each round-trip snappy on slow links). */
 const UPDATE_CHUNK_SIZE = 50;
@@ -414,6 +464,11 @@ export const useMailStore = defineStore("mail", {
     /** The rows the optimistic read-flip flipped (rolled back on every
      *  non-accepting exit — see armReadFlip/scheduleMarkRead). */
     markReadFlipped: [] as MessageSummary[],
+    /** The write-intent token of the optimistic read-flip (0 = none). */
+    markReadToken: 0,
+    /** Reactive mirror of writeIntents.ids() — rows with an unconfirmed
+     *  read/flag/tag change carry the "syncing" mark. */
+    intentIds: [] as string[],
     /** Bumped by every EXPLICIT read-state write (applyPatch with a read
      *  patch). The automatic mark-read binds the seq it was armed under and
      *  refuses to complete over a newer explicit write — the user's hand
@@ -428,7 +483,7 @@ export const useMailStore = defineStore("mail", {
     /** Rows moved out of a folder, suppressed until an IMAP echo settles:
      *  id → { until, to } — the row stays hidden while the register still
      *  shows it under its OLD folder. */
-    pendingMoves: new Map<string, { until: number; to: string }>(),
+    pendingMoves: new Map<string, PendingMove>(),
 
     /* ---- Stage 2 ---- */
     /** Remote-image consent: message ids the user explicitly allowed this
@@ -513,6 +568,17 @@ export const useMailStore = defineStore("mail", {
     },
     checkedCount(state): number {
       return state.checkedIds.length;
+    },
+    /** Ids whose change is not confirmed by the server yet (queued, in
+     *  flight, or accepted and inside its confirmation window). */
+    syncingIds(state): Set<string> {
+      const ids = new Set(state.intentIds);
+      for (const [id, move] of state.pendingMoves)
+        if (!move.confirmed) ids.add(id);
+      return ids;
+    },
+    syncingCount(): number {
+      return this.syncingIds.size;
     },
     /** WP 4.7: the quiet agate feed-status line ("live feed: 60 s poll"),
      *  or the degraded form ("feed degraded: <pollError> — retrying").
@@ -614,9 +680,7 @@ export const useMailStore = defineStore("mail", {
           : result.groups;
         if (!append) this.messages = [];
       } else {
-        const incoming = this.filterHiddenAccounts(
-          this.filterMoveEchoes(result.messages),
-        );
+        const incoming = this.ingestRows(result.messages, true);
         // WP 2.11: diff AFTER the echo filter — a moved row's new id is
         // not an arrival; only new UNREAD rows accumulate behind the
         // banner. A different query than the shown page resets arrivals
@@ -647,6 +711,7 @@ export const useMailStore = defineStore("mail", {
 
     async refresh() {
       const seq = ++this.refreshSeq;
+      const staleMark = useConnectionStore().staleSeq;
       if (this.refreshTimer) clearTimeout(this.refreshTimer);
       // P2 item 7: capture the query identity this refresh serves, and
       // remember whether the page currently on screen is the same query.
@@ -687,7 +752,9 @@ export const useMailStore = defineStore("mail", {
           this.clearSelection();
         }
         // WP 2.12: a successful query decays the banner's failure count.
-        useConnectionStore().noteSuccess();
+        // A degraded (last-good cache) answer must not wipe its own
+        // saved-data banner: pass the mark taken before the request.
+        useConnectionStore().noteSuccess(staleMark);
         scheduleBootSnapshotPersist(); // keep the repeat-visit snapshot fresh
       } catch (cause) {
         if (seq !== this.refreshSeq) return;
@@ -736,9 +803,9 @@ export const useMailStore = defineStore("mail", {
           this.hasMore = result.hasMore;
         } else {
           const seen = new Set(this.messages.map((m) => m.id));
-          const fresh = this.filterHiddenAccounts(
-            this.filterMoveEchoes(result.messages),
-          ).filter((m) => !seen.has(m.id));
+          const fresh = this.ingestRows(result.messages).filter(
+            (m) => !seen.has(m.id),
+          );
           this.messages.push(...fresh);
           this.totalMatches = result.totalMatches;
           this.hasMore = result.hasMore;
@@ -1038,6 +1105,10 @@ export const useMailStore = defineStore("mail", {
         return;
       this.markReadFlipped = this.rowsById(id).filter((row) => !row.read);
       for (const row of this.markReadFlipped) row.read = true;
+      // The flip survives a refresh during the dwell (and the write's
+      // round-trip after it): cancelMarkRead drops it, the write acks it.
+      if (this.markReadToken) writeIntents.drop(this.markReadToken);
+      this.markReadToken = writeIntents.record([id], { read: true });
     },
 
     /** Arm the delayed mark-as-read write for the opened record. If the
@@ -1066,25 +1137,35 @@ export const useMailStore = defineStore("mail", {
       const owner = this.selectedId;
       const seq = this.readPatchSeq;
       const rows = [...this.markReadFlipped];
+      const token = this.markReadToken;
       const target =
         this.messages.find((m) => m.id === id) ?? this.selectedSummary ?? null;
+      const unflip = () => {
+        writeIntents.drop(token);
+        for (const row of this.rowsById(id)) row.read = false;
+        for (const row of rows) row.read = false;
+      };
       this.markReadTimer = setTimeout(async () => {
         this.markReadTimer = null;
         // the write now owns the flip — a later cancel must not un-flip it
         this.markReadFlipped = [];
+        if (this.markReadToken === token) this.markReadToken = 0;
         if (this.selectedId !== owner) return; // stale — the newer cancel already un-flipped
         if (!target) {
-          for (const row of rows) row.read = false;
+          unflip();
           return;
         }
-        if (this.readPatchSeq !== seq) return; // an explicit read write happened meanwhile
+        if (this.readPatchSeq !== seq) {
+          writeIntents.drop(token); // an explicit read write owns the flag now
+          return;
+        }
         // NOTE: target.read is true by now — that is OUR OWN optimistic
         // flip, not a reason to skip the write. (cancelMarkRead is the path
         // that undoes a flip whose open was abandoned; reaching a fired
         // timer means the open held.)
         const backend = getBackend();
         if (typeof backend.updateMessages !== "function") {
-          for (const row of rows) row.read = false;
+          unflip();
           return;
         }
         try {
@@ -1095,19 +1176,21 @@ export const useMailStore = defineStore("mail", {
           if (result.notFound.length > 0) {
             // gone or moved between open and write — un-flip honestly
             // (unless an explicit read write owns the rows now)
-            if (this.readPatchSeq === seq)
-              for (const row of rows) row.read = false;
+            if (this.readPatchSeq === seq) unflip();
+            else writeIntents.drop(token);
           } else if (this.readPatchSeq === seq) {
+            writeIntents.ack(token);
+            this.armConfirmTimer();
             // Reconcile the CURRENT copies at write time (review fix): a
             // thread load or register replacement that landed after the
             // flip carries its own unread row object — the success updates
             // it through rowsById, and a later refresh cannot undo this.
             for (const row of this.rowsById(target.id)) row.read = true;
-          }
+          } else writeIntents.drop(token);
           void useAccountsStore().refreshUnread();
         } catch {
-          if (this.readPatchSeq === seq)
-            for (const row of rows) row.read = false;
+          if (this.readPatchSeq === seq) unflip();
+          else writeIntents.drop(token);
         }
       }, MARK_READ_DELAY_MS);
     },
@@ -1118,6 +1201,10 @@ export const useMailStore = defineStore("mail", {
         this.markReadTimer = null;
       }
       // an abandoned open un-flips — the write never happened
+      if (this.markReadToken) {
+        writeIntents.drop(this.markReadToken);
+        this.markReadToken = 0;
+      }
       if (this.markReadFlipped.length > 0) {
         for (const row of this.markReadFlipped) row.read = false;
         this.markReadFlipped = [];
@@ -1173,7 +1260,8 @@ export const useMailStore = defineStore("mail", {
       try {
         const result = await getBackend().getThread(detail.id, folderPath);
         if (this.selectedId !== id || this.openSeq !== open) return; // selection moved on meanwhile
-        this.threadSummaries = result.messages;
+        this.threadSummaries = writeIntents.overlay(result.messages);
+        this.reportContradictions();
         if (result.messages.length > 1) {
           const missing = result.messages
             .filter(
@@ -1334,22 +1422,158 @@ export const useMailStore = defineStore("mail", {
       await new Promise((resolve) => setTimeout(resolve, 30));
     },
 
+    /** Every server row enters the register through here: move echoes
+     *  dropped, hidden accounts dropped, pending read/flag/tag intents
+     *  re-applied (a refresh must never paint pre-write state back), and
+     *  changes the server contradicted past their window reported.
+     *  `complete` = the answer is a whole first page of the current query
+     *  (refresh/boot) — only then does a missing moved row count as
+     *  confirmed; a loadMore page proves nothing about absent rows. */
+    ingestRows(rows: MessageSummary[], complete = false): MessageSummary[] {
+      const out = writeIntents.overlay(
+        this.filterHiddenAccounts(this.filterMoveEchoes(rows, complete)),
+      );
+      this.reportContradictions();
+      return out;
+    },
+
+    /** The backend accepted a move: open each id's confirmation window
+     *  (ids the backend did not find were never moved — un-suppress). */
+    ackMoves(ids: string[], notFound: string[]) {
+      const now = Date.now();
+      const missing = new Set(notFound);
+      for (const id of ids) {
+        const entry = this.pendingMoves.get(id);
+        if (!entry) continue;
+        if (missing.has(id)) {
+          this.pendingMoves.delete(id);
+        } else {
+          entry.ackedAt = now;
+          entry.until = now + MOVE_ECHO_MS;
+        }
+      }
+      this.armConfirmTimer();
+    },
+
     /**
-     * Drop rows the server still echoes under their OLD folder shortly
-     * after a move (IMAP copies settle asynchronously). A row that already
-     * shows up under its new home is kept.
+     * Hide rows the server still echoes under their OLD folder after a
+     * move (IMAP copies settle asynchronously): unconditionally while the
+     * move is queued/in flight, for MOVE_ECHO_MS after the ack. A row that
+     * shows up under its new home is kept (and confirms the move). A row
+     * still under its old folder after the window shows again and is
+     * reported — the server's state wins, and the user is told.
      */
-    filterMoveEchoes(rows: MessageSummary[]): MessageSummary[] {
+    filterMoveEchoes(
+      rows: MessageSummary[],
+      complete = false,
+    ): MessageSummary[] {
       if (this.pendingMoves.size === 0) return rows;
       const now = Date.now();
-      for (const [id, entry] of this.pendingMoves) {
-        if (entry.until < now) this.pendingMoves.delete(id);
-      }
-      if (this.pendingMoves.size === 0) return rows;
-      return rows.filter((m) => {
+      const present = new Set(rows.map((m) => m.id));
+      const out = rows.filter((m) => {
         const pending = this.pendingMoves.get(m.id);
-        return !pending || m.folderPath === pending.to;
+        if (!pending) return true;
+        if (m.folderPath === pending.to) {
+          pending.confirmed = true;
+          return true;
+        }
+        if (now < pending.until) return false;
+        this.pendingMoves.delete(m.id);
+        moveContradictions.push({
+          id: m.id,
+          folderPath: m.folderPath,
+          to: pending.to,
+        });
+        return true;
       });
+      for (const [id, pending] of this.pendingMoves) {
+        if (pending.ackedAt === null) continue;
+        if (complete && !present.has(id)) pending.confirmed = true;
+        if (now >= pending.until && !present.has(id))
+          this.pendingMoves.delete(id);
+      }
+      return out;
+    },
+
+    /** One toast for every change the server contradicted past its
+     *  confirmation window — the register already shows the server's
+     *  state; Retry re-sends the change through the normal write path. */
+    reportContradictions() {
+      const intents = writeIntents.takeContradictions();
+      const moves = moveContradictions;
+      moveContradictions = [];
+      const count = intents.length + moves.length;
+      if (count === 0) return;
+      const accounts = useAccountsStore();
+      const moveLabel = (to: string) => {
+        const folder = accounts.folderByPath(to);
+        return folder?.kind === "trash"
+          ? "Moved to Trash"
+          : `Moved to ${folder?.name ?? "folder"}`;
+      };
+      const label =
+        count === 1
+          ? `“${intents[0] ? patchLabel(intents[0].patch) : moveLabel(moves[0]!.to)}”`
+          : `${count} changes`;
+      const retry = () => {
+        const byPatch = new Map<
+          string,
+          { patch: IntentPatch; items: MessageRef[] }
+        >();
+        for (const c of intents) {
+          const key = JSON.stringify(c.patch);
+          const group = byPatch.get(key) ?? { patch: c.patch, items: [] };
+          group.items.push({ id: c.id, folderPath: c.folderPath });
+          byPatch.set(key, group);
+        }
+        for (const { patch, items } of byPatch.values())
+          void this.applyPatch(items, patch, { undo: true }, patchLabel(patch));
+        const byTarget = new Map<string, MessageRef[]>();
+        for (const m of moves) {
+          const refs = byTarget.get(m.to) ?? [];
+          refs.push({ id: m.id, folderPath: m.folderPath });
+          byTarget.set(m.to, refs);
+        }
+        for (const [to, refs] of byTarget) {
+          const folder = accounts.folderByPath(to);
+          if (folder) void this.moveTo(refs, folder, { undoable: false });
+        }
+      };
+      useToastStore().push({
+        kind: "err",
+        text: `Thunderbird hasn't applied ${label} yet — showing its current state.`,
+        action: { label: "Retry", run: retry },
+      });
+    },
+
+    /** Refresh when the earliest open confirmation window closes (+1 s),
+     *  so an unapplied change is surfaced even if nothing else refreshes;
+     *  re-arms for the next window afterwards. */
+    armConfirmTimer() {
+      if (confirmTimer) {
+        clearTimeout(confirmTimer);
+        confirmTimer = null;
+      }
+      let next = writeIntents.nextDeadline();
+      for (const move of this.pendingMoves.values()) {
+        if (move.ackedAt === null || move.confirmed) continue;
+        if (next === null || move.until < next) next = move.until;
+      }
+      if (next === null) return;
+      const delay = Math.max(5_000, next - Date.now() + 1_000);
+      confirmTimer = setTimeout(() => {
+        confirmTimer = null;
+        void this.refresh().finally(() => {
+          // Whatever the refresh could not see retires silently (no
+          // evidence either way) — and a failed refresh must not spin.
+          const now = Date.now();
+          writeIntents.sweep(now);
+          for (const [id, move] of this.pendingMoves)
+            if (move.ackedAt !== null && now >= move.until)
+              this.pendingMoves.delete(id);
+          this.armConfirmTimer();
+        });
+      }, delay);
     },
 
     /** Optimistic read/unread change with rollback; confirms via an
@@ -1496,9 +1720,21 @@ export const useMailStore = defineStore("mail", {
       const undoPatch = () => {
         void this.undoPatchGroups(undoGroupsOf(items, before, patch));
       };
+      // 2026-12-14: the intent outlives the row objects — every refresh
+      // until the server agrees re-applies it (write-intents.ts).
+      const intentToken = writeIntents.record(
+        items.map((item) => item.id),
+        patch,
+      );
       this.enqueueWrite(okLabel, async () => {
         try {
           const result = await backend.updateMessages!(items, patch);
+          writeIntents.drop(intentToken, result.notFound);
+          writeIntents.ack(intentToken);
+          // Confirmation: an early look (the add-on usually applies flags
+          // at once) plus the timer at the window's end.
+          this.scheduleRefresh(2_000);
+          this.armConfirmTimer();
           if (result.notFound.length > 0 && !opts.silent) {
             toast.ok(
               `${okLabel} · ${result.notFound.length} of ${items.length} not found (already moved?)`,
@@ -1541,6 +1777,14 @@ export const useMailStore = defineStore("mail", {
             cause instanceof PartialUpdateError
               ? new Set(cause.appliedIds)
               : null;
+          if (appliedSet) {
+            writeIntents.ack(intentToken, Date.now(), appliedSet);
+            this.armConfirmTimer();
+          }
+          writeIntents.drop(
+            intentToken,
+            items.map((item) => item.id).filter((id) => !appliedSet?.has(id)),
+          );
           for (const entry of before) {
             if (appliedSet?.has(entry.row.id)) continue;
             entry.row.read = entry.read;
@@ -1652,8 +1896,10 @@ export const useMailStore = defineStore("mail", {
       for (const item of items) {
         if (!originals.some((o) => o.row.id === item.id)) continue;
         this.pendingMoves.set(item.id, {
-          until: Date.now() + MOVE_ECHO_MS,
+          until: Number.POSITIVE_INFINITY, // acked → ackMoves opens the window
           to: target.path,
+          ackedAt: null,
+          confirmed: false,
         });
       }
       this.totalMatches = Math.max(0, this.totalMatches - originals.length);
@@ -1686,6 +1932,10 @@ export const useMailStore = defineStore("mail", {
           const result = await backend.updateMessages!(items, {
             moveTo: target.path,
           });
+          this.ackMoves(
+            items.map((item) => item.id),
+            result.notFound,
+          );
           const moved = result.updated - result.notFound.length;
           if (moved > 0) {
             // WP 4.5: the moved bodies are stale in the offline cache —
@@ -1737,7 +1987,7 @@ export const useMailStore = defineStore("mail", {
      * destination back to their origin folders. The moved ids are the
      * CAPTURED ids (IMAP copies settle under new ids; the captured ones
      * still point at the rows we moved). pendingMoves entries for the
-     * destination are deleted, else the 20 s echo suppression would hide
+     * destination are deleted, else the echo suppression would hide
      * the restored rows. Failure toasts honestly and leaves rows moved.
      */
     async undoMove(origins: Map<string, string>, movedTo: string) {
@@ -1893,8 +2143,10 @@ export const useMailStore = defineStore("mail", {
         sentToTrash.push(entry.item);
         origins.set(entry.item.id, entry.item.folderPath);
         this.pendingMoves.set(entry.item.id, {
-          until: Date.now() + MOVE_ECHO_MS,
+          until: Number.POSITIVE_INFINITY, // acked → ackMoves opens the window
           to: entry.trash.path,
+          ackedAt: null,
+          confirmed: false,
         });
       }
       this.totalMatches = Math.max(0, this.totalMatches - originals.length);
@@ -1918,6 +2170,10 @@ export const useMailStore = defineStore("mail", {
           const result = await backend.updateMessages!(sentToTrash, {
             trash: true,
           });
+          this.ackMoves(
+            sentToTrash.map((item) => item.id),
+            result.notFound,
+          );
           const deleted = result.updated - result.notFound.length;
           if (deleted > 0) {
             // WP 4.5: deleted bodies are stale in the offline cache.
@@ -2252,9 +2508,7 @@ export const useMailStore = defineStore("mail", {
     },
 
     applyRecentPage(result: SearchResult) {
-      this.messages = this.filterHiddenAccounts(
-        this.filterMoveEchoes(result.messages),
-      );
+      this.messages = this.ingestRows(result.messages, true);
       this.groupRows = [];
       this.totalMatches = result.totalMatches;
       this.hasMore = result.hasMore;
@@ -2332,6 +2586,12 @@ export const useMailStore = defineStore("mail", {
       this.cancelMarkRead();
       this.exitSelectMode();
       this.pendingMoves.clear();
+      writeIntents.clear();
+      moveContradictions = [];
+      if (confirmTimer) {
+        clearTimeout(confirmTimer);
+        confirmTimer = null;
+      }
     },
   },
 });
@@ -2341,6 +2601,15 @@ export const useMailStore = defineStore("mail", {
  * created lazily so Pinia is active when the pending counter lands).
  */
 let writeQueue: ReturnType<typeof createWriteQueue> | null = null;
+
+// The rows' "syncing" mark reads the store's reactive mirror of the ledger.
+writeIntents.onChange = () => {
+  try {
+    useMailStore().intentIds = writeIntents.ids();
+  } catch {
+    /* no active Pinia yet (early module evaluation in tests) */
+  }
+};
 
 function getWriteQueue(): ReturnType<typeof createWriteQueue> {
   if (!writeQueue) {

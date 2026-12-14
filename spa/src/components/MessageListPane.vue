@@ -493,19 +493,6 @@ function setAttachmentType(type: "pdf" | "image" | null) {
   mail.toggleAttachmentType(type);
 }
 
-/** The head select-all checkbox: outside select mode it enters select
- *  mode with every loaded row checked (the Gmail shape — one obvious
- *  entry that leaves a usable batch); inside, it toggles the loaded
- *  rows exactly as the batch bar's checkbox always has. */
-function onHeadSelectAll() {
-  if (!mail.selectMode) {
-    mail.toggleSelectMode();
-    mail.checkAllVisible();
-    return;
-  }
-  toggleAllVisible();
-}
-
 function matchAllRead() {
   void mail.applyToAllMatching({ read: true });
 }
@@ -608,29 +595,32 @@ function batchFlag() {
              wraps into an orphan at any pane width (2026-12-10 part 2) -->
         <template v-if="mail.selectMode && selectAllowed">
           <div class="flex w-full items-center gap-2">
+            <!-- the same toggle that entered selection mode, in the same
+                 spot — pressed tint; a second click leaves -->
+            <button
+              class="btn btn-ghost btn-sm h-8 w-8 flex-none bg-primary/15 px-0 text-primary"
+              aria-label="Leave selection mode"
+              title="Leave selection mode (Esc)"
+              data-testid="select-mode-toggle"
+              @click="mail.exitSelectMode()"
+            >
+              <IconGlyph name="check-square" :size="16" />
+            </button>
             <!-- select-all over the LOADED rows (indeterminate when partial;
                  the escalation link below the list reaches the tail) -->
             <input
               type="checkbox"
-              class="checkbox checkbox-sm flex-none"
+              class="checkbox checkbox-sm ml-1.5 flex-none"
               :checked="allVisibleChecked"
               :indeterminate.prop="someVisibleChecked"
-              aria-label="Select all loaded messages"
-              title="Select all loaded messages"
+              :aria-label="allVisibleChecked ? 'Clear the selection' : 'Select all loaded messages'"
+              :title="allVisibleChecked ? 'Clear the selection' : 'Select all loaded messages'"
               data-testid="select-all-visible"
               @change="toggleAllVisible"
             />
             <span class="agate flex-none" aria-live="polite">
               {{ mail.checkedCount }} selected
             </span>
-            <button
-              class="btn btn-ghost btn-sm ml-auto h-8 flex-none px-2.5 text-base-content/70"
-              aria-label="Leave selection mode"
-              title="Done"
-              @click="mail.exitSelectMode()"
-            >
-              Done
-            </button>
           </div>
           <div class="flex w-full flex-wrap items-center gap-1.5">
             <MoveMenu :items="mail.checkedItems" :disabled="mail.checkedCount === 0" label="Move to" />
@@ -678,18 +668,19 @@ function batchFlag() {
         </template>
 
         <template v-else>
-          <!-- the head select-all: outside select mode it enters select
-               mode with every loaded row checked (the one obvious batch
-               entry at every width — phones included) -->
-          <input
+          <!-- the selection-mode toggle (2026-12-14 owner request): an icon
+               button that shows the row checkboxes with NOTHING checked —
+               select-all only appears once the mode is on, next to it -->
+          <button
             v-if="selectAllowed"
-            type="checkbox"
-            class="checkbox checkbox-sm flex-none"
+            class="btn btn-ghost btn-sm h-8 w-8 flex-none px-0 text-base-content/70"
             aria-label="Select messages for batch actions"
-            title="Select messages for batch actions"
-            data-testid="select-all-visible"
-            @change="onHeadSelectAll"
-          />
+            title="Select messages — click rows to check them, Shift-click for a range"
+            data-testid="select-mode-toggle"
+            @click="mail.toggleSelectMode()"
+          >
+            <IconGlyph name="check-square" :size="16" />
+          </button>
           <h2 class="min-w-0 max-w-[24ch] flex-none truncate text-[16px] font-semibold tracking-[-0.01em]">{{ mail.scopeLabel }}</h2>
           <!-- the pending line rides the tally's slot while a refresh walks
                (boot, scope switch, filter change) — the stale page stays
@@ -713,6 +704,19 @@ function batchFlag() {
             {{ groupCount(filteredCount) }} of {{ groupCount(mail.messages.length) }} shown — filters the loaded page only
           </span>
           <span v-else-if="!mail.listLoading" class="agate flex-none">{{ groupCount(mail.totalMatches) }}</span>
+          <!-- 2026-12-14: changes Thunderbird has not confirmed yet (moved or
+               deleted rows are gone from the list — this is where they stay
+               visible as pending) -->
+          <span
+            v-if="mail.syncingCount > 0"
+            class="agate flex flex-none items-center gap-1 text-base-content/70"
+            role="status"
+            data-testid="syncing-count"
+            title="Shown already, not confirmed by Thunderbird yet. If Thunderbird does not apply a change within 90 seconds, the list goes back to its state and tells you."
+          >
+            <IconGlyph name="refresh" :size="11" class="animate-pulse" />
+            {{ mail.syncingCount }} syncing
+          </span>
           <!-- the body-search toggle as a labelled chip while a query is
                active (aria-pressed; needs a term) -->
           <button

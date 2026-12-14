@@ -106,7 +106,7 @@ const batchButtonsInsidePane = (p) =>
     (els) => els.length,
   );
   result.steps.selectVisible = await p.isVisible(
-    '[data-testid="select-all-visible"]',
+    '[data-testid="select-mode-toggle"]',
   );
 
   // open a demo message and use the reader Move picker — NOT the seeded demo
@@ -126,19 +126,15 @@ const batchButtonsInsidePane = (p) =>
 
   /* F6: the batch-bar Move picker must not linger open (and disabled) after
    * the scope switch dropped its entries; Escape must close a live one. */
-  /* The entry is the head select-all checkbox (2026-12-10 part 2): one
-   * click enters select mode with every loaded row checked — click it
-   * again to clear, so the flow resumes from an EMPTY batch exactly as
-   * the old Select button left it. */
+  /* The entry is the head selection toggle (2026-12-14): one click enters
+   * select mode with NOTHING checked (select-all appears beside it). */
   const ensureSelectMode = async () => {
     if (!(await p.isVisible('button[aria-label="Leave selection mode"]'))) {
-      await p.locator('[data-testid="select-all-visible"]').click();
-      await p.waitForTimeout(200);
-      await p.locator('[data-testid="select-all-visible"]').click();
+      await p.locator('[data-testid="select-mode-toggle"]').click();
       await p.waitForTimeout(150);
     }
   };
-  await p.waitForSelector('[data-testid="select-all-visible"]', {
+  await p.waitForSelector('[data-testid="select-mode-toggle"]', {
     timeout: 8000,
   });
   await ensureSelectMode();
@@ -313,7 +309,7 @@ const batchButtonsInsidePane = (p) =>
     timeout: 20_000,
   });
   await p.waitForTimeout(600);
-  await p.locator('[data-testid="select-all-visible"]').click();
+  await p.locator('[data-testid="select-mode-toggle"]').click();
   await p.waitForTimeout(300);
   await p.locator("input[type=checkbox]").first().click();
   await p.waitForTimeout(300);
@@ -383,7 +379,7 @@ const batchButtonsInsidePane = (p) =>
   await p.waitForTimeout(1_200);
   result.steps.discardedScopeSelectHidden =
     (await p.$$eval(
-      '[data-testid="select-all-visible"]',
+      '[data-testid="select-mode-toggle"]',
       (els) => els.length,
     )) === 0;
   result.steps.discardedScopeHead = await p.$eval(
@@ -400,7 +396,7 @@ const batchButtonsInsidePane = (p) =>
   await p.locator("aside button", { hasText: "All mail" }).first().click();
   await p.waitForTimeout(1_200);
   result.steps.selectBackAfterDiscarded = await p.isVisible(
-    '[data-testid="select-all-visible"]',
+    '[data-testid="select-mode-toggle"]',
   );
   await ctx.close();
 }
@@ -622,12 +618,9 @@ const batchButtonsInsidePane = (p) =>
       ),
   );
 
-  // WP 4.1: batch-tag two rows. (Head-checkbox entry checks all — the
-  // second click clears to an empty batch before the row clicks.)
+  // WP 4.1: batch-tag two rows (the toggle enters with nothing checked).
   if (!(await p.isVisible('button[aria-label="Leave selection mode"]'))) {
-    await p.locator('[data-testid="select-all-visible"]').click();
-    await p.waitForTimeout(200);
-    await p.locator('[data-testid="select-all-visible"]').click();
+    await p.locator('[data-testid="select-mode-toggle"]').click();
     await p.waitForTimeout(150);
   }
   await p
@@ -790,12 +783,9 @@ const batchButtonsInsidePane = (p) =>
     victimSubject,
   );
 
-  // batch delete from the batch bar (head-checkbox entry checks all —
-  // the second click clears to an empty batch; row clicks then scope to
-  // exactly the two intended rows)
-  await p.locator('[data-testid="select-all-visible"]').click();
-  await p.waitForTimeout(200);
-  await p.locator('[data-testid="select-all-visible"]').click();
+  // batch delete from the batch bar (the toggle enters with nothing
+  // checked; row clicks then scope to exactly the two intended rows)
+  await p.locator('[data-testid="select-mode-toggle"]').click();
   await p.waitForTimeout(150);
   await p
     .locator('[aria-label="Messages"] [role=option] input[type=checkbox]')

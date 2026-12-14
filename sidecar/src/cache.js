@@ -21,7 +21,9 @@
  *   - fresh entry (age < TTL)   → answered from cache
  *   - stale entry (age >= TTL)  → answered from cache, refreshed in the
  *     background (stale-while-revalidate; concurrent callers share one
- *     refresh via single-flight)
+ *     refresh via single-flight). Reported `stale: false` — routine on a
+ *     healthy bridge; it turns `stale: true` (degraded) only after a
+ *     background refresh failed with 'down'/'forbidden'
  *   - flushed entry (a write or a mail change invalidated it)  → refreshed
  *     SYNCHRONOUSLY (the caller waits — post-write reads must not see the
  *     pre-write answer); when the refresh fails because the bridge is
@@ -101,10 +103,17 @@ export const WRITE_TOOLS = new Set([
  *  Tune with LETTERFOLD_MAX_STALE_MS. */
 const MAX_STALE_MS = Number(process.env.LETTERFOLD_MAX_STALE_MS ?? 15 * 60_000);
 
-/** @type {Map<string, {at: number, value: any, flushedAt?: number}>} cache key -> entry */
+/** @type {Map<string, {at: number, value: any, seq: number, flushedAt?: number, flushSeq?: number}>} cache key -> entry */
 const store = new Map();
-/** @type {Map<string, Promise<any>>} cache key -> in-flight fetch */
+/** @type {Map<string, {promise: Promise<any>, seq: number}>} cache key -> in-flight fetch */
 const inflight = new Map();
+/** Monotonic ordering clock for fetch starts and flushes. Wall-clock ms
+ *  cannot order a flush and a fetch start that land in the same tick. */
+let clock = 0;
+/** cache key -> the clock value of its newest flush. Kept separately from
+ *  the entry because a flush can hit a key whose FIRST fetch is still in
+ *  flight (no entry yet) — that fetch must not land as a fresh answer. */
+const flushMarks = new Map();
 
 /** @param {string} tool */
 export function isCacheable(tool) {
@@ -163,6 +172,7 @@ export function cachedCallMeta(tool, args, fetcher) {
   const entry = store.get(key);
   if (entry && pastMaxStale(entry)) {
     store.delete(key); // too old to present even as degraded — honest failure below
+    if (!inflight.has(key)) flushMarks.delete(key);
   }
   const current = store.get(key);
   if (current && !current.flushedAt && Date.now() - current.at < TTL_MS[tool]) {
@@ -174,13 +184,26 @@ export function cachedCallMeta(tool, args, fetcher) {
     });
   }
   if (current && !current.flushedAt) {
-    // Stale-while-revalidate: serve the stale value now, refresh silently.
-    void refresh(key, fetcher).catch(() => {});
+    // Stale-while-revalidate: serve the aged value now, refresh silently.
+    // This is routine on a HEALTHY bridge (every read past its TTL), so it
+    // is NOT a degraded answer: `stale: true` is reserved for "the bridge
+    // could not be reached" — the SPA turns it into the "Thunderbird isn't
+    // answering" banner. An entry earns the flag only once a background
+    // refresh actually failed because the bridge is unreachable: it is then
+    // marked flushed, so the next access retries synchronously, serves the
+    // last good value as `stale: true` while the bridge stays down, and
+    // heals the moment it answers (no extra degraded read after recovery).
+    void refresh(key, fetcher).catch((err) => {
+      const aged = store.get(key);
+      if (aged && !aged.flushedAt && servesStaleOnFailure(err)) {
+        aged.flushedAt = Date.now();
+      }
+    });
     return Promise.resolve({
       value: current.value,
       at: current.at,
       cached: true,
-      stale: true,
+      stale: false,
     });
   }
   if (current && current.flushedAt) {
@@ -190,7 +213,7 @@ export function cachedCallMeta(tool, args, fetcher) {
     // degraded answer instead of failing — the register keeps working
     // while the bridge is down; recovery replaces the value on the next
     // access (the same single-flight refresh).
-    return refresh(key, fetcher).then(
+    return refresh(key, fetcher, current.flushSeq ?? 0).then(
       (value) => ({ value, at: Date.now(), cached: false, stale: false }),
       (err) => {
         if (!servesStaleOnFailure(err)) throw err;
@@ -198,7 +221,7 @@ export function cachedCallMeta(tool, args, fetcher) {
       },
     );
   }
-  return refresh(key, fetcher).then((value) => ({
+  return refresh(key, fetcher, flushMarks.get(key) ?? 0).then((value) => ({
     value,
     at: Date.now(),
     cached: false,
@@ -232,24 +255,75 @@ function servesStaleOnFailure(err) {
 
 /**
  * Single-flight fetch-and-store for one key.
+ *
+ * Write ordering (2026-12-14, the "mark read, then it turns unread again"
+ * report): a fetch that STARTED before a flush answers pre-write data. It
+ * must neither be joined by a post-flush caller (`notBefore` = the flush's
+ * clock value) nor land in the store as a fresh entry — it is stored still
+ * marked flushed, so the next read refetches. An older fetch finishing
+ * after a newer one never overwrites it.
  * @param {string} key
  * @param {() => Promise<any>} fetcher
+ * @param {number} [notBefore] only join an in-flight fetch started after this clock value
  * @returns {Promise<any>}
  */
-function refresh(key, fetcher) {
+function refresh(key, fetcher, notBefore = 0) {
   const existing = inflight.get(key);
-  if (existing) return existing;
-  const promise = (async () => {
+  if (existing && existing.seq > notBefore) return existing.promise;
+  const seq = ++clock;
+  const slot = { seq, promise: /** @type {Promise<any>} */ (Promise.resolve()) };
+  slot.promise = (async () => {
     try {
       const value = await fetcher();
-      store.set(key, { at: Date.now(), value });
+      const current = store.get(key);
+      if (!current || current.seq <= seq) {
+        /** @type {{at: number, value: any, seq: number, flushedAt?: number, flushSeq?: number}} */
+        const entry = { at: Date.now(), value, seq };
+        const mark = flushMarks.get(key) ?? 0;
+        if (mark > seq) {
+          // Flushed while this fetch was in flight: keep the answer as a
+          // last-good value, but never as a fresh one.
+          entry.flushedAt = current?.flushedAt ?? Date.now();
+          entry.flushSeq = mark;
+        } else {
+          flushMarks.delete(key);
+        }
+        store.set(key, entry);
+      }
       return value;
     } finally {
-      inflight.delete(key);
+      if (inflight.get(key) === slot) inflight.delete(key);
     }
   })();
-  inflight.set(key, promise);
-  return promise;
+  inflight.set(key, slot);
+  return slot.promise;
+}
+
+/**
+ * Mark one key flushed (entry and/or in-flight fetch).
+ * @param {string} key
+ */
+function markFlushed(key) {
+  const seq = ++clock;
+  flushMarks.set(key, seq);
+  const entry = store.get(key);
+  if (entry) {
+    if (!entry.flushedAt) entry.flushedAt = Date.now();
+    entry.flushSeq = seq;
+  }
+}
+
+/**
+ * Keys of one tool across the store and the in-flight fetches.
+ * @param {string} tool
+ * @returns {Set<string>}
+ */
+function keysOf(tool) {
+  const prefix = `${tool}::`;
+  const keys = new Set();
+  for (const key of store.keys()) if (key.startsWith(prefix)) keys.add(key);
+  for (const key of inflight.keys()) if (key.startsWith(prefix)) keys.add(key);
+  return keys;
 }
 
 /**
@@ -262,12 +336,7 @@ function refresh(key, fetcher) {
  * @param {string} tool
  */
 export function flushTool(tool) {
-  const prefix = `${tool}::`;
-  for (const [key, entry] of store) {
-    if (key.startsWith(prefix) && !entry.flushedAt) {
-      entry.flushedAt = Date.now();
-    }
-  }
+  for (const key of keysOf(tool)) markFlushed(key);
 }
 
 /**
@@ -296,16 +365,14 @@ export function argsFromKey(key) {
  * @param {(args: Record<string, unknown>, key: string) => boolean} predicate
  */
 export function flushWhere(tool, predicate) {
-  const prefix = `${tool}::`;
-  for (const [key, entry] of store) {
-    if (!key.startsWith(prefix) || entry.flushedAt) continue;
+  for (const key of keysOf(tool)) {
     let drop = false;
     try {
       drop = predicate(argsFromKey(key), key) === true;
     } catch {
       drop = false;
     }
-    if (drop) entry.flushedAt = Date.now();
+    if (drop) markFlushed(key);
   }
 }
 

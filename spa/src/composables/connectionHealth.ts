@@ -23,6 +23,10 @@ const checking = ref(false);
  *  every consumer renders the same "checked N s ago" for the result it
  *  sees, even when another surface (the header chip) ran the probe. */
 const checkedAt = ref<number | null>(null);
+/** Epoch ms of the last probe that found Thunderbird reachable — the
+ *  header pill's "N min ago" (a failed probe leaves it where it was, so a
+ *  red pill still says when it last worked). */
+const lastOkAt = ref<number | null>(null);
 let inflight: Promise<void> | null = null;
 
 /** A dead sidecar must not own the ONE probe's slot forever: the health
@@ -33,9 +37,11 @@ const HEALTH_TIMEOUT_MS = 10_000;
 /** Probe the backend once; the result lands in the shared refs. An expired
  *  access session answers the probe with the login page (outage
  *  2026-11-28, layer 4) — name it instead of a generic "not connected". */
-export function checkHealth(): Promise<void> {
+export function checkHealth(opts: { silent?: boolean } = {}): Promise<void> {
   if (inflight) return inflight;
-  checking.value = true;
+  // A silent (background) probe never flips `checking`: the header pill
+  // would flash "Checking…" every minute for nothing.
+  if (!opts.silent) checking.value = true;
   inflight = (async () => {
     try {
       health.value = await Promise.race([
@@ -50,16 +56,73 @@ export function checkHealth(): Promise<void> {
       health.value = { ok: false };
     } finally {
       checkedAt.value = Date.now();
+      if (health.value?.commonpost?.reachable) lastOkAt.value = checkedAt.value;
       checking.value = false;
       inflight = null;
+      healStaleRead();
     }
   })();
   return inflight;
 }
 
+/** A saved-data banner ends only on a FRESH answer. When a probe finds the
+ *  bridge healthy while that banner is up, re-read the register (the same
+ *  action as the banner's Retry) — its fresh success clears the line; if
+ *  the answer is still degraded the banner correctly stays. */
+function healStaleRead(): void {
+  const connection = useConnectionStore();
+  if (!connection.staleReadAsOf) return;
+  const current = health.value;
+  if (current?.commonpost?.reachable && current.bridge?.status === "ok") {
+    void connection.retryAll();
+  }
+}
+
 /** The shared probe state — read-only consumers destructure what they need. */
 export function useConnectionHealth() {
-  return { health, checking, checkedAt, checkHealth };
+  return { health, checking, checkedAt, lastOkAt, checkHealth };
+}
+
+/** How often the open app re-verifies the backend in the background. The
+ *  sidecar answers from a 5 s cache, so this is one cheap request a minute
+ *  while the tab is visible — it is what keeps the header pill's age true
+ *  instead of rotting between mail arrivals. */
+const HEALTH_POLL_MS = 60_000;
+/** A tab that comes back to the foreground re-verifies at once when the
+ *  last answer is older than this. */
+const HEALTH_RESUME_MS = 30_000;
+
+/** Start the background re-probe (idempotent per call site: the returned
+ *  stop function tears it down). Hidden tabs skip their ticks. */
+export function startHealthPolling(): () => void {
+  const tick = () => {
+    if (typeof document !== "undefined" && document.hidden) return;
+    void checkHealth({ silent: true });
+  };
+  const onVisible = () => {
+    if (document.hidden) return;
+    if (
+      checkedAt.value === null ||
+      Date.now() - checkedAt.value > HEALTH_RESUME_MS
+    ) {
+      void checkHealth({ silent: true });
+    }
+  };
+  const timer = setInterval(tick, HEALTH_POLL_MS);
+  document.addEventListener("visibilitychange", onVisible);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", onVisible);
+  };
+}
+
+/** Short relative age for the pill: "just now", "2m ago", "3h ago". */
+export function shortAge(then: number, now: number): string {
+  const seconds = Math.max(0, Math.round((now - then) / 1000));
+  if (seconds < 45) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${Math.max(1, minutes)}m ago`;
+  return `${Math.round(minutes / 60)}h ago`;
 }
 
 /** The compact header chip's status line, derived once from the shared

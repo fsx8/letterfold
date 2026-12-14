@@ -42,6 +42,10 @@ export const useConnectionStore = defineStore("connection", {
     /** The last read answered from the sidecar's stale cache (bridge-down
      *  window) — null when everything is fresh. */
     staleReadAsOf: null as string | null,
+    /** Counts stale answers noted so far — a request compares the value it
+     *  started with, so a degraded answer that arrived DURING it is never
+     *  reported as a clean success (see `noteSuccess`). */
+    staleSeq: 0,
   }),
 
   getters: {
@@ -60,14 +64,22 @@ export const useConnectionStore = defineStore("connection", {
     /** The envelope answered from the sidecar's last-good cache; the rail
      *  footer renders "as of" while this is set. A fresh answer clears it. */
     noteStaleRead(dataAsOf?: string) {
+      this.staleSeq += 1;
       this.staleReadAsOf =
         typeof dataAsOf === "string" && dataAsOf
           ? dataAsOf
           : new Date().toISOString();
     },
-    noteSuccess() {
+    /** @param sinceStaleSeq the `staleSeq` the succeeding request started
+     *  with. When a stale answer was noted since, the request was served
+     *  from the sidecar's last-good cache — it reached the sidecar (so the
+     *  failure count and the session state clear), but it is NOT proof
+     *  that Thunderbird answers, so the saved-data banner must stay. */
+    noteSuccess(sinceStaleSeq?: number) {
       this.failedCalls = 0;
-      this.staleReadAsOf = null;
+      if (sinceStaleSeq === undefined || this.staleSeq === sinceStaleSeq) {
+        this.staleReadAsOf = null;
+      }
       // A successful authenticated call is only possible with a fresh
       // access cookie — success is the honest clear signal for the
       // session state (the register self-heals without a reload).
@@ -104,7 +116,10 @@ export const useConnectionStore = defineStore("connection", {
         this.live = up;
         if (up) {
           this.failedCalls = 0;
-          this.staleReadAsOf = null;
+          // `staleReadAsOf` is deliberately NOT cleared here: the stream
+          // reaching the sidecar says nothing about Thunderbird. Only a
+          // fresh answer (noteSuccess) or a healthy probe's re-read
+          // (checkHealth → retryAll) ends the saved-data line.
           // After re-auth the EventSource reconnects on its own and
           // `onopen` fires — that ends the session state too.
           this.sessionExpired = false;

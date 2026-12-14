@@ -154,7 +154,8 @@ describe("the connection store's sticky session flag", () => {
     expect(connection.degraded).toBe(false);
     expect(connection.sessionExpired).toBe(false);
     expect(connection.staleReadAsOf).toBe("2026-11-28T10:00:00.000Z");
-    // the stream reconnect clears it (the init callback's body)
+    // only a fresh answer clears it (the stream reconnect does NOT — see
+    // stale-banner.spec.ts)
     connection.$patch({ staleReadAsOf: null });
     expect(connection.staleReadAsOf).toBeNull();
   });

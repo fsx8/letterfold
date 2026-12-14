@@ -285,6 +285,24 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   reportProblem is absent from the answer even though it is NOT in the
   profile's disabledTools list. Do not expect it via the sidecar; and do
   not hard-code the tool count in harnesses regardless.
+- **`stale: true` means "bridge unreachable", never "past its TTL"**
+  (fixed 2026-12-14): `cache.js` serves TTL-aged entries
+  stale-while-revalidate as `stale: false`; an entry earns `stale: true`
+  only when a flush/refresh failed with `down`/`forbidden` (the failed
+  background refresh marks it flushed, so the next read retries
+  synchronously and heals at once). Before the fix every read past the 60 s
+  TTL — i.e. most plain reloads after a minute of idle — rendered the
+  "Showing saved data … Thunderbird isn't answering" banner on a healthy
+  bridge, and it vanished on the next load only because the first one had
+  already triggered the background refresh (looked like a hard reload
+  "fixing" it; it was timing). `spa/tests/cache-stale.spec.ts` pins both
+  halves. The SPA side of the same banner: a degraded answer must not wipe
+  its own saved-data line — `mail.refresh` passes the store's `staleSeq`
+  mark to `noteSuccess(mark)`, which keeps `staleReadAsOf` when a stale
+  answer arrived during the request; the SSE reconnect does NOT clear it
+  (the stream only proves the sidecar is up); the line ends on a FRESH
+  answer, or when the 60 s health probe sees `bridge.status: "ok"` and
+  re-reads the register via `retryAll()` (`stale-banner.spec.ts`).
 - **Addon is stateless**: `initialize` does not gate `tools/call`; treat
   `success:true` as "accepted", never durable — read back before trusting
   (IMAP moves settle async under new message ids; drafts APPEND slowly,
@@ -347,6 +365,32 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   backend call finished). A failure rolls back only its own captured
   rows; `PartialUpdateError.appliedIds` names what landed in a chunked
   batch (roll back only the rest).
+- **Optimistic, but honest** (2026-12-14, owner report: marked read /
+  deleted mail "came back" after a few seconds; owner decision on how far
+  optimism may go). Every server row enters the register through
+  `mail.ingestRows()` (move-echo filter → hidden accounts →
+  `writeIntents.overlay` → `reportContradictions`). A change shows at once
+  and is re-applied over every refresh while it is queued/in flight
+  (failures roll back with a toast, as before). Once the add-on ACCEPTS it,
+  it may keep showing for at most `CONFIRM_WINDOW_MS` (90 s,
+  `stores/write-intents.ts`): a server answer that agrees confirms it
+  immediately; one that still disagrees after the window wins — the row
+  shows the server's state and ONE err toast says "Thunderbird hasn't
+  applied … yet — showing its current state." with Retry. Moves/deletes
+  follow the same rule via `pendingMoves` (`until: Infinity` before the
+  ack, `ackMoves` opens the window; a row absent from a complete refresh
+  page confirms). Unconfirmed changes are VISIBLE: rows carry
+  `row-syncing` (pulsing refresh glyph), the register head shows
+  `syncing-count` ("N syncing" — moved/deleted rows are gone from the list,
+  so this is where they stay visible), both fed by `mail.syncingIds`.
+  `armConfirmTimer()` refreshes when the earliest window closes, so a
+  contradiction surfaces on an idle tab too. Never assign server rows to
+  `messages`/`threadSummaries` without the overlay; never hold an accepted
+  change past the window (`tests/write-intents.spec.ts`). The sidecar half:
+  `cache.js` orders fetches against flushes with a monotonic clock — a
+  read that started before a write's flush is never joined by a post-flush
+  caller and never stored as a fresh entry (`cache-stale.spec.ts` "reads
+  racing a write").
 - **Read/flag/tag undo restores per item** (`undoGroupsOf` in `mail.ts`):
   each item goes back to ITS captured pre-patch state (a mixed batch
   never comes back uniform; unchanged items are skipped), and the
@@ -377,11 +421,16 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   Virtual-folders/Agenda sections are **off by default**
   (Settings → Appearance → Rail). Rail-side create/open flows must
   expand their collapsed section first.
-- **Connection status lives in the header — conditionally** (shared
-  `connectionHealth.ts` — one probe, one `checkedAt`, 10s bound, consumed
-  by the header chip and Settings diagnostics): the chip renders ONLY
-  while a probe is in flight or the last answer was unhealthy (desktop;
-  phones rely on the ConnectionBanner). A healthy backend shows no chip.
+- **Connection status lives in the header as a permanent pill** (shared
+  `connectionHealth.ts` — one probe, one `checkedAt`/`lastOkAt`, 10s bound,
+  consumed by the header pill and Settings diagnostics): desktop only
+  (phones rely on the ConnectionBanner). Healthy = green dot + "Connected ·
+  2m ago" (age of the last probe that found Thunderbird reachable); the
+  unhealthy states keep their named copy in red. Changed 2026-12-14 (owner
+  request) from the 2026-12-10 "only when checking/unhealthy" rule. The age
+  stays true because `startHealthPolling()` re-probes SILENTLY every 60 s
+  while the tab is visible (`checkHealth({ silent: true })` never flips
+  `checking`, so the pill does not flash "Checking…").
   The rail footer keeps only the DEGRADED feed line and the mock note —
   the permanent healthy cadence line is retired (Settings →
   Diagnostics still announces the cadence). There is no global unread
@@ -413,8 +462,12 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   EXPANDED (no summary toggle — tier2/settings-check updated). The rail
   switcher has no Settings tab (phone nav below md, header gear md+);
   phase4 reaches Settings via the header gear and the phone views via
-  PhoneNav buttons. The batch bar leads with a select-all checkbox —
-  harnesses scope row-checkbox clicks to
+  PhoneNav buttons. The batch bar leads with the selection toggle, then
+  the select-all checkbox (2026-12-14); row checkboxes LEAD the row, left
+  of the avatar; in select mode a row click toggles and Shift-click checks
+  the anchor→row range, outside it Cmd/Ctrl-click and Shift-click enter
+  select mode from the open message (desktop); Escape leaves select mode
+  (also from a focused checkbox) — harnesses scope row-checkbox clicks to
   `[aria-label="Messages"] [role=option] input[type=checkbox]`.
 - **2026-12-10 overhaul part 1 pins (tokens + shell — do not revert):**
   dark = neutral graphite (canvas `#0e0f10`, base-100 `#17181a`, primary
@@ -425,8 +478,8 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   md+, palette badge inside when idle, save-search inside with a query,
   phone body-search overflow inside the pill), NO header Compose/"New"
   (rail solid primary + phone FAB in App.vue), NO global unread pill,
-  connection chip only when checking/unhealthy (`data-testid="status-chip"`,
-  desktop only), phone header row = menu + pill + gear. Rail: solid
+  connection pill (`data-testid="status-chip"`, desktop only; permanent
+  since 2026-12-14 — see the connection-status invariant), phone header row = menu + pill + gear. Rail: solid
   primary Compose, Mail/Contacts/Agenda as ONE row of icon buttons (aria-label + sr-only text; review follow-up 2026-12-14), unread-only
   counts (Drafts = total), footer = degraded feed line + mock note only.
   Shared spacing tokens for parts 2/3: `--inset` (1rem, every pane
@@ -438,9 +491,12 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   cadence line. Single search input id `#letterfold-search` at ALL widths
   (the `-phone` twin is gone).
 - **2026-12-10 overhaul part 2 pins (message list — do not revert):**
-  register head = row 1 (select-all checkbox `[data-testid="select-all-visible"]`
-  — outside select mode it ENTERS select mode checking every loaded row,
-  inside it toggles the loaded rows; scope title + tally; ONE View menu
+  register head = row 1 (selection toggle `[data-testid="select-mode-toggle"]`
+  — an icon button that enters select mode with NOTHING checked; only
+  inside select mode does the select-all checkbox
+  `[data-testid="select-all-visible"]` appear beside it, toggling the
+  loaded rows — changed 2026-12-14 per owner request, the old head
+  checkbox entered checking every row; scope title + tally; ONE View menu
   `[data-testid="view-menu"]`, aria-label "View and filters") + row 2
   labelled chips: Unread (`chip-unread`, aria-label "Only unread
   messages"), Flagged (`chip-flagged`), Attachments (`chip-attachments`,
@@ -463,8 +519,8 @@ record-sheet reader/composer sheets, per-account hue chips. Contract:
   Harnesses updated in the same change: tier2 2.4 (menu-open fill +
   chip-attachments), r2f1 (view-menu dismissal/range), r2f2
   (`headChipsRow`, `triggerNamed` — the old one-line-head pin is
-  superseded), 2.7 + w1 batch flows (head-checkbox enter = check-all,
-  second click clears to an empty batch), stage2 range labels read
+  superseded), 2.7 + w1 batch flows (enter via `select-mode-toggle` with
+  nothing checked — since 2026-12-14), stage2 range labels read
   `date-range-value`, w1 `batchButtonsInsidePane` now reads the real
   register-head controls (its old `.min-h-10` bar matched nothing).
 - **2026-12-10 overhaul part 3 pins (reader/composer/settings — do not

@@ -224,11 +224,52 @@ const avatarHue = computed<number | null>(() => {
   return account ? settings.accountHue(account) : 1;
 });
 
+/** A change to this row is not confirmed by Thunderbird yet (queued, in
+ *  flight, or accepted and inside its confirmation window). */
+const syncing = computed(() => !!props.summary && mail.syncingIds.has(props.summary.id));
+
+/** Checked for the batch (select mode) — tinted like the open row. */
+const checked = computed(
+  () => !!props.summary && mail.selectMode && mail.checkedIds.includes(props.summary.id),
+);
+
 /** The hover quick-actions overlay is rendered at all? (Drives review
  *  #22's date fade: the date gives way while the cluster is up.) */
 const showRowActions = computed(
   () => mail.canDelete && !accounts.scopeIsDiscarded && !mail.selectMode,
 );
+
+/** Row clicks (2026-12-14 selection overhaul):
+ *  - select mode: plain click toggles the row (and re-anchors), Shift-click
+ *    checks the anchor→row range;
+ *  - outside it: Cmd/Ctrl-click enters select mode with the open message
+ *    and this row checked, Shift-click enters it with the open message →
+ *    this row range (the desktop mail-client gestures); a plain click opens.
+ *  Shift-click also suppresses the browser's text-range selection. */
+function onRowClick(event: MouseEvent) {
+  if (!props.summary) return;
+  const id = props.summary.id;
+  const canBatch = mail.selectMode || (mail.actionsVisible && !ui.isPhone);
+  if (mail.selectMode) {
+    if (event.shiftKey && mail.selectAnchorId) mail.checkRange(id);
+    else mail.toggleChecked(id);
+    return;
+  }
+  if (canBatch && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+    const open = mail.selectedId && mail.messages.some((m) => m.id === mail.selectedId) ? mail.selectedId : null;
+    mail.toggleSelectMode();
+    if (open && open !== id) mail.toggleChecked(open);
+    if (event.shiftKey && open) mail.checkRange(id);
+    else mail.toggleChecked(id);
+    return;
+  }
+  emit("open");
+}
+
+/** Keep Shift-click from painting a text selection across the rows. */
+function onRowMousedown(event: MouseEvent) {
+  if (event.shiftKey) event.preventDefault();
+}
 
 /** WP 2.7: shift-click on the checkbox checks the anchor→clicked range.
  *  The click event (which carries shiftKey) fires BEFORE the change event —
@@ -386,7 +427,7 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
   <div
     v-else-if="summary"
     class="group/row relative transition-colors"
-    :class="[selected ? 'bg-primary/10' : 'bg-transparent hover:bg-base-200/60']"
+    :class="[selected || checked ? 'bg-primary/10' : 'bg-transparent hover:bg-base-200/60']"
     role="option"
     :aria-selected="selected"
     :aria-label="rowAriaLabel"
@@ -405,13 +446,14 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
     </span>
     <button
       class="register-row relative z-[1] grid w-full gap-x-3 px-[var(--inset)] text-left"
-      :class="mail.selectMode ? 'grid-cols-[38px_20px_1fr]' : 'grid-cols-[38px_1fr]'"
+      :class="mail.selectMode ? 'grid-cols-[20px_38px_1fr]' : 'grid-cols-[38px_1fr]'"
       :data-row-id="summary.id"
       :data-folder-path="summary.folderPath"
       :data-sender-email="parseAddress(summary.author).email"
       :draggable="!ui.isPhone"
       :style="swipeStyle"
-      @click="mail.selectMode ? mail.toggleChecked(summary.id) : emit('open')"
+      @click="onRowClick"
+      @mousedown="onRowMousedown"
       @contextmenu.prevent="onContextmenu"
       @keydown="onRowKeydown"
       @dragstart="onDragstart"
@@ -428,21 +470,12 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
            the sender line (bold ink carries the rest — never color alone) -->
       <span v-if="!summary.read" class="unread-dot absolute left-[5px] top-[calc(var(--row-pad-y)+8px)]" aria-hidden="true" />
 
-      <!-- the avatar column: hue-tinted identity disc (clean — the unread
-           dot no longer sits on it) -->
-      <span
-        class="flex justify-center pt-[2px]"
-        :data-account-chip="accountChip ? accountChip.id : null"
-        :title="accountChip ? `In ${settings.accountLabel(accountChip)}` : undefined"
-      >
-        <InitialAvatar :name="avatarName" :hue="avatarHue" size="md" />
-      </span>
-
-      <!-- batch checkbox column (selection mode only) -->
+      <!-- batch checkbox column (selection mode only) — LEADS the row,
+           left of the avatar (2026-12-14 owner request) -->
       <span
         v-if="mail.selectMode"
-        class="flex justify-center pt-[10px]"
-        @click.stop.prevent
+        class="flex justify-center pt-[9px]"
+        @click.stop.prevent="onRowClick"
       >
         <input
           type="checkbox"
@@ -452,6 +485,16 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
           @click.stop="onCheckboxClick"
           @change.stop="onCheckboxChange"
         />
+      </span>
+
+      <!-- the avatar column: hue-tinted identity disc (clean — the unread
+           dot no longer sits on it) -->
+      <span
+        class="flex justify-center pt-[2px]"
+        :data-account-chip="accountChip ? accountChip.id : null"
+        :title="accountChip ? `In ${settings.accountLabel(accountChip)}` : undefined"
+      >
+        <InitialAvatar :name="avatarName" :hue="avatarHue" size="md" />
       </span>
 
       <span class="min-w-0">
@@ -476,6 +519,18 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
             Cc me
           </span>
           <span class="flex flex-none items-center gap-1.5">
+            <!-- 2026-12-14: the change shows at once but is not confirmed
+                 by the server yet — say so instead of pretending -->
+            <span
+              v-if="syncing"
+              class="flex animate-pulse text-base-content/45"
+              data-testid="row-syncing"
+              title="Syncing with Thunderbird — not confirmed yet"
+              role="img"
+              aria-label="Syncing with Thunderbird"
+            >
+              <IconGlyph name="refresh" :size="12" />
+            </span>
             <IconGlyph
               v-if="summary.flagged"
               name="flag"

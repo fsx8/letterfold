@@ -16,9 +16,10 @@ unread, links, focus) and nothing else is tinted — canvas, panels and
 rules carry no hue. Letterfold Night is flat graphite, not blue; the radial
 "paper drift" is retired; elevation flattened to hairlines + a
 barely-there shadow at a 16px panel radius. The chrome went quiet
-(conditional connection chip, no global unread pill, one search pill at
+(a quiet connection pill — permanent since 2026-12-14, see below — no
+global unread pill, one search pill at
 every breakpoint, a solid Compose). Part 2 rebuilt the register head
-(select-all entry, one View menu, labelled filter chips) and the rows
+(selection toggle, one View menu, labelled filter chips) and the rows
 (one gutter unread dot, solid hover-action pill, badge copies, word
 Draft), and gave the rail a single primary selection. Part 3 rebuilt the
 reader (grouped sticky toolbar, one-line sender block with a Details
@@ -52,7 +53,19 @@ together.
   ADVANCES to the configured neighbour (Settings → Reading & mail →
   "After moving or deleting", default next; bug A2). Flag/read writes
   carry Undo slips too, and `z` replays the most recent one while it
-  lives. Delete in Trash/Junk names the honest remedy ("empty the folder")
+  lives. **Optimistic, but honest (2026-12-14):** a change shows at once
+  and survives refreshes while it is queued or in flight; once the add-on
+  accepts it, the server has 90 s to agree — then its state wins and ONE
+  toast says "Thunderbird hasn't applied … yet — showing its current
+  state." with Retry. Unconfirmed changes are never silent: the row
+  carries a quiet pulsing sync glyph beside the date, and the register
+  head says "N syncing" (moved/deleted rows have left the list — that is
+  where they stay visible). Batch selection is an explicit mode: the
+  head's selection toggle (icon button) shows the row checkboxes — they
+  LEAD the row, left of the avatar — with nothing checked; only then does
+  select-all appear beside it. Shift-click checks a range, Cmd/Ctrl-click
+  and Shift-click on desktop start a selection from the open message,
+  Escape leaves. Delete in Trash/Junk names the honest remedy ("empty the folder")
   instead of failing silently.
 - **Honesty over polish.** Loading, empty, error and truncation states say
   what is true ("Draft saved" = the addon accepted it, not IMAP-durable;
@@ -77,10 +90,12 @@ together.
   the stale page stays visible (the pending line carries the news); a
   waiting inline part (`data-cid-loading`) reads as arriving, never as the
   final "could not be recovered" look. `prefers-reduced-motion` collapses
-  every pulse to a static block. Connection state surfaces in the header
-  chip ONLY when something is wrong or a probe is in flight (one shared
-  probe, `composables/connectionHealth.ts`) — a healthy backend shows no
-  chip at all; an expired access-gate session is named honestly — the
+  every pulse to a static block. Connection state lives in a permanent
+  header pill on desktop (one shared probe, `composables/connectionHealth.ts`,
+  re-run silently every 60 s while visible): healthy reads as a green dot
+  + "Connected · 2m ago", unhealthy states name themselves in red (changed
+  2026-12-14 from the chip-only-when-wrong rule); an expired access-gate
+  session is named honestly — the
   "Session expired" banner offers the open-a-new-tab remedy
   (`stores/connection.ts`).
 - **Send & delete are probe-gated affordances (Tier 1, owner decision
@@ -262,8 +277,10 @@ components, no `dark:` variants — theming is a token remap.
   one vertical rule. Top bar height 64px at md+, 56px on phones (one row:
   menu + search pill + gear). Inside a panel, more space above a heading
   than below it; tight groups, generous separation. The register head
-  (2026-12-10 part 2) follows the same inset: row 1 = select-all
-  checkbox + scope title/tally + one View menu; row 2 = labelled filter
+  (2026-12-10 part 2) follows the same inset: row 1 = selection toggle
+  (select-all appears beside it only in select mode, 2026-12-14) + scope
+  title/tally (+ "N syncing" while changes await confirmation) + one View
+  menu; row 2 = labelled filter
   chips (Unread, Flagged, Attachments). Rows pad with `--inset` too, and
   the unread dot sits in the row's left gutter.
 - **The reader/composer/settings surfaces (2026-12-10 part 3):** the
@@ -361,8 +378,8 @@ surfaces speak through these before reaching for one-off classes.
   head's only icon+text overflow, its badge counted in its aria-label. The header stays
   lean (2026-12-10): wordmark block = rail width, ONE search pill
   (placeholder "Search mail", operator help trailing inside the field),
-  then theme + settings; the connection chip renders only when wrong or
-  being checked, there is no global unread pill (the rail counts), no
+  then the connection pill (desktop, permanent since 2026-12-14) + settings;
+  there is no global unread pill (the rail counts), no
   header Compose/New (rail solid button + phone FAB), and ⌘K/Ctrl K per
   platform rides inside the field. On phones the header row is exactly
   menu + search pill + gear. The register metaphor stays in code and

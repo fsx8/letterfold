@@ -15,7 +15,7 @@ import MoveMenu from "./MoveMenu.vue";
 import TagPicker from "./TagPicker.vue";
 import { clockTime, groupCount, listDate, senderName } from "../composables/format";
 import { getBackend } from "../api";
-import { connectionStatusLine, useConnectionHealth } from "../composables/connectionHealth";
+import { connectionStatusLine, shortAge, startHealthPolling, useConnectionHealth } from "../composables/connectionHealth";
 import { loadRecentDigest, trackLastVisit } from "../stores/boot";
 import { useMailStore } from "../stores/mail";
 import { useSearchesStore } from "../stores/searches";
@@ -113,21 +113,44 @@ async function phoneExportEml() {
  * chip here and anything else read the same module-level answer. The
  * probe's first fire lives in SidebarPane's mount (the rail is the boot
  * surface); a click on the chip re-runs it. */
-const { health, checking: healthChecking, checkHealth } = useConnectionHealth();
+const { health, checking: healthChecking, lastOkAt, checkHealth } = useConnectionHealth();
 
 /** The compact status line — exact copy parity with the old rail footer
  *  (session-expired and stale-read states included). */
 const statusLine = computed(() => connectionStatusLine(connection, health.value));
 
-/** 2026-12-10 quiet chrome: the chip renders only while a probe is in
- *  flight or the last completed answer was not healthy. A connected
- *  backend shows nothing; the ConnectionBanner owns the named failure
- *  states below the header. Before the first probe lands (health null,
- *  nothing in flight) the chip stays hidden rather than flashing a
- *  false "Not connected". */
+/** The pill is permanent on desktop since 2026-12-14 (owner request): green
+ *  + "Connected · 2m ago" while healthy, so a quiet header never has to be
+ *  read as "all is well" by inference. Before the first probe lands
+ *  (health null, nothing in flight) it stays hidden rather than flashing a
+ *  false "Not connected". The ConnectionBanner still owns the named
+ *  failure states below the header. */
 const showStatusChip = computed(
-  () => healthChecking.value || (health.value !== null && !statusLine.value.ok),
+  () => healthChecking.value || health.value !== null,
 );
+
+/** The age ticks on its own clock so "2m ago" moves without a probe. */
+const ageNow = ref(Date.now());
+let ageTimer: ReturnType<typeof setInterval> | null = null;
+let stopHealthPolling: (() => void) | null = null;
+onMounted(() => {
+  ageTimer = setInterval(() => (ageNow.value = Date.now()), 15_000);
+  stopHealthPolling = startHealthPolling();
+});
+onBeforeUnmount(() => {
+  if (ageTimer) clearInterval(ageTimer);
+  stopHealthPolling?.();
+});
+
+/** The pill's visible text: the healthy line carries the probe's age; every
+ *  other state keeps its own copy. */
+const pillText = computed(() => {
+  if (healthChecking.value) return "Checking…";
+  if (statusLine.value.ok && lastOkAt.value !== null) {
+    return `Connected · ${shortAge(lastOkAt.value, ageNow.value)}`;
+  }
+  return statusLine.value.label;
+});
 
 /* ---- WP 2.14: the search suggestions (combobox behavior on the single
  *  every-breakpoint search field). Order: saved searches, recents, then
@@ -657,23 +680,22 @@ function toggleBodySearchFromMenu(event: Event) {
       </div>
 
       <!-- right cluster: theme + settings are the permanent residents;
-           everything else here is conditional (status chip only when a
-           probe runs or the last answer failed, the digest only when new
+           everything else here is conditional (the digest only when new
            mail arrived since the last visit, the late-arrival stamp for
            12 s). The body-search toggle lives as a labelled chip in the
            list head while a query is active (P3 item 12); on phones its
            overflow rides inside the search pill instead. -->
       <div class="ml-auto flex min-w-0 flex-none items-center gap-1.5 md:gap-2">
-        <!-- item C: the connection status chip — CONDITIONAL since the
-             2026-12-10 overhaul (showStatusChip): it appears only while a
-             probe is in flight or the last answer was unhealthy, with the
-             exact copy parity of the old always-on chip. Desktop only;
-             on phones the ConnectionBanner below the header names the
+        <!-- item C: the connection status pill — permanent on desktop since
+             2026-12-14 (it was conditional 2026-12-10…14): green with the
+             probe's age while healthy, red with the named state otherwise.
+             The age rides a silent 60 s background probe. Desktop only; on
+             phones the ConnectionBanner below the header names the
              failure states. -->
         <span
           v-if="showStatusChip"
           class="hidden min-w-0 flex-none items-center gap-1.5 rounded-full border border-base-300 bg-base-100 px-2 py-1 md:flex"
-          :title="statusLine.label"
+          :title="statusLine.ok && lastOkAt !== null ? `Connected to Thunderbird — last verified ${shortAge(lastOkAt, ageNow)}` : statusLine.label"
           data-testid="status-chip"
           role="status"
         >
@@ -682,14 +704,14 @@ function toggleBodySearchFromMenu(event: Event) {
             :class="healthChecking ? 'status-neutral' : statusLine.ok ? 'status-success' : 'status-error'"
             aria-hidden="true"
           />
-          <span class="agate hidden max-w-[16ch] truncate lg:inline">{{ healthChecking ? "Checking…" : statusLine.label }}</span>
-          <span class="sr-only">{{ statusLine.label }}</span>
+          <span class="agate hidden max-w-[22ch] truncate lg:inline">{{ pillText }}</span>
+          <span class="sr-only">{{ pillText }}</span>
           <button
             type="button"
             class="btn btn-ghost btn-xs btn-circle flex-none touch-target [--hit-inset:-6px]"
             :aria-label="healthChecking ? 'Checking backend' : 'Check backend status'"
             :title="healthChecking ? 'Checking…' : 'Check status'"
-            @click="checkHealth"
+            @click="checkHealth()"
           >
             <IconGlyph name="refresh" :size="12" :class="healthChecking ? 'animate-spin' : ''" />
           </button>

@@ -107,8 +107,12 @@ Environment contract (all sidecar env vars documented in
   with unread tallies, one live unread folio; hide accounts you don't need.
 - **Fast boot** — one prewarmed bootstrap call plus a localStorage snapshot:
   first mail row in under a second, repeat visits paint instantly.
-- **Organize** — mark read/unread and flag (single or batch), move entries
-  to any folder (with inline folder creation), mark-as-read-on-open.
+- **Organize** — mark read/unread and flag (single or batch — a selection
+  mode with Shift-click ranges), move entries to any folder (with inline
+  folder creation), mark-as-read-on-open. Changes show at once; anything
+  Thunderbird hasn't confirmed yet is marked "syncing", and a change it
+  still hasn't applied after 90 s is reverted to the server's state with
+  a note and a Retry.
 - **Drafts composer** — reply / reply-all / forward / new, rich-text
   editing (inline images and links, plain-text mode, attachments),
   recipient chips with address-book autocomplete, autosave, and
