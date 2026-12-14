@@ -91,7 +91,7 @@ jobs:
       - name: dev server (mock, :5173)
         working-directory: spa
         run: |
-          pnpm exec vp dev --port 5173 --host 127.0.0.1 --strictPort &
+          pnpm exec vp dev --bypass-lock --port 5173 --host 127.0.0.1 --strictPort &
           for i in $(seq 1 40); do
             curl -sf -o /dev/null http://127.0.0.1:5173 && break
             sleep 2
@@ -100,7 +100,7 @@ jobs:
       - name: dev server (mock, :5174)
         working-directory: spa
         run: |
-          pnpm exec vp dev --port 5174 --host 127.0.0.1 --strictPort &
+          pnpm exec vp dev --bypass-lock --port 5174 --host 127.0.0.1 --strictPort &
           for i in $(seq 1 40); do
             curl -sf -o /dev/null http://127.0.0.1:5174 && break
             sleep 2
