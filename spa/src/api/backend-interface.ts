@@ -186,6 +186,7 @@ export interface SendFields {
   bcc?: Recipient[];
   subject: string;
   body: string;
+  isHtml?: boolean;
   attachments?: DraftAttachment[];
 }
 
@@ -237,6 +238,18 @@ export interface ComposeTarget {
  * to). All methods resolve to `null`/false-y values instead of throwing when
  * the sidecar or the browser lacks the capability.
  */
+export interface PushQuietHours {
+  start: string;
+  end: string;
+  timeZone?: string;
+}
+
+export interface PushPreferences {
+  rich?: boolean;
+  quietHours?: PushQuietHours | null;
+  accountIds?: string[];
+}
+
 export interface PushBackend {
   /** The sidecar's VAPID public key, or null when push is unconfigured. */
   getPublicKey(): Promise<string | null>;
@@ -253,6 +266,11 @@ export interface PushBackend {
    *  the next enable() posts the flag anyway. Optional (feature-detect:
    *  mock mode has no push surface at all). */
   setRich?(rich: boolean): Promise<boolean>;
+  /** Refresh all push preferences (rich, quietHours, accountIds) on the
+   *  stored subscription. */
+  updatePreferences?(prefs: PushPreferences): Promise<boolean>;
+  /** Trigger POST /push/test to verify push delivery on this device. */
+  sendTest?(): Promise<{ ok: boolean; sent?: number; skipped?: string }>;
 }
 
 /** WP 1.9: the "new since last visit" digest query — same rows/envelope as

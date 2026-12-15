@@ -71,6 +71,7 @@ const NEVER_CACHE = new Set([
   'saveDraft',
   'replyToMessage',
   'forwardMessage',
+  'deleteMessages',
 ]);
 
 /** The write tier (Round 3 + Tier 1 send/delete group): W1 organize + W2
@@ -91,6 +92,7 @@ export const WRITE_TOOLS = new Set([
   'replyToMessage',
   'forwardMessage',
   'sendMail',
+  'deleteMessages',
   'emptyTrash',
   'emptyJunk',
 ]);
@@ -101,7 +103,10 @@ export const WRITE_TOOLS = new Set([
  *  the register readable through the observed windows without presenting
  *  half-hour-old mail as current. Beyond it the honest answer is failure.
  *  Tune with LETTERFOLD_MAX_STALE_MS. */
-const MAX_STALE_MS = Number(process.env.LETTERFOLD_MAX_STALE_MS ?? 15 * 60_000);
+const parsedMaxStale = Number(process.env.LETTERFOLD_MAX_STALE_MS);
+const MAX_STALE_MS =
+  Number.isFinite(parsedMaxStale) && parsedMaxStale > 0 ? parsedMaxStale : 15 * 60_000;
+const MAX_STORE_ENTRIES = 256;
 
 /** @type {Map<string, {at: number, value: any, seq: number, flushedAt?: number, flushSeq?: number}>} cache key -> entry */
 const store = new Map();
@@ -239,6 +244,31 @@ function pastMaxStale(entry) {
   return Date.now() - entry.at > MAX_STALE_MS;
 }
 
+/** Bound cache memory over long uptimes: sweep expired entries and trim
+ *  the oldest keys if arbitrary search queries push the store past the cap. */
+function pruneStore() {
+  for (const [k, entry] of store) {
+    if (pastMaxStale(entry)) {
+      store.delete(k);
+      if (!inflight.has(k)) flushMarks.delete(k);
+    }
+  }
+  if (store.size > MAX_STORE_ENTRIES) {
+    const excess = store.size - MAX_STORE_ENTRIES;
+    const keys = [...store.keys()];
+    for (let i = 0; i < excess; i++) {
+      const k = keys[i];
+      store.delete(k);
+      if (!inflight.has(k)) flushMarks.delete(k);
+    }
+  }
+  if (flushMarks.size > MAX_STORE_ENTRIES * 2) {
+    for (const k of flushMarks.keys()) {
+      if (!store.has(k) && !inflight.has(k)) flushMarks.delete(k);
+    }
+  }
+}
+
 /**
  * Which fetch failures let a flushed entry answer from its last good
  * value: 'down' (no JSON-RPC server anywhere in the range / timeout) and
@@ -289,6 +319,7 @@ function refresh(key, fetcher, notBefore = 0) {
           flushMarks.delete(key);
         }
         store.set(key, entry);
+        pruneStore();
       }
       return value;
     } finally {

@@ -148,6 +148,10 @@ function execute(item: PaletteItem | undefined) {
 }
 
 function onInputKeydown(event: KeyboardEvent) {
+  if (event.key === "Tab") {
+    trap.cycle(event);
+    return;
+  }
   if (event.key === "ArrowDown") {
     event.preventDefault();
     move(1);

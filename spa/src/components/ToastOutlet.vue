@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { watch } from "vue";
+import { computed, ref, watch } from "vue";
 import IconGlyph from "./IconGlyph.vue";
 import { useComposeStore } from "../stores/compose";
 import { useToastStore } from "../stores/toast";
@@ -12,17 +12,27 @@ import { useUiStore } from "../stores/ui";
 /**
  * The toast stack (second edition): bottom-end slips with a status dot,
  * inline Undo, and the pause rule — while an overlay owns the interaction
- * (composer, palette, shortcuts, rail drawer), the stack's deadlines shift
- * forward, so an Undo slip never expires behind the user's back.
+ * (palette, shortcuts, rail drawer) or the user hovers a toast, deadlines
+ * shift forward so an Undo slip never expires behind the user's back.
  */
 const toast = useToastStore();
 const compose = useComposeStore();
 const ui = useUiStore();
+const hovering = ref(false);
+
+const shouldPause = computed(
+  () =>
+    hovering.value ||
+    ui.paletteOpen ||
+    ui.shortcutsOpen ||
+    ui.railDrawerOpen ||
+    (compose.open && !compose.minimized && compose.confirm !== null),
+);
 
 watch(
-  () => compose.open || ui.paletteOpen || ui.shortcutsOpen || ui.railDrawerOpen,
-  (overlayOwns) => {
-    if (overlayOwns) toast.pause();
+  shouldPause,
+  (paused) => {
+    if (paused) toast.pause();
     else toast.resume();
   },
   { immediate: true },
@@ -30,7 +40,12 @@ watch(
 </script>
 
 <template>
-  <div class="toast toast-end toast-bottom z-50 mb-16 md:mb-4" aria-live="polite">
+  <div
+    class="toast toast-end toast-bottom z-[70] mb-16 md:mb-4"
+    aria-live="polite"
+    @pointerenter="hovering = true"
+    @pointerleave="hovering = false"
+  >
     <div
       v-for="item in toast.items"
       :key="item.id"

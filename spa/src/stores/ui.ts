@@ -3,6 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { defineStore } from "pinia";
+import { ref } from "vue";
 import { backendKind } from "../api";
 import type { MessageSummary } from "../api/types";
 import {
@@ -46,6 +47,21 @@ function minimalSummary(id: string, folderPath: string): MessageSummary {
   };
 }
 
+/** Reactive tick bumped whenever the phone-breakpoint media query flips,
+ *  so Pinia's cached `isPhone` getter re-evaluates on window resize/rotation. */
+const viewportTick = ref(0);
+if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+  const mql = window.matchMedia("(max-width: 767px)");
+  const bump = () => {
+    viewportTick.value += 1;
+  };
+  if (typeof mql.addEventListener === "function") {
+    mql.addEventListener("change", bump);
+  } else if (typeof mql.addListener === "function") {
+    mql.addListener(bump);
+  }
+}
+
 export const useUiStore = defineStore("ui", {
   state: () => ({
     backendKind: backendKind(),
@@ -70,6 +86,7 @@ export const useUiStore = defineStore("ui", {
   getters: {
     isPhone(state): boolean {
       void state;
+      void viewportTick.value;
       return window.matchMedia("(max-width: 767px)").matches;
     },
   },
@@ -261,7 +278,7 @@ export const useUiStore = defineStore("ui", {
     },
     /** P5 item 18: remember the most recent undoable slip's runner (the
      *  toast store keeps it alive; `z` runs it while it lives). */
-    rememberUndo(run: () => void) {
+    rememberUndo(run: (() => void) | null) {
       this.lastUndoRun = run;
     },
     runUndo() {

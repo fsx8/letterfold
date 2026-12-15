@@ -130,8 +130,23 @@ export async function fetchMessagePayload(
   id: string,
   offset?: number,
 ): Promise<Record<string, unknown> | null> {
+  const url = messageCacheUrl(folderPath, id, offset);
   try {
-    const response = await fetch(messageCacheUrl(folderPath, id, offset));
+    const response = await fetch(url);
+    const contentType = (
+      response.headers.get("content-type") ?? ""
+    ).toLowerCase();
+    if (!response.ok || !contentType.includes("application/json")) {
+      // Evict any poisoned 200 HTML (e.g. Cloudflare Access login page) from
+      // Workbox's CacheFirst store so re-auth immediately recovers.
+      try {
+        const cache = await caches.open(MESSAGE_BODY_CACHE);
+        await cache.delete(url);
+      } catch {
+        /* ignore */
+      }
+      return null;
+    }
     const payload = (await response.json()) as {
       ok?: boolean;
       data?: Record<string, unknown>;

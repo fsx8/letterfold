@@ -58,8 +58,8 @@ SPA-falls-back for `/api/*` or `/push/*`.
   not gate `tools/call` (checked against commonpost v0.26.1 source,
   `extension/mcp_server/api.js`). We initialize anyway for `/health`'s
   serverInfo and protocol negotiation.
-- `X-Commonpost-Bridge: "<X.Y.Z>; packaging=file"` must mirror the current
-  mcp-bridge release (v0.26.1 ships bridge 0.20.0, MIN 0.17.1). Sending the
+- `X-Commonpost-Bridge: "<X.Y.Z>; packaging=file; ro=0"` must mirror the
+  current mcp-bridge release (bridge 0.28.0). Sending the
   current version prevents the add-on from appending a "bridge outdated"
   notice as a trailing `content` item — the response parser tolerates one
   anyway (parses `content[0].text`, ignores trailing text items).
@@ -75,7 +75,7 @@ SPA-falls-back for `/api/*` or `/push/*`.
 | `HOST`                                                         | `0.0.0.0`                                | listen host                                                          |
 | `COMMONPOST_MCP_TOKEN`                                         | —                                        | **required**; Bearer token for the add-on                            |
 | `COMMONPOST_PORTS`                                             | `8780-8789`                              | probe/failover range                                                 |
-| `LETTERFOLD_BRIDGE_HEADER`                                     | `0.20.0; packaging=file`                 | bridge-version header value                                          |
+| `LETTERFOLD_BRIDGE_HEADER`                                     | `0.28.0; packaging=file; ro=0`           | bridge-version header value                                          |
 | `LETTERFOLD_MCP_PROTOCOL`                                      | `2025-06-18`                             | MCP protocolVersion offered                                          |
 | `SSE_HEARTBEAT_MS` / `SSE_POLL_MS`                             | `15000` / `60000`                        | SSE timers                                                           |
 | `LETTERFOLD_POLL_CALL`                                         | unread probe above                       | full `{name, arguments}` override                                    |

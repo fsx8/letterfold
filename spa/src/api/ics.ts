@@ -30,11 +30,9 @@ function unfoldIcs(text: string): string[] {
 
 /** Unescape the per-character escapes TEXT values use (\\, \, \n, \;). */
 function unescapeIcsText(value: string): string {
-  return value
-    .replace(/\\n/gi, " ")
-    .replace(/\\,/g, ",")
-    .replace(/\\;/g, ";")
-    .replace(/\\\\/g, "\\");
+  return value.replace(/\\([nN,;\\])/g, (_, ch: string) =>
+    ch === "n" || ch === "N" ? " " : ch,
+  );
 }
 
 /**
@@ -48,10 +46,12 @@ export function parseIcsSummary(bytes: Uint8Array): IcsSummary | null {
     const lines = unfoldIcs(text);
     const out: IcsSummary = {};
     let inEvent = false;
+    let inSubcomponent = false;
     let sawEvent = false;
     for (const line of lines) {
       if (/^BEGIN:VEVENT$/i.test(line)) {
         inEvent = true;
+        inSubcomponent = false;
         sawEvent = true;
         continue;
       }
@@ -59,9 +59,22 @@ export function parseIcsSummary(bytes: Uint8Array): IcsSummary | null {
         break; // first VEVENT wins
       }
       if (!inEvent) continue;
+      if (/^BEGIN:/i.test(line)) {
+        inSubcomponent = true;
+        continue;
+      }
+      if (/^END:/i.test(line)) {
+        inSubcomponent = false;
+        continue;
+      }
+      if (inSubcomponent) continue;
       const sep = line.indexOf(":");
       if (sep <= 0) continue;
-      const prop = line.slice(0, sep).toUpperCase();
+      const rawKey = line.slice(0, sep);
+      const paramIdx = rawKey.indexOf(";");
+      const prop = (
+        paramIdx >= 0 ? rawKey.slice(0, paramIdx) : rawKey
+      ).toUpperCase();
       const value = line.slice(sep + 1).trim();
       if (prop === "SUMMARY") out.summary = unescapeIcsText(value);
       else if (prop === "DTSTART") out.dtStart = value;

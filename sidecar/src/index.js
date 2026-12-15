@@ -38,9 +38,9 @@
  *     `tools/call` does not require a prior initialize (it is MCP-client
  *     convention). We still initialize on every health probe so /health can
  *     report the real serverInfo.
- *   - `X-Commonpost-Bridge: "<X.Y.Z>; packaging=<mcpb|file>[; profile=<n>]"`:
+ *   - `X-Commonpost-Bridge: "<X.Y.Z>; packaging=<mcpb|file>[; profile=<n>][; ro=<n>]"`:
  *     self-declared client version the add-on compares against its bridge
- *     thresholds (v0.26.1: MIN_BRIDGE_VERSION 0.17.1, CURRENT 0.20.0).
+ *     thresholds (CURRENT 0.28.0).
  *     Sending the current bridge version suppresses the "update the bridge"
  *     notice the add-on would otherwise append as a trailing content item.
  *   - `tools/call` results are `{content:[{type:"text",text}, ...], isError?}`
@@ -92,7 +92,7 @@ const TOKEN = process.env.COMMONPOST_MCP_TOKEN ?? '';
 const COMMONPOST_PORTS = parsePortRange(process.env.COMMONPOST_PORTS ?? '8780-8789');
 
 /** Must mirror the current mcp-bridge.cjs release so the add-on stays silent (see file docblock). */
-const BRIDGE_HEADER = process.env.LETTERFOLD_BRIDGE_HEADER ?? '0.20.0; packaging=file';
+const BRIDGE_HEADER = process.env.LETTERFOLD_BRIDGE_HEADER ?? '0.28.0; packaging=file; ro=0';
 
 /** MCP protocol version offered in initialize; commonpost v0.26.1 supports 2024-10-07…2025-11-25. */
 const MCP_PROTOCOL_VERSION = process.env.LETTERFOLD_MCP_PROTOCOL ?? '2025-06-18';
@@ -265,6 +265,8 @@ async function rpc(method, params, timeoutMs = RPC_TIMEOUT_MS) {
  * @returns {Promise<{reachable: boolean, port: number|null, serverInfo: Record<string, unknown>|null, error?: string}>}
  */
 let healthCache = { at: 0, value: null };
+/** Single-flight guard so overlapping 5 s timer ticks never pile up port scans. */
+let probeInflight = null;
 /** Last serverInfo.version seen by a successful probe (for the
  *  hot-update transition log). */
 let healthVersion = null;
@@ -273,37 +275,37 @@ async function probeCommonpost(force = false) {
   if (!force && healthCache.value && now - healthCache.at < HEALTH_CACHE_MS) {
     return healthCache.value;
   }
-  const r = await rpc('initialize', {
-    protocolVersion: MCP_PROTOCOL_VERSION,
-    capabilities: {},
-    clientInfo: { name: 'letterfold', version: '0.1.0' },
-  });
-  let value;
-  if (r.ok && r.result && typeof r.result === 'object') {
-    serverInfo = /** @type {Record<string, unknown>} */ (r.result.serverInfo ?? null);
-    // The addon auto-updates itself and hot-reloads without a Thunderbird
-    // restart (manifest update_url) — pin the moment in the log so an
-    // "unavailable" report can be correlated with a reload window. (The
-    // 0.26.2 → 0.27.1 overnight hop on 2026-11-28 left NO trace: the
-    // reload was faster than the 60 s poll and health only re-read the
-    // version on the next explicit probe.)
-    const prevVersion = typeof healthVersion === 'string' ? healthVersion : null;
-    const nextVersion =
-      serverInfo && typeof (/** @type {any} */ (serverInfo).version) === 'string'
-        ? /** @type {any} */ (serverInfo).version
-        : null;
-    if (prevVersion && nextVersion && prevVersion !== nextVersion) {
-      console.log(
-        `[letterfold] addon version changed: ${prevVersion} -> ${nextVersion} (hot update?)`,
-      );
+  if (probeInflight) return probeInflight;
+  probeInflight = (async () => {
+    const r = await rpc('initialize', {
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: 'letterfold', version: '0.1.0' },
+    });
+    let value;
+    if (r.ok && r.result && typeof r.result === 'object') {
+      serverInfo = /** @type {Record<string, unknown>} */ (r.result.serverInfo ?? null);
+      const prevVersion = typeof healthVersion === 'string' ? healthVersion : null;
+      const nextVersion =
+        serverInfo && typeof (/** @type {any} */ (serverInfo).version) === 'string'
+          ? /** @type {any} */ (serverInfo).version
+          : null;
+      if (prevVersion && nextVersion && prevVersion !== nextVersion) {
+        console.log(
+          `[letterfold] addon version changed: ${prevVersion} -> ${nextVersion} (hot update?)`,
+        );
+      }
+      healthVersion = nextVersion;
+      value = { reachable: true, port: r.port, serverInfo };
+    } else {
+      value = { reachable: false, port: null, serverInfo, error: String(r.error ?? 'unreachable') };
     }
-    healthVersion = nextVersion;
-    value = { reachable: true, port: r.port, serverInfo };
-  } else {
-    value = { reachable: false, port: null, serverInfo, error: String(r.error ?? 'unreachable') };
-  }
-  healthCache = { at: now, value };
-  return value;
+    healthCache = { at: Date.now(), value };
+    return value;
+  })().finally(() => {
+    probeInflight = null;
+  });
+  return probeInflight;
 }
 
 /* ------------------------------------------------------------------ */
@@ -350,7 +352,12 @@ async function callToolData(name, args) {
   // 25 MB offline copy must not die mid-pages on the 20 s default
   // (owner-reported PDF download failure, 2026-11-26).
   const timeoutMs =
-    name === 'saveDraft' || name === 'updateMessage'
+    name === 'saveDraft' ||
+    name === 'updateMessage' ||
+    name === 'sendMail' ||
+    name === 'deleteMessages' ||
+    name === 'emptyTrash' ||
+    name === 'emptyJunk'
       ? 90_000
       : name === 'getMessage' && args?.rawSource
         ? 90_000
@@ -473,6 +480,7 @@ const journal = {
   lastBroadcastAt: 0,
   /** Coalesced-scope bookkeeping (≤1 broadcast per interval). */
   pendingScopes: /** @type {Array<{accountId: string, folderPath: string}>} */ ([]),
+  pendingFullFlush: false,
   broadcastTimer: null,
   probeTimer: null,
   loopRunning: false,
@@ -491,6 +499,7 @@ let activePollMs = SSE_POLL_MS;
 function startPollTimer(ms) {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(pollUnread, ms);
+  pollTimer.unref?.();
   const previous = activePollMs;
   activePollMs = ms;
   if (
@@ -655,9 +664,16 @@ async function reconcileJournal() {
  * @param {Array<{accountId: string, folderPath: string}>} scopes
  */
 function queueJournalBroadcast(scopes) {
-  const merged = new Map(journal.pendingScopes.map((s) => [`${s.accountId}\n${s.folderPath}`, s]));
-  for (const scope of scopes) merged.set(`${scope.accountId}\n${scope.folderPath}`, scope);
-  journal.pendingScopes = [...merged.values()];
+  if (scopes.length === 0) {
+    journal.pendingFullFlush = true;
+    journal.pendingScopes = [];
+  } else if (!journal.pendingFullFlush) {
+    const merged = new Map(
+      journal.pendingScopes.map((s) => [`${s.accountId}\n${s.folderPath}`, s]),
+    );
+    for (const scope of scopes) merged.set(`${scope.accountId}\n${scope.folderPath}`, scope);
+    journal.pendingScopes = [...merged.values()];
+  }
   const now = Date.now();
   const gate = coalesceBroadcast(now, journal.lastBroadcastAt, JOURNAL_MIN_BROADCAST_MS);
   if (gate.broadcastNow) {
@@ -675,8 +691,9 @@ function queueJournalBroadcast(scopes) {
 /** The merged broadcast: the authoritative unread via the poll probe. */
 async function broadcastJournalPending() {
   journal.lastBroadcastAt = Date.now();
-  const changed = journal.pendingScopes;
+  const changed = journal.pendingFullFlush ? [] : journal.pendingScopes;
   journal.pendingScopes = [];
+  journal.pendingFullFlush = false;
   await pollUnread(changed);
 }
 
@@ -696,7 +713,12 @@ function sseHeartbeat() {
   }
 }
 
-function broadcastMail(count, changed = null, richPayload = undefined) {
+function broadcastMail(
+  count,
+  changed = null,
+  richPayload = undefined,
+  changedAccountIds = undefined,
+) {
   const prev = lastUnread;
   lastUnread = count;
   // WP 4.2: the journal's scope rides along when known — unknown scope
@@ -714,105 +736,153 @@ function broadcastMail(count, changed = null, richPayload = undefined) {
       sseClients.delete(res);
     }
   }
-  // Phase 4: fan the change out to every stored web-push subscription
-  // (payload {unread, ts}; gone subscriptions are pruned by the sender).
-  // WP 4.3: rich subscriptions receive the enriched payload instead —
-  // built by the caller only when at least one subscription asked.
-  void push.notifyAll({ unread: count, ts: payload.ts }, richPayload);
+  // Phase 4: fan new-mail notifications out to stored web-push subscriptions
+  // ONLY when the unread count actually increased (reading/deleting mail on
+  // another device should still update live SSE clients, never buzz phones).
+  if (typeof prev === 'number' && typeof count === 'number' && count > prev) {
+    const accountIds =
+      changedAccountIds && changedAccountIds.length > 0
+        ? changedAccountIds
+        : Array.isArray(changed) && changed.length > 0
+          ? [...new Set(changed.map((c) => c.accountId).filter(Boolean))]
+          : undefined;
+    void push.notifyAll({ unread: count, ts: payload.ts }, richPayload, {
+      changedAccountIds: accountIds,
+    });
+  }
 }
 
 /**
  * WP 4.3: identify the new message(s) with ONE cheap search read —
  * new-since-last-poll scope, minimal fields — and shape the enriched
- * payload from the first row. Runs ONLY when at least one stored
- * subscription opted in (rich: true); any failure degrades to count-only.
+ * payload + changed account IDs from the returned rows. Runs ONLY when at
+ * least one stored subscription asked for rich payloads or account filters.
  * @param {number} sinceMs epoch ms of the previous poll observation
  * @param {{unread: number | null, ts: string}} base the count-only payload
- * @returns {Promise<Record<string, unknown> | undefined>}
+ * @returns {Promise<{rich?: Record<string, unknown>, accountIds?: string[]}>}
  */
 async function buildRichPayload(sinceMs, base) {
   try {
-    if (!push.hasRichSubscriptions()) return undefined; // nobody asked — no read
+    const wantRich = push.hasRichSubscriptions();
+    const wantAccounts = push.hasAccountFilteredSubscriptions();
+    if (!wantRich && !wantAccounts) return {};
     const args = deltaSearchArgs(sinceMs);
     const r = await rpc('tools/call', { name: 'searchMessages', arguments: args });
-    if (!r.ok) return undefined;
+    if (!r.ok) return {};
     const parsed = parseToolResult(r.result);
-    if (!parsed.ok) return undefined;
+    if (!parsed.ok) return {};
     const rows = Array.isArray(parsed.data?.messages) ? parsed.data.messages : [];
     const row = rows.find((m) => m && typeof m === 'object');
-    return buildEnrichedPayload(base, row, messageDeepLink);
+    const accountIds = [
+      ...new Set(
+        rows.map((m) => (typeof m?.accountId === 'string' ? m.accountId : '')).filter(Boolean),
+      ),
+    ];
+    return {
+      rich: wantRich ? buildEnrichedPayload(base, row, messageDeepLink) : undefined,
+      accountIds: accountIds.length > 0 ? accountIds : undefined,
+    };
   } catch {
-    return undefined; // the delta read must never take the broadcast down
+    return {}; // the delta read must never take the broadcast down
   }
 }
 
+let pollInflight = null;
+/** Scopes queued while a poll is already in flight — never dropped. */
+let pollQueued = false;
+let pollQueuedFull = false;
+/** @type {Array<{accountId: string, folderPath: string}>} */
+let pollQueuedScopes = [];
+
 async function pollUnread(changed = null) {
-  try {
-    // The poll probe goes straight to rpc(), never through the cache: its
-    // whole job is to observe the live count (a cached answer would never
-    // detect a change).
-    const r = await rpc('tools/call', { name: POLL_CALL.name, arguments: POLL_CALL.arguments });
-    if (!r.ok) {
-      throw new Error(
-        r.kind === 'rpc'
-          ? String(r.error?.message ?? r.error)
-          : `commonpost unreachable (${String(r.error?.message ?? r.error)})`,
-      );
+  if (pollInflight) {
+    if (changed !== null) {
+      pollQueued = true;
+      if (changed.length === 0) {
+        pollQueuedFull = true;
+        pollQueuedScopes = [];
+      } else if (!pollQueuedFull) {
+        const merged = new Map(pollQueuedScopes.map((s) => [`${s.accountId}\n${s.folderPath}`, s]));
+        for (const s of changed) merged.set(`${s.accountId}\n${s.folderPath}`, s);
+        pollQueuedScopes = [...merged.values()];
+      }
     }
-    const parsed = parseToolResult(r.result);
-    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error));
-    const d = parsed.data;
-    const count =
-      typeof d?.count === 'number'
-        ? d.count
-        : typeof d?.totalMatches === 'number'
-          ? d.totalMatches
-          : null;
-    if (count === null)
-      throw new Error(`unexpected poll payload: ${JSON.stringify(d).slice(0, 200)}`);
-    const errorCleared = helloStateChanged(
-      { pollMs: activePollMs, pollError: lastPollError },
-      { pollMs: activePollMs, pollError: null },
-    );
-    lastPollError = null;
-    lastPollErrorAt = null;
-    if (errorCleared) broadcastHelloState(); // recovered — tell the live clients
-    const now = Date.now();
-    if (lastUnread === null) {
-      lastUnread = count; // baseline, no event
-      lastPollAt = now;
-      console.log(`[letterfold] unread baseline: ${count}`);
-    } else if (count !== lastUnread) {
-      console.log(`[letterfold] unread changed: ${lastUnread} -> ${count}`);
-      // WP 4.3: ONE cheap delta read identifies the new message(s) for the
-      // rich push payload — only when a subscription asked, and any
-      // failure degrades to count-only. Scope rides when the journal
-      // knows it (WP 4.2).
-      const ts = new Date().toISOString();
-      const rich = await buildRichPayload(lastPollAt, { unread: count, ts });
-      lastPollAt = now;
-      // Mail moved: search results and folder tallies may be stale from
-      // here on — flush the mail-derived cache keys BEFORE any client can
-      // react, then re-warm them so the next SPA refresh / bootstrap call
-      // hits fresh entries. WP 4.2: when the journal knows the scope,
-      // only the overlapping keys flush (unknown scope = today's whole-
-      // tool flush).
-      flushMailScopes(changed);
-      broadcastMail(count, changed, rich);
-      prewarmBootstrap();
-    } else {
-      lastPollAt = now;
-    }
-  } catch (err) {
-    const degraded = helloStateChanged(
-      { pollMs: activePollMs, pollError: lastPollError },
-      { pollMs: activePollMs, pollError: String(err?.message ?? err) },
-    );
-    lastPollError = String(err?.message ?? err);
-    lastPollErrorAt = Date.now();
-    console.warn(`[letterfold] poll failed: ${lastPollError}`);
-    if (degraded) broadcastHelloState(); // degraded — tell the live clients
+    return pollInflight;
   }
+  pollInflight = (async () => {
+    try {
+      // The poll probe goes straight to rpc(), never through the cache: its
+      // whole job is to observe the live count (a cached answer would never
+      // detect a change).
+      const r = await rpc('tools/call', { name: POLL_CALL.name, arguments: POLL_CALL.arguments });
+      if (!r.ok) {
+        throw new Error(
+          r.kind === 'rpc'
+            ? String(r.error?.message ?? r.error)
+            : `commonpost unreachable (${String(r.error?.message ?? r.error)})`,
+        );
+      }
+      const parsed = parseToolResult(r.result);
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.error));
+      const d = parsed.data;
+      const count =
+        typeof d?.count === 'number'
+          ? d.count
+          : typeof d?.totalMatches === 'number'
+            ? d.totalMatches
+            : null;
+      if (count === null)
+        throw new Error(`unexpected poll payload: ${JSON.stringify(d).slice(0, 200)}`);
+      const errorCleared = helloStateChanged(
+        { pollMs: activePollMs, pollError: lastPollError },
+        { pollMs: activePollMs, pollError: null },
+      );
+      lastPollError = null;
+      lastPollErrorAt = null;
+      if (errorCleared) broadcastHelloState(); // recovered — tell the live clients
+      const now = Date.now();
+      const journalTriggered = changed !== null;
+      if (lastUnread === null) {
+        lastUnread = count; // baseline, no event
+        lastPollAt = now;
+        console.log(`[letterfold] unread baseline: ${count}`);
+      } else if (count !== lastUnread || journalTriggered) {
+        const unreadIncreased = count > lastUnread;
+        if (count !== lastUnread) {
+          console.log(`[letterfold] unread changed: ${lastUnread} -> ${count}`);
+        }
+        const ts = new Date().toISOString();
+        const delta = unreadIncreased
+          ? await buildRichPayload(lastPollAt, { unread: count, ts })
+          : {};
+        lastPollAt = now;
+        flushMailScopes(changed);
+        broadcastMail(count, changed, delta.rich, delta.accountIds);
+        prewarmBootstrap();
+      } else {
+        lastPollAt = now;
+      }
+    } catch (err) {
+      const degraded = helloStateChanged(
+        { pollMs: activePollMs, pollError: lastPollError },
+        { pollMs: activePollMs, pollError: String(err?.message ?? err) },
+      );
+      lastPollError = String(err?.message ?? err);
+      lastPollErrorAt = Date.now();
+      console.warn(`[letterfold] poll failed: ${lastPollError}`);
+      if (degraded) broadcastHelloState(); // degraded — tell the live clients
+    }
+  })().finally(() => {
+    pollInflight = null;
+    if (pollQueued) {
+      const nextChanged = pollQueuedFull ? [] : pollQueuedScopes;
+      pollQueued = false;
+      pollQueuedFull = false;
+      pollQueuedScopes = [];
+      void pollUnread(nextChanged);
+    }
+  });
+  return pollInflight;
 }
 
 /**
@@ -1176,6 +1246,7 @@ app.get('/events', (req, reply) => {
   );
   sseClients.add(res);
   req.raw.on('close', () => sseClients.delete(res));
+  res.on('error', () => sseClients.delete(res));
 });
 
 /* ------------------------------------------------------------------ */

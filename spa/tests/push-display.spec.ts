@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { messageDeepLink } from "../../sidecar/src/folder-token.js";
 import {
+  anyAccountFilteredSubscriptions,
   anyRichSubscriptions,
   buildEnrichedPayload,
   deltaSearchArgs,
+  isInQuietHours,
+  shouldDeliverPush,
   subscriptionRecord,
 } from "../../sidecar/src/push-payload.js";
 import { renderPushDisplay } from "../src/composables/pushCopy";
@@ -145,5 +148,86 @@ describe("renderPushDisplay (WP 4.3 SW mirror)", () => {
       "The register was updated",
     );
     expect(renderPushDisplay({ url: "https://evil.example" }).url).toBeNull(); // non-deep-link refused
+  });
+});
+
+describe("push quiet hours and account filtering", () => {
+  it("subscriptionRecord preserves valid quietHours and deduplicates accountIds", () => {
+    const rec = subscriptionRecord(
+      {
+        endpoint: "https://push.example/sub",
+        keys: { p256dh: "p", auth: "a" },
+        rich: true,
+        quietHours: { start: "22:00", end: "07:00", timeZone: "UTC" },
+        accountIds: ["acc-1", "acc-1", " acc-2 ", ""],
+      },
+      BASE.ts,
+    );
+    expect(rec.quietHours).toEqual({
+      start: "22:00",
+      end: "07:00",
+      timeZone: "UTC",
+    });
+    expect(rec.accountIds).toEqual(["acc-1", "acc-2"]);
+    expect(anyAccountFilteredSubscriptions([rec])).toBe(true);
+  });
+
+  it("isInQuietHours handles overnight and daytime windows", () => {
+    const overnight = { start: "22:00", end: "07:00", timeZone: "UTC" };
+    expect(isInQuietHours(overnight, new Date("2026-12-15T23:30:00Z"))).toBe(
+      true,
+    );
+    expect(isInQuietHours(overnight, new Date("2026-12-15T06:59:00Z"))).toBe(
+      true,
+    );
+    expect(isInQuietHours(overnight, new Date("2026-12-15T07:00:00Z"))).toBe(
+      false,
+    );
+    expect(isInQuietHours(overnight, new Date("2026-12-15T15:00:00Z"))).toBe(
+      false,
+    );
+
+    const daytime = { start: "12:00", end: "14:00", timeZone: "UTC" };
+    expect(isInQuietHours(daytime, new Date("2026-12-15T13:00:00Z"))).toBe(
+      true,
+    );
+    expect(isInQuietHours(daytime, new Date("2026-12-15T15:00:00Z"))).toBe(
+      false,
+    );
+  });
+
+  it("shouldDeliverPush enforces quietHours and accountIds, while test pushes always deliver", () => {
+    const sub = {
+      quietHours: { start: "22:00", end: "07:00", timeZone: "UTC" },
+      accountIds: ["acc-work"],
+    };
+    const quietNow = new Date("2026-12-15T23:00:00Z");
+    const activeNow = new Date("2026-12-15T10:00:00Z");
+
+    expect(
+      shouldDeliverPush(sub, {
+        changedAccountIds: ["acc-work"],
+        now: quietNow,
+      }),
+    ).toBe(false);
+    expect(
+      shouldDeliverPush(sub, {
+        changedAccountIds: ["acc-other"],
+        now: activeNow,
+      }),
+    ).toBe(false);
+    expect(
+      shouldDeliverPush(sub, {
+        changedAccountIds: ["acc-work"],
+        now: activeNow,
+      }),
+    ).toBe(true);
+    expect(
+      shouldDeliverPush(sub, {
+        test: true,
+        changedAccountIds: ["acc-other"],
+        now: quietNow,
+      }),
+    ).toBe(true);
   });
 });

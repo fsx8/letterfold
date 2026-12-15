@@ -236,7 +236,7 @@ const checked = computed(
 /** The hover quick-actions overlay is rendered at all? (Drives review
  *  #22's date fade: the date gives way while the cluster is up.) */
 const showRowActions = computed(
-  () => mail.canDelete && !accounts.scopeIsDiscarded && !mail.selectMode,
+  () => mail.actionsVisible && !accounts.scopeIsDiscarded && !mail.selectMode,
 );
 
 /** Row clicks (2026-12-14 selection overhaul):
@@ -599,9 +599,11 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
          + undo slip). Hidden entirely in the Discarded scopes (WP 1.7). -->
     <div
       v-if="showRowActions"
-      class="row-actions absolute right-[var(--inset)] top-1.5 z-[2] flex items-center gap-0.5 rounded-full bg-base-100 p-0.5 opacity-0 shadow-[0_2px_12px_var(--sheet-shadow)] ring-1 ring-base-300/70 transition-opacity duration-[160ms] [transition-timing-function:var(--ease-product)] group-focus-within/row:opacity-100 group-hover/row:opacity-100"
+      class="row-actions absolute right-[var(--inset)] top-1.5 z-[2] flex items-center gap-0.5 rounded-full p-0.5 opacity-0 backdrop-blur-sm transition-opacity duration-[160ms] [transition-timing-function:var(--ease-product)] group-focus-within/row:opacity-100 group-hover/row:opacity-100"
+      :class="selected || checked ? 'bg-base-100/95 shadow-[0_1px_6px_var(--sheet-shadow)] ring-1 ring-primary/20' : 'bg-base-100/95 shadow-[0_1px_6px_var(--sheet-shadow)] ring-1 ring-base-300/60'"
     >
       <button
+        v-if="mail.canDelete"
         type="button"
         class="btn btn-ghost btn-circle h-8 w-8 touch-target [--hit-inset:-6px] text-base-content/65 hover:text-error"
         title="Delete — moves to Trash (undo from the slip)"

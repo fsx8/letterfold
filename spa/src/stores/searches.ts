@@ -171,7 +171,7 @@ export const useSearchesStore = defineStore("searches", {
         persist(this.items);
         return existing;
       }
-      if (this.items.length >= MAX_SEARCHES) this.items.pop(); // drop the oldest
+      if (this.items.length >= MAX_SEARCHES) this.items.shift(); // drop the oldest
       const entry: SavedSearch = {
         id: newId(),
         name: trimmedName,

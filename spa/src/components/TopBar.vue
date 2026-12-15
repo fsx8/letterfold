@@ -21,6 +21,8 @@ import { useMailStore } from "../stores/mail";
 import { useSearchesStore } from "../stores/searches";
 import { useConnectionStore } from "../stores/connection";
 import { useAccountsStore } from "../stores/accounts";
+import { useComposeStore } from "../stores/compose";
+import { useSettingsStore } from "../stores/settings";
 import { useToastStore } from "../stores/toast";
 import { useUiStore } from "../stores/ui";
 import type { MessageSummary } from "../api/types";
@@ -30,6 +32,8 @@ const mail = useMailStore();
 const searches = useSearchesStore();
 const connection = useConnectionStore();
 const accounts = useAccountsStore();
+const compose = useComposeStore();
+const settings = useSettingsStore();
 const toast = useToastStore();
 
 /** P4 item 15 (B8): on phones inside the reader, the whole header
@@ -172,9 +176,20 @@ const searchActive = ref(false);
 
 const suggestions = computed<Suggestion[]>(() => {
   const query = mail.searchText.trim();
-  if (!query) return [];
   const needle = query.toLowerCase();
   const out: Suggestion[] = [];
+  if (!query) {
+    for (const recent of searches.recentQueries.slice(0, 4)) {
+      out.push({ kind: "recent", label: recent, detail: "recent", insert: recent });
+    }
+    for (const entry of searches.sorted.slice(0, 4)) {
+      if (out.length >= 6) break;
+      if (!out.some((s) => s.insert === entry.query)) {
+        out.push({ kind: "saved", label: searches.displayName(entry), detail: "saved search", insert: entry.query });
+      }
+    }
+    return out;
+  }
   for (const entry of searches.sorted) {
     if (out.length >= 8) break;
     const name = searches.displayName(entry).toLowerCase();
@@ -238,14 +253,48 @@ watch(
 
 function onSearchInput(event: Event) {
   searchActive.value = true;
-  mail.setSearchText((event.target as HTMLInputElement).value);
-  suggestOpen.value = ((event.target as HTMLInputElement).value ?? "").trim().length > 0;
+  const input = event.target as HTMLInputElement;
+  mail.setSearchText(input.value);
+  suggestOpen.value = (input.value ?? "").trim().length > 0;
   suggestIndex.value = -1;
+  syncSearchScroll();
+}
+
+const searchBackdrop = ref<HTMLElement | null>(null);
+const SEARCH_OP_RE =
+  /((?:^|\s)-?(?:from|to|cc|bcc|subject|participant|has|is|in|tag|before|after):)/gi;
+
+const searchTokens = computed<Array<{ text: string; op: boolean }>>(() => {
+  const text = mail.searchText;
+  if (!text) return [];
+  const tokens: Array<{ text: string; op: boolean }> = [];
+  let last = 0;
+  for (const match of text.matchAll(SEARCH_OP_RE)) {
+    const raw = match[0];
+    const start = match.index ?? 0;
+    const leadWs = raw.match(/^\s+/)?.[0] ?? "";
+    const opStart = start + leadWs.length;
+    if (opStart > last) {
+      tokens.push({ text: text.slice(last, opStart), op: false });
+    }
+    tokens.push({ text: text.slice(opStart, start + raw.length), op: true });
+    last = start + raw.length;
+  }
+  if (last < text.length) {
+    tokens.push({ text: text.slice(last), op: false });
+  }
+  return tokens;
+});
+
+function syncSearchScroll() {
+  if (searchBackdrop.value && searchInput.value) {
+    searchBackdrop.value.scrollLeft = searchInput.value.scrollLeft;
+  }
 }
 
 function onFocusSearchField() {
   searchActive.value = true;
-  if (mail.searchText.trim()) {
+  if (mail.searchText.trim() || searches.recentQueries.length > 0 || searches.sorted.length > 0) {
     suggestOpen.value = true;
     suggestIndex.value = -1;
   }
@@ -409,7 +458,7 @@ function toggleBodySearchFromMenu(event: Event) {
 </script>
 
 <template>
-  <header class="relative z-20" role="banner">
+  <header class="relative z-40" role="banner">
     <!-- P4 item 15 (B8): the slim reader app bar (phone reader only) —
          Back · truncated subject · the existing reader ⋯ overflow lives in
          the sheet, so this bar stays a pure navigation chrome. -->
@@ -564,9 +613,32 @@ function toggleBodySearchFromMenu(event: Event) {
       <!-- the wordmark block occupies the rail's width at lg+ (--rail-width),
            so the header and the shell's left column share one vertical
            rule. Hidden on phones: the row there is menu + search + gear. -->
-      <div class="hidden flex-none items-center gap-2.5 md:flex lg:w-[var(--rail-width)]" aria-hidden="true">
-        <LogoMark :size="26" />
-        <span class="text-[16px] font-bold tracking-tight">Letterfold</span>
+      <div class="hidden flex-none items-center gap-2 md:flex lg:w-[var(--rail-width)]">
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm btn-circle hidden flex-none text-base-content/70 lg:inline-flex"
+          :aria-label="settings.railCollapsed ? 'Show sidebar' : 'Hide sidebar'"
+          :title="settings.railCollapsed ? 'Show sidebar' : 'Hide sidebar'"
+          :aria-pressed="settings.railCollapsed"
+          @click="settings.toggleRailCollapsed()"
+        >
+          <IconGlyph name="menu" :size="16" />
+        </button>
+        <div class="flex items-center gap-2.5" aria-hidden="true">
+          <LogoMark :size="26" />
+          <span class="text-[16px] font-bold leading-none tracking-tight">Letterfold</span>
+        </div>
+        <button
+          v-if="settings.railCollapsed && compose.entryVisible"
+          type="button"
+          class="btn btn-primary btn-sm ml-auto hidden h-8 gap-1.5 px-3 lg:inline-flex"
+          title="Compose (C)"
+          aria-label="Compose — new message"
+          @click="compose.openNew()"
+        >
+          <IconGlyph name="compose" :size="14" />
+          <span>Compose</span>
+        </button>
       </div>
 
       <!-- Compose carries no header button any more (2026-12-10): the
@@ -590,22 +662,43 @@ function toggleBodySearchFromMenu(event: Event) {
             :size="16"
             class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-base-content/55"
           />
-          <input
-            id="letterfold-search"
-            ref="searchInput"
-            type="search"
-            class="search-input grow min-w-0 bg-transparent pl-8 pr-1 text-[14px]"
-            placeholder="Search mail"
-            aria-label="Search mail"
-            role="combobox"
-            aria-autocomplete="list"
-            :aria-expanded="searchActive && suggestOpen && suggestions.length > 0"
-            :value="mail.searchText"
-            @input="onSearchInput($event)"
-            @focus="onFocusSearchField()"
-            @blur="onBlurSearchField"
-            @keydown="onSearchKeydown"
-          />
+          <div class="relative flex h-full min-w-0 flex-1 items-center overflow-hidden">
+            <div
+              v-if="mail.searchText"
+              ref="searchBackdrop"
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre pl-8 pr-1 text-[14px]"
+            >
+              <template v-for="(tok, idx) in searchTokens" :key="idx">
+                <span
+                  v-if="tok.op"
+                  class="rounded-[3px] bg-primary/15 text-primary shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-primary)_22%,transparent)]"
+                >{{ tok.text }}</span>
+                <span v-else class="text-base-content">{{ tok.text }}</span>
+              </template>
+            </div>
+            <input
+              id="letterfold-search"
+              ref="searchInput"
+              type="search"
+              spellcheck="false"
+              autocomplete="off"
+              class="search-input relative z-[1] h-full w-full min-w-0 bg-transparent pl-8 pr-1 text-[14px] caret-base-content placeholder:text-base-content/65"
+              :class="mail.searchText ? 'text-transparent selection:bg-primary/20' : 'text-base-content'"
+              placeholder="Search mail"
+              aria-label="Search mail"
+              role="combobox"
+              aria-autocomplete="list"
+              :aria-expanded="searchActive && suggestOpen && suggestions.length > 0"
+              :value="mail.searchText"
+              @input="onSearchInput($event)"
+              @scroll="syncSearchScroll"
+              @keyup="syncSearchScroll"
+              @focus="onFocusSearchField()"
+              @blur="onBlurSearchField"
+              @keydown="onSearchKeydown"
+            />
+          </div>
           <!-- the trailing cluster, INSIDE the field: keep-search (only
                with a query), operator help (md+), the phone body-search
                overflow (only with a query), clear — or the palette
@@ -674,7 +767,7 @@ function toggleBodySearchFromMenu(event: Event) {
               class="flex-none text-base-content/55"
             />
             <span class="min-w-0 flex-1 truncate">{{ suggestion.label }}</span>
-            <span class="agate max-w-[16ch] flex-none truncate text-base-content/65">{{ suggestion.detail }}</span>
+            <span class="agate max-w-[40ch] flex-none truncate text-base-content/65">{{ suggestion.detail }}</span>
           </button>
         </div>
       </div>

@@ -30,22 +30,135 @@ export function deltaSearchArgs(sinceMs) {
   };
 }
 
+const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
 /**
- * The subscription record for the store: preserve the rich flag, drop
- * everything else unknown (same shape push.js persisted before — records
- * without `rich` keep count-only payloads; re-subscribing refreshes it).
- * @param {any} body a validated PushSubscription JSON (+ optional rich)
+ * Validate a quiet-hours window (`{ start: "HH:MM", end: "HH:MM", timeZone?: string }`).
+ * Returns a normalized object or undefined when invalid / equal start & end.
+ * @param {any} qh
+ * @returns {{start: string, end: string, timeZone?: string} | undefined}
+ */
+export function normalizeQuietHours(qh) {
+  if (!qh || typeof qh !== 'object') return undefined;
+  const start = typeof qh.start === 'string' ? qh.start.trim() : '';
+  const end = typeof qh.end === 'string' ? qh.end.trim() : '';
+  if (!HHMM_RE.test(start) || !HHMM_RE.test(end) || start === end) return undefined;
+  /** @type {{start: string, end: string, timeZone?: string}} */
+  const out = { start, end };
+  if (typeof qh.timeZone === 'string' && qh.timeZone.trim()) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: qh.timeZone.trim() }).format(0);
+      out.timeZone = qh.timeZone.trim();
+    } catch {
+      /* invalid IANA zone — fall back to UTC */
+    }
+  }
+  return out;
+}
+
+/**
+ * Whether `now` falls inside `quietHours` (supports overnight ranges like 22:00–07:00
+ * and daytime ranges like 13:00–15:00). Pure and dependency-free.
+ * @param {{start: string, end: string, timeZone?: string} | undefined} quietHours
+ * @param {Date} [now]
+ * @returns {boolean}
+ */
+export function isInQuietHours(quietHours, now = new Date()) {
+  if (!quietHours) return false;
+  const toMin = (hhmm) => {
+    const [h, m] = hhmm.split(':').map(Number);
+    return h * 60 + m;
+  };
+  const startMin = toMin(quietHours.start);
+  const endMin = toMin(quietHours.end);
+  if (startMin === endMin) return false;
+  let curMin;
+  if (quietHours.timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: quietHours.timeZone,
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(now);
+      const h = Number(parts.find((p) => p.type === 'hour')?.value ?? 0);
+      const m = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
+      curMin = h * 60 + m;
+    } catch {
+      curMin = now.getUTCHours() * 60 + now.getUTCMinutes();
+    }
+  } else {
+    curMin = now.getUTCHours() * 60 + now.getUTCMinutes();
+  }
+  return startMin < endMin
+    ? curMin >= startMin && curMin < endMin
+    : curMin >= startMin || curMin < endMin;
+}
+
+/**
+ * The subscription record for the store: preserve `rich`, `quietHours`, and
+ * `accountIds`, drop everything else unknown.
+ * @param {any} body a validated PushSubscription JSON (+ optional prefs)
  * @param {string} addedAt ISO timestamp
- * @returns {{endpoint: string, keys: {p256dh: string, auth: string}, addedAt: string, rich?: boolean}}
+ * @returns {{endpoint: string, keys: {p256dh: string, auth: string}, addedAt: string, rich?: boolean, quietHours?: {start: string, end: string, timeZone?: string}, accountIds?: string[]}}
  */
 export function subscriptionRecord(body, addedAt) {
+  /** @type {{endpoint: string, keys: {p256dh: string, auth: string}, addedAt: string, rich?: boolean, quietHours?: {start: string, end: string, timeZone?: string}, accountIds?: string[]}} */
   const record = {
     endpoint: body.endpoint,
     keys: { p256dh: body.keys.p256dh, auth: body.keys.auth },
     addedAt,
   };
   if (body.rich === true) record.rich = true;
+  const qh = normalizeQuietHours(body.quietHours);
+  if (qh) record.quietHours = qh;
+  if (Array.isArray(body.accountIds)) {
+    const clean = [
+      ...new Set(
+        body.accountIds
+          .filter((id) => typeof id === 'string')
+          .map((id) => id.trim())
+          .filter(Boolean),
+      ),
+    ];
+    if (clean.length > 0) record.accountIds = clean;
+  }
   return record;
+}
+
+/**
+ * Whether a stored subscription should receive this push notification.
+ * Test notifications always deliver (bypass quiet hours & account filters).
+ * @param {{quietHours?: {start: string, end: string, timeZone?: string}, accountIds?: string[]}} sub
+ * @param {{test?: boolean, changedAccountIds?: string[], now?: Date}} [opts]
+ * @returns {boolean}
+ */
+export function shouldDeliverPush(sub, opts = {}) {
+  if (opts.test) return true;
+  if (isInQuietHours(sub?.quietHours, opts.now)) return false;
+  if (
+    Array.isArray(sub?.accountIds) &&
+    sub.accountIds.length > 0 &&
+    Array.isArray(opts.changedAccountIds) &&
+    opts.changedAccountIds.length > 0
+  ) {
+    const allowed = new Set(sub.accountIds);
+    if (!opts.changedAccountIds.some((id) => allowed.has(id))) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether ANY stored subscription filters by accountIds — used alongside
+ * anyRichSubscriptions so the poll knows to run the cheap delta read.
+ * @param {Array<{accountIds?: string[]}>} list
+ * @returns {boolean}
+ */
+export function anyAccountFilteredSubscriptions(list) {
+  return (
+    Array.isArray(list) &&
+    list.some((sub) => Array.isArray(sub?.accountIds) && sub.accountIds.length > 0)
+  );
 }
 
 /**

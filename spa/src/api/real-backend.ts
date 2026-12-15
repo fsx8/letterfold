@@ -375,16 +375,24 @@ function mapAuthentication(
 
 function mapAttachments(raw: unknown): AttachmentInfo[] {
   if (!Array.isArray(raw)) return [];
-  return raw
-    .filter(
-      (a): a is Record<string, unknown> => typeof a === "object" && a !== null,
-    )
-    .map((a) => ({
-      name: str(a.name ?? a.fileName ?? a.filename, "attachment"),
-      size: typeof a.size === "number" && a.size > 0 ? a.size : undefined,
-      contentType: str(a.contentType ?? a.mimeType) || undefined,
-      part: str(a.part) || undefined,
-    }));
+  return (
+    raw
+      .filter(
+        (a): a is Record<string, unknown> =>
+          typeof a === "object" && a !== null,
+      )
+      // commonpost v0.29.0 marks inline (pasted/cid) parts isInline: true —
+      // they belong to the body, not the downloadable attachment list, so
+      // they must not show up as attachments, join Save-all, or duplicate
+      // on forward. isInline false/omitted (older add-ons) keeps the entry.
+      .filter((a) => a.isInline !== true)
+      .map((a) => ({
+        name: str(a.name ?? a.fileName ?? a.filename, "attachment"),
+        size: typeof a.size === "number" && a.size > 0 ? a.size : undefined,
+        contentType: str(a.contentType ?? a.mimeType) || undefined,
+        part: str(a.part) || undefined,
+      }))
+  );
 }
 
 /**
@@ -636,7 +644,7 @@ export function dateRangeToArgs(
     const start = new Date(now);
     start.setHours(0, 0, 0, 0);
     const end = new Date(now);
-    end.setHours(23, 59, 59, 999);
+    end.setHours(24, 0, 0, 0);
     return {
       startDate: floorToHour(start.toISOString()),
       endDate: floorToHour(end.toISOString()),
@@ -967,7 +975,8 @@ export function draftCallArgs(
   const cc = recipientsHeader(fields.cc);
   const bcc = recipientsHeader(fields.bcc);
   const attachments = fields.attachments ?? [];
-  const replacingAttachments = Boolean(draftId) && attachments.length > 0;
+  const replacingAttachments =
+    Boolean(draftId) && fields.attachments !== undefined;
   return {
     ...(to !== undefined ? { to } : {}),
     ...(cc !== undefined ? { cc } : {}),
@@ -1033,7 +1042,7 @@ export function sendCallArgs(fields: SendFields): Record<string, unknown> {
     ...(bcc ? { bcc } : {}),
     subject: fields.subject,
     body: fields.body,
-    isHtml: true,
+    isHtml: fields.isHtml ?? true,
     skipReview: true,
     ...(fields.attachments?.length
       ? {
@@ -1350,36 +1359,56 @@ export function createRealBackend(): MailBackend {
             userVisibleOnly: true,
             applicationServerKey: urlBase64ToUint8Array(key),
           }));
-        // WP 4.3: the opt-in rich flag rides the subscribe POST — the
-        // sidecar stores it on the record (re-subscribing refreshes it).
-        const rich = useSettingsStore().richPush;
+        // WP 4.3 + push prefs: rich, quietHours, accountIds ride the subscribe POST.
+        const prefs = useSettingsStore().pushPrefs;
         const response = await fetch("/push/subscribe", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...subscription.toJSON(), rich }),
+          body: JSON.stringify({ ...subscription.toJSON(), ...prefs }),
         });
-        if (!response.ok) return "error";
+        if (!response.ok || isAccessLoginResponse(response)) return "error";
         return "subscribed";
       } catch {
         return "error";
       }
     },
 
-    /** WP 4.3: refresh the stored record's rich flag by re-POSTing the
-     *  existing subscription (the record rewrite is the refresh). */
-    async setRich(rich: boolean) {
+    /** Refresh all push preferences on the stored subscription record. */
+    async updatePreferences(prefs) {
       try {
         const registration = await navigator.serviceWorker.getRegistration();
         const subscription = await registration?.pushManager.getSubscription();
-        if (!subscription) return false; // nothing stored — enable() posts the flag
+        if (!subscription) return false;
         const response = await fetch("/push/subscribe", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...subscription.toJSON(), rich }),
+          body: JSON.stringify({ ...subscription.toJSON(), ...prefs }),
         });
-        return response.ok;
+        return response.ok && !isAccessLoginResponse(response);
       } catch {
         return false;
+      }
+    },
+
+    /** WP 4.3: refresh the stored record's rich flag without clobbering other prefs. */
+    async setRich(rich: boolean) {
+      return push.updatePreferences!({ ...useSettingsStore().pushPrefs, rich });
+    },
+
+    /** Trigger a test push notification via POST /push/test. */
+    async sendTest() {
+      try {
+        const response = await fetch("/push/test", { method: "POST" });
+        if (!response.ok || isAccessLoginResponse(response))
+          return { ok: false };
+        const data = (await response.json()) as {
+          ok?: boolean;
+          sent?: number;
+          skipped?: string;
+        };
+        return { ok: Boolean(data.ok), sent: data.sent, skipped: data.skipped };
+      } catch {
+        return { ok: false };
       }
     },
 
@@ -1509,6 +1538,16 @@ export function createRealBackend(): MailBackend {
       if (!payload.ok) {
         throw new BackendError(
           str(payload.error) || "The bootstrap call failed on the sidecar.",
+        );
+      }
+      if (payload.stale === true) {
+        const { useConnectionStore } = await import("../stores/connection");
+        useConnectionStore().noteStaleRead(
+          typeof payload.dataAsOf === "string"
+            ? payload.dataAsOf
+            : typeof payload.generatedAt === "string"
+              ? payload.generatedAt
+              : undefined,
         );
       }
       const list = (value: unknown): Record<string, unknown>[] =>
@@ -1708,11 +1747,23 @@ export function createRealBackend(): MailBackend {
       outer: for (const [folderPath, ids] of groupByFolder(items)) {
         for (let i = 0; i < ids.length; i += UPDATE_CHUNK) {
           const chunk = ids.slice(i, i + UPDATE_CHUNK);
-          const data = await call<Record<string, unknown>>("updateMessage", {
-            folderPath,
-            messageIds: chunk,
-            ...patchArgs,
-          });
+          let data: Record<string, unknown>;
+          try {
+            data = await call<Record<string, unknown>>("updateMessage", {
+              folderPath,
+              messageIds: chunk,
+              ...patchArgs,
+            });
+          } catch (cause) {
+            if (appliedIds.length > 0) {
+              const message =
+                cause instanceof Error
+                  ? cause.message
+                  : `The update of ${chunk.length} message(s) failed.`;
+              throw new PartialUpdateError(message, appliedIds);
+            }
+            throw cause;
+          }
           if (bool(data.success)) {
             updated += num(data.updated);
             if (Array.isArray(data.notFound)) {
@@ -1729,8 +1780,14 @@ export function createRealBackend(): MailBackend {
             }
           } else {
             failure = new BackendError(
-              str(data.error) ||
-                `The update of ${chunk.length} message(s) failed.`,
+              // commonpost v0.29.0: a bulk change above the add-on's
+              // confirmBulkMessageChanges threshold parks here until the
+              // user approves the dialog in Thunderbird — say so plainly
+              // instead of the generic failure line.
+              data.status === "pending_user_confirmation"
+                ? "Waiting for bulk-action confirmation in Thunderbird — approve the dialog there and refresh."
+                : str(data.error) ||
+                    `The update of ${chunk.length} message(s) failed.`,
             );
             break outer;
           }
@@ -1944,9 +2001,7 @@ export function createRealBackend(): MailBackend {
         const names = (payload.data?.tools ?? [])
           .map((t) => (typeof t?.name === "string" ? t.name : ""))
           .filter(Boolean);
-        return ["saveDraft", "replyToMessage", "forwardMessage"].every((name) =>
-          names.includes(name),
-        );
+        return names.includes("saveDraft");
       } catch {
         return false;
       }

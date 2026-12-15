@@ -25,19 +25,20 @@
  */
 
 const RELOAD_GUARD_KEY = "letterfold.sw.reloaded";
+const RELOAD_COOLDOWN_MS = 30_000;
 const UPDATE_CHECK_MIN_INTERVAL_MS = 60_000;
 
 /**
- * Reload exactly once per tab session when a new worker takes control.
- * The guard makes an update loop impossible even if several workers
- * activate back-to-back: the first takeover reloads; after the reload the
- * new worker is already controlling, so no further takeover fires, and
- * any later one is suppressed until the session ends.
+ * Reload when a new worker takes control, guarded by a short timestamp
+ * cooldown so back-to-back activations can never loop while long-lived PWA
+ * sessions still pick up future updates days later.
  */
 function guardedReload(): void {
   try {
-    if (sessionStorage.getItem(RELOAD_GUARD_KEY) === "1") return;
-    sessionStorage.setItem(RELOAD_GUARD_KEY, "1");
+    const prev = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) ?? "0");
+    const now = Date.now();
+    if (Number.isFinite(prev) && now - prev < RELOAD_COOLDOWN_MS) return;
+    sessionStorage.setItem(RELOAD_GUARD_KEY, String(now));
   } catch {
     // sessionStorage unavailable (private mode, storage quota): the
     // reload stays one-shot per controllerchange event regardless.

@@ -6,8 +6,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { getBackend } from "../api";
 import type { Folder } from "../api/types";
+import AccountIcon from "./AccountIcon.vue";
 import AgendaWidget from "./AgendaWidget.vue";
-import InitialAvatar from "./ui/InitialAvatar.vue";
 import SectionHeading from "./ui/SectionHeading.vue";
 import IconGlyph, { type IconName } from "./IconGlyph.vue";
 import { groupCount } from "../composables/format";
@@ -465,7 +465,7 @@ function pressCancel() {
           data-testid="account-row"
           @click="selectAccount(account.id)"
         >
-          <InitialAvatar :name="settings.accountLabel(account)" :hue="settings.accountHue(account)" size="xs" />
+          <AccountIcon :account="account" :size="22" />
           <span class="flex-1 truncate">{{ settings.accountLabel(account) }}</span>
           <!-- unread only (2026-12-10): no total · unread pairs -->
           <span
@@ -490,7 +490,7 @@ function pressCancel() {
         <SectionHeading tag="h2" class="pointer-events-none flex-1 py-1 pr-8">Folders</SectionHeading>
         <button
           type="button"
-          class="absolute inset-0 hidden items-center gap-1 rounded-field px-2 text-left transition-colors hover:bg-base-300/40 lg:flex"
+          class="absolute inset-0 hidden items-center justify-end gap-1 rounded-field px-1.5 text-left transition-colors hover:bg-base-300/40 lg:flex"
           :aria-expanded="!sectionCollapsed('folders')"
           aria-controls="rail-folders-body"
           :aria-label="sectionCollapsed('folders') ? 'Show folders section' : 'Hide folders section'"
@@ -516,6 +516,7 @@ function pressCancel() {
         :key="folder.path"
         class="group/folder flex w-full items-center rounded-[var(--radius-button)] pr-0.5 transition-colors"
         :class="accounts.scopeFolder === folder.path ? 'bg-primary/10' : ''"
+        :style="folder.depth > 0 ? { paddingLeft: `${Math.min(folder.depth, 4) * 14}px` } : undefined"
       >
         <!-- collapse chevron (parents only) -->
         <button
@@ -644,10 +645,10 @@ function pressCancel() {
            Item A: opt-in via Settings → Appearance → Rail (default OFF). -->
       <div v-if="railVirtualVisible && (accounts.savedSearches.length || canCreateSavedSearch)" class="mb-2 mt-1 flex-none px-[var(--inset)] pt-3">
       <div class="relative">
-        <SectionHeading class="pointer-events-none flex-1 py-1 pl-2 pr-9">Virtual folders</SectionHeading>
+        <SectionHeading class="pointer-events-none flex-1 py-1 pr-14">Virtual folders</SectionHeading>
         <button
           type="button"
-          class="absolute inset-0 z-10 flex items-center gap-1 rounded-field px-2 text-left transition-colors hover:bg-base-300/40"
+          class="absolute inset-0 z-10 flex items-center justify-end gap-1 rounded-field pr-7 text-left transition-colors hover:bg-base-300/40"
           :aria-expanded="!sectionCollapsed('virtual')"
           aria-controls="rail-virtual-body"
           :aria-label="sectionCollapsed('virtual') ? 'Show virtual folders section' : 'Hide virtual folders section'"
@@ -744,10 +745,10 @@ function pressCancel() {
          stays visible by default. -->
     <div v-if="searches.sorted.length" class="mt-1 flex-none px-[var(--inset)] pt-3">
       <div class="relative">
-        <SectionHeading class="pointer-events-none flex-1 py-1 pl-2 pr-8">Searches</SectionHeading>
+        <SectionHeading class="pointer-events-none flex-1 py-1 pr-8">Searches</SectionHeading>
         <button
           type="button"
-          class="absolute inset-0 flex items-center gap-1 rounded-field px-2 text-left transition-colors hover:bg-base-300/40"
+          class="absolute inset-0 flex items-center justify-end gap-1 rounded-field px-1.5 text-left transition-colors hover:bg-base-300/40"
           :aria-expanded="!sectionCollapsed('searches')"
           aria-controls="rail-searches-body"
           :aria-label="sectionCollapsed('searches') ? 'Show searches section' : 'Hide searches section'"

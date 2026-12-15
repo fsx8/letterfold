@@ -490,7 +490,16 @@ input[type="search"]::-webkit-search-cancel-button {
 /* desktop (≥1024): the full three-pane register */
 @media (min-width: 1024px) {
   .app-shell {
-    grid-template-columns: 264px minmax(360px, 420px) minmax(0, 1fr);
+    grid-template-columns: var(--rail-width) var(
+        --list-width,
+        minmax(360px, 420px)
+      ) minmax(0, 1fr);
+  }
+  .app-shell[data-rail-collapsed="true"] {
+    grid-template-columns: var(--list-width, minmax(360px, 420px)) minmax(
+        0,
+        1fr
+      );
   }
 }
 

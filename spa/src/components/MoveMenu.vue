@@ -21,12 +21,17 @@ import { useUiStore } from "../stores/ui";
  * entries' current folder is a no-op.
  */
 
-const props = defineProps<{
-  /** The entries being filed. */
-  items: MessageRef[];
-  label?: string;
-  disabled?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    /** The entries being filed. */
+    items: MessageRef[];
+    label?: string;
+    disabled?: boolean;
+    /** Whether the `m` keyboard shortcut may open this instance (false for thread-row menus). */
+    shortcutTarget?: boolean;
+  }>(),
+  { shortcutTarget: true },
+);
 
 const accounts = useAccountsStore();
 const mail = useMailStore();
@@ -36,6 +41,9 @@ const root = ref<HTMLDetailsElement | null>(null);
 const creatingUnder = ref<string | null>(null);
 const creatingUnderName = ref("");
 const newFolderInput = ref<HTMLInputElement | null>(null);
+function setNewFolderInput(el: unknown) {
+  newFolderInput.value = el instanceof HTMLInputElement ? el : null;
+}
 
 /** Folders can change server-side between panel openings (other clients,
  *  Thunderbird itself, API tests) — refetch when the panel opens so the
@@ -123,10 +131,12 @@ const instanceContext = props.items.length > 1 || props.label === "Move to" ? "b
 watch(
   () => ui.moveMenuRequest,
   () => {
+    if (!props.shortcutTarget) return;
     const activeContext = mail.selectMode && mail.checkedCount > 0 ? "batch" : "reader";
     if (instanceContext !== activeContext) return;
     if (props.disabled || props.items.length === 0) return;
-    root.value?.setAttribute("open", "");
+    if (!root.value || root.value.offsetParent === null) return;
+    root.value.setAttribute("open", "");
   },
 );
 </script>
@@ -176,6 +186,41 @@ watch(
               @click.prevent="creatingUnder === group.rootPath ? cancelCreate() : openCreateUnder(group.rootPath)"
             >
               <IconGlyph name="folder-plus" :size="13" />
+            </button>
+          </div>
+
+          <!-- inline create at account root -->
+          <div
+            v-if="group.rootPath && creatingUnder === group.rootPath"
+            class="mx-1 my-1 flex items-center gap-1 rounded-field border border-primary/40 bg-primary/5 px-1.5 py-1"
+          >
+            <IconGlyph name="folder-plus" :size="13" class="text-primary" />
+            <input
+              :ref="setNewFolderInput"
+              v-model="creatingUnderName"
+              type="text"
+              class="input input-ghost input-xs h-6 min-h-6 w-full px-1 text-[12.5px]"
+              :placeholder="`Name — under ${group.label}`"
+              aria-label="New folder name"
+              @keydown.enter.prevent="submitCreate"
+              @keydown.escape.prevent="cancelCreate"
+            />
+            <button
+              type="button"
+              class="btn btn-primary btn-xs btn-circle"
+              :disabled="!creatingUnderName.trim()"
+              aria-label="Create folder"
+              @click.prevent="submitCreate"
+            >
+              <IconGlyph name="check" :size="11" />
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs btn-circle"
+              aria-label="Cancel folder creation"
+              @click.prevent="cancelCreate"
+            >
+              <IconGlyph name="close" :size="11" />
             </button>
           </div>
 

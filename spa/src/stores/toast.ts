@@ -81,11 +81,16 @@ export const useToastStore = defineStore("toast", {
     /** Confirm with a reversal affordance (WP 4.4: "Filed under X · Undo").
      *  P5 item 18: the latest action slip's runner is remembered so the `z`
      *  key can replay it while the slip lives. */
-    okWithAction(text: string, action: ToastAction) {
-      this.push({ kind: "ok", text, action });
+    okWithAction(text: string, action: ToastAction): number {
+      const id = this.push({ kind: "ok", text, action });
       useUiStore().rememberUndo(action.run);
+      return id;
     },
-    push(partial: { kind: Toast["kind"]; text: string; action?: ToastAction }) {
+    push(partial: {
+      kind: Toast["kind"];
+      text: string;
+      action?: ToastAction;
+    }): number {
       const toast: Toast = { id: this.nextId++, ...partial };
       // A toast born DURING a pause freezes its deadline at the pause
       // moment: resume() shifts it by the pause length, so it still gets
@@ -112,14 +117,22 @@ export const useToastStore = defineStore("toast", {
         // still correct, only the shortcut is gone.
         this.dismiss(this.items[0]!.id);
       }
-      // NO setTimeout here (review fix, Greptile P1 + CodeRabbit): a fixed
-      // lifetime timer ignores pause() — while an overlay owns the
-      // interaction it still fired dismiss() at the original instant, so a
-      // paused Undo slip vanished behind the user's back. The expiresAt +
-      // ticker mechanism above owns expiry alone.
+      return toast.id;
     },
     dismiss(id: number) {
+      const removed = this.items.find((t) => t.id === id);
       this.items = this.items.filter((t) => t.id !== id);
+      if (removed?.action) {
+        const ui = useUiStore();
+        if (ui.lastUndoRun === removed.action.run) {
+          const fallback = [...this.items].reverse().find((t) => t.action);
+          ui.rememberUndo(fallback?.action?.run ?? null);
+        }
+      }
+      if (this.items.length === 0 && ticker) {
+        clearInterval(ticker);
+        ticker = null;
+      }
     },
   },
 });

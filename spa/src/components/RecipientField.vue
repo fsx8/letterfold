@@ -82,6 +82,7 @@ function onKeydown(event: KeyboardEvent) {
     }
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       suggestOpen.value = false;
       return;
     }

@@ -170,9 +170,9 @@ watch(
     }
     // Keyboard-driven walks carry focus with the selection (the w1 pin:
     // focus follows selection). Pointer clicks keep their own focus.
-    if (!keyboardStep) return;
+    if (!keyboardStep || !mail.selectedId) return;
     await nextTick();
-    const row = scrollRef.value?.querySelector(`[data-row-id="${mail.selectedId}"]`);
+    const row = scrollRef.value?.querySelector(`[data-row-id="${CSS.escape(mail.selectedId)}"]`);
     (row as HTMLElement | null)?.focus({ preventScroll: true });
   },
 );
@@ -572,10 +572,58 @@ function batchRead() {
 function batchFlag() {
   void mail.setFlagged(mail.checkedItems, !allCheckedFlagged.value);
 }
+
+/** Desktop split-pane resizer: drag the right edge of the list panel to
+ *  resize (double-click resets to default width). */
+function startListResize(event: PointerEvent) {
+  if (event.button !== 0) return;
+  const handle = event.currentTarget as HTMLElement;
+  const section = handle.parentElement;
+  const shell = section?.closest<HTMLElement>(".app-shell");
+  if (!section || !shell) return;
+  const startX = event.clientX;
+  const startWidth = section.getBoundingClientRect().width;
+  const maxWidth = Math.min(620, Math.max(320, window.innerWidth - 520));
+  let latestWidth = Math.round(startWidth);
+  handle.setPointerCapture?.(event.pointerId);
+  document.body.style.cursor = "col-resize";
+  document.body.style.userSelect = "none";
+  const onMove = (e: PointerEvent) => {
+    latestWidth = Math.min(maxWidth, Math.max(280, Math.round(startWidth + (e.clientX - startX))));
+    shell.style.setProperty("--list-width", `${latestWidth}px`);
+  };
+  const finish = () => {
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", finish);
+    window.removeEventListener("pointercancel", finish);
+    settings.setListWidth(latestWidth);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", finish);
+  window.addEventListener("pointercancel", finish);
+}
 </script>
 
 <template>
-  <section class="flex min-h-0 flex-1 flex-col" aria-label="Message list">
+  <section class="relative flex min-h-0 flex-1 flex-col" aria-label="Message list">
+    <!-- Desktop split-pane resize handle (double-click to reset) -->
+    <div
+      class="absolute inset-y-0 right-0 z-20 hidden w-1.5 cursor-col-resize transition-colors hover:bg-primary/25 active:bg-primary/40 focus-visible:bg-primary/40 lg:block"
+      role="separator"
+      tabindex="0"
+      aria-orientation="vertical"
+      aria-label="Resize message list"
+      :aria-valuemin="280"
+      :aria-valuemax="620"
+      :aria-valuenow="settings.listWidth ?? 390"
+      title="Drag to resize · Double-click to reset"
+      @pointerdown.prevent="startListResize"
+      @dblclick="settings.setListWidth(null)"
+      @keydown.left.prevent="settings.setListWidth((settings.listWidth ?? 390) - 20)"
+      @keydown.right.prevent="settings.setListWidth((settings.listWidth ?? 390) + 20)"
+    />
     <!-- page head: scope, tally, filters — or the batch bar in select mode.
          Wraps when the pane runs narrow so no control (Done!) ever leaves
          the pane — leaving selection mode must work on a phone. -->
@@ -1141,7 +1189,7 @@ function batchFlag() {
            passes so later scope switches never re-animate. -->
       <div
         v-else
-        class="relative w-full"
+        class="relative mb-20 w-full md:mb-0"
         :class="bootStagger ? 'boot-stagger' : ''"
         :style="{ height: `${totalHeight}px` }"
         :data-density="settings.density"
@@ -1175,7 +1223,7 @@ function batchFlag() {
         </div>
         <div
           v-for="item in virtualItems"
-          :key="item.index"
+          :key="String(item.key)"
           :data-index="item.index"
           :ref="(el) => virtualizer.measureElement(el as Element | null)"
           class="absolute left-0 top-0 w-full"

@@ -90,6 +90,7 @@ const settingsSections = computed(() =>
   [
     { id: "settings-appearance", label: "Appearance" },
     { id: "settings-reading", label: "Reading & mail" },
+    { id: "settings-notifications", label: "Notifications" },
     { id: "settings-search", label: "Search" },
     { id: "settings-privacy", label: "Privacy" },
     { id: "settings-rules", label: "Incoming rules" },
@@ -241,6 +242,8 @@ const {
   health,
   checking: healthChecking,
   checkedAt: healthCheckedAt,
+  addonUpdate,
+  dismissAddonUpdate,
   checkHealth: probeHealth,
 } = useConnectionHealth();
 
@@ -265,7 +268,7 @@ const diagnosticsSummary = computed(() => {
   if (connection.sessionExpired) return "Session expired — sign in again from a new tab";
   if (healthChecking.value) return "Checking the connection…";
   if (health.value === null) return "Not checked yet";
-  const ok = health.value.commonpost?.reachable ?? false;
+  const ok = Boolean(health.value.commonpost?.reachable) && health.value.bridge?.status !== "down";
   return ok ? `Connection healthy — checked ${healthAge.value}` : `Connection problem — checked ${healthAge.value}`;
 });
 
@@ -328,9 +331,113 @@ const scopeModes: Array<{ value: SearchScope; label: string; hint: string }> = [
   { value: "folder", label: "Current folder", hint: "The folder the rail shows (All mail when none)" },
 ];
 
-/* ---- WP 4.3: the push enrichment opt-in (a push-capable backend only) ---- */
+/* ---- Push notifications (on/off, test, content, quiet hours, accounts) ---- */
 
-const canRichPush = getBackend().push !== undefined;
+const pushBackend = getBackend().push;
+const canRichPush = pushBackend !== undefined;
+const pushState = ref<"off" | "subscribed" | "denied" | "unsupported" | "unconfigured" | "busy">(
+  pushBackend ? "off" : "unsupported",
+);
+const pushTestBusy = ref(false);
+
+async function refreshPushState() {
+  if (!pushBackend) {
+    pushState.value = "unsupported";
+    return;
+  }
+  if (!pushBackend.isSupported()) {
+    pushState.value = "unsupported";
+    return;
+  }
+  const key = await pushBackend.getPublicKey();
+  if (!key) {
+    pushState.value = "unconfigured";
+    return;
+  }
+  pushState.value = await pushBackend.currentState();
+}
+
+void refreshPushState();
+
+async function toggleDevicePush() {
+  if (!pushBackend || pushState.value === "busy") return;
+  if (pushState.value === "subscribed") {
+    pushState.value = "busy";
+    await pushBackend.disable();
+    pushState.value = "off";
+    toast.ok("Push notifications turned off on this device");
+    return;
+  }
+  if (pushState.value !== "off") return;
+  pushState.value = "busy";
+  const result = await pushBackend.enable();
+  pushState.value = result === "subscribed" ? "subscribed" : result === "denied" ? "denied" : "off";
+  if (pushState.value === "subscribed") toast.ok("Push notifications enabled");
+  else if (pushState.value === "denied") toast.err("Browser blocked notifications for this site.");
+  else toast.err("Could not enable push notifications.");
+}
+
+async function sendTestPush() {
+  if (!pushBackend?.sendTest || pushTestBusy.value) return;
+  pushTestBusy.value = true;
+  try {
+    const res = await pushBackend.sendTest();
+    if (res.ok && (res.sent ?? 0) > 0) toast.ok("Test notification sent");
+    else toast.err(res.skipped ? `Test skipped: ${res.skipped}` : "Test notification failed.");
+  } finally {
+    pushTestBusy.value = false;
+  }
+}
+
+const pushStatusHint = computed(() => {
+  if (!pushBackend) return "Unavailable in demo mode — connect to a live sidecar to enable web push.";
+  switch (pushState.value) {
+    case "subscribed":
+      return "Enabled on this browser. New mail alerts arrive even when the tab is closed.";
+    case "denied":
+      return "Blocked in your browser's site settings — allow notifications there to enable.";
+    case "unsupported":
+      return "This browser does not support service-worker web push.";
+    case "unconfigured":
+      return "Web push is not configured on the sidecar (VAPID keys missing).";
+    case "busy":
+      return "Updating push subscription…";
+    default:
+      return "Off on this device. Turn on to receive browser notifications when new mail arrives.";
+  }
+});
+
+const localTimeZone = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+})();
+
+const pushAccountFilterMode = computed<"all" | "selected">(() =>
+  settings.pushAccountIds.length > 0 ? "selected" : "all",
+);
+
+function setPushAccountFilterMode(mode: "all" | "selected") {
+  if (mode === "all") {
+    settings.setPushAccountIds([]);
+    return;
+  }
+  const visible = accounts.visibleAccounts.map((a) => a.id);
+  settings.setPushAccountIds(visible.length > 0 ? visible : accounts.accounts.map((a) => a.id));
+}
+
+function togglePushAccount(accountId: string, checked: boolean) {
+  const current = new Set(settings.pushAccountIds);
+  if (checked) current.add(accountId);
+  else current.delete(accountId);
+  if (current.size === 0) {
+    toast.err("Keep at least one account selected, or turn push off.");
+    return;
+  }
+  settings.setPushAccountIds([...current]);
+}
 
 /** Hide one account client-side; guardrail refuses the last visible one. */
 function toggleAccountHidden(accountId: string, event: Event) {
@@ -453,14 +560,10 @@ const postureLine = computed(() => {
           </button>
         </nav>
         <div class="flex w-full min-w-0 max-w-[880px] flex-col">
-        <!-- Appearance — expanded like its siblings (P5 item 19, B7). -->
-        <div id="settings-appearance" class="card scroll-mt-4 border border-base-300 bg-base-100" data-testid="appearance-group">
-          <div class="card-body gap-1 p-4 md:p-5">
-            <div class="flex items-center gap-2">
-              <h3 class="card-title flex-1 text-[13px] font-semibold">Appearance</h3>
-            </div>
-          </div>
-          <div class="card-body gap-4 border-t border-base-300 p-4 md:p-5">
+        <!-- Appearance — flat section inside the outer Settings panel -->
+        <div id="settings-appearance" class="scroll-mt-4 space-y-5 pb-6" data-testid="appearance-group">
+          <h3 class="text-[15px] font-semibold">Appearance</h3>
+          <div class="space-y-4">
             <!-- theme -->
             <fieldset class="space-y-2">
               <legend class="text-[12.5px] font-medium">Theme</legend>
@@ -541,7 +644,7 @@ const postureLine = computed(() => {
             <fieldset class="space-y-2" data-testid="rail-group">
               <legend class="text-[12.5px] font-medium">Rail</legend>
               <label
-                class="flex cursor-pointer items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
+                class="flex cursor-pointer items-center justify-between gap-3 -mx-2 rounded-field px-2 py-2 transition-colors hover:bg-base-300/35"
               >
                 <span class="min-w-0">
                   <span class="block text-[12.5px] font-medium">Virtual folders in the rail</span>
@@ -557,7 +660,7 @@ const postureLine = computed(() => {
                 />
               </label>
               <label
-                class="flex cursor-pointer items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
+                class="flex cursor-pointer items-center justify-between gap-3 -mx-2 rounded-field px-2 py-2 transition-colors hover:bg-base-300/35"
               >
                 <span class="min-w-0">
                   <span class="block text-[12.5px] font-medium">Upcoming agenda in the rail</span>
@@ -579,7 +682,7 @@ const postureLine = computed(() => {
             <!-- WP 2.22: the PWA app-icon badge (feature-detected; the
                  control stays, the API quietly does nothing where absent) -->
             <label
-              class="flex cursor-pointer items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
+              class="flex cursor-pointer items-center justify-between gap-3 -mx-2 rounded-field px-2 py-2 transition-colors hover:bg-base-300/35"
             >
               <span class="min-w-0">
                 <span class="block text-[12.5px] font-medium">Unread badge on the app icon</span>
@@ -599,9 +702,9 @@ const postureLine = computed(() => {
 
         <!-- Reading & mail (item 6): the reader and the actions the
              register offers, one group. -->
-        <div id="settings-reading" class="card mt-4 scroll-mt-4 border border-base-300 bg-base-100">
-          <div class="card-body gap-4 p-4 md:p-5">
-            <h3 class="card-title text-[13px] font-semibold">Reading &amp; mail</h3>
+        <div id="settings-reading" class="mt-2 scroll-mt-4 border-t border-base-300/70 pt-6 pb-6">
+          <div class="space-y-4">
+            <h3 class="text-[15px] font-semibold">Reading &amp; mail</h3>
 
             <!-- WP 2.23: the reader's prose scale — the register never scales -->
             <fieldset class="space-y-2">
@@ -670,11 +773,41 @@ const postureLine = computed(() => {
 
             <hr class="border-base-300" />
 
+            <!-- Client-side Undo Send grace window -->
+            <fieldset class="space-y-2">
+              <legend class="text-[12.5px] font-medium">Undo send delay</legend>
+              <p class="agate">Hold outgoing messages briefly in the browser so you can cancel and keep editing.</p>
+              <div class="flex flex-wrap gap-2">
+                <label
+                  v-for="opt in ([{ value: 0, label: 'Off' }, { value: 5, label: '5 seconds' }, { value: 10, label: '10 seconds' }] as const)"
+                  :key="opt.value"
+                  class="flex cursor-pointer items-center gap-2 rounded-field border px-3 py-1.5 text-[12.5px] transition-colors"
+                  :class="
+                    settings.undoSendSeconds === opt.value
+                      ? 'border-base-300 bg-primary/10 font-medium'
+                      : 'border-base-300 hover:bg-base-300/50'
+                  "
+                >
+                  <input
+                    class="radio radio-primary radio-sm"
+                    type="radio"
+                    name="letterfold-undo-send"
+                    :value="opt.value"
+                    :checked="settings.undoSendSeconds === opt.value"
+                    @change="settings.setUndoSendSeconds(opt.value)"
+                  />
+                  <span>{{ opt.label }}</span>
+                </label>
+              </div>
+            </fieldset>
+
+            <hr class="border-base-300" />
+
             <fieldset class="space-y-2" :disabled="!mail.canOrganize">
               <legend class="sr-only">Organize actions</legend>
 
               <label
-                class="flex cursor-pointer items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
+                class="flex cursor-pointer items-center justify-between gap-3 -mx-2 rounded-field px-2 py-2 transition-colors hover:bg-base-300/35"
               >
                 <span class="min-w-0">
                   <span class="block text-[12.5px] font-medium">Mark as read on open</span>
@@ -690,7 +823,7 @@ const postureLine = computed(() => {
               </label>
 
               <label
-                class="flex cursor-pointer items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
+                class="flex cursor-pointer items-center justify-between gap-3 -mx-2 rounded-field px-2 py-2 transition-colors hover:bg-base-300/35"
               >
                 <span class="min-w-0">
                   <span class="block text-[12.5px] font-medium">Show move &amp; organize controls</span>
@@ -706,7 +839,7 @@ const postureLine = computed(() => {
               </label>
 
               <label
-                class="flex cursor-pointer items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
+                class="flex cursor-pointer items-center justify-between gap-3 -mx-2 rounded-field px-2 py-2 transition-colors hover:bg-base-300/35"
               >
                 <span class="min-w-0">
                   <span class="block text-[12.5px] font-medium">Drafts composer</span>
@@ -728,7 +861,7 @@ const postureLine = computed(() => {
               </label>
 
               <!-- P4 item 17: the phone swipe actions, per direction. -->
-              <div class="flex flex-wrap items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2">
+              <div class="flex flex-wrap items-center justify-between gap-3 -mx-2 rounded-field px-2 py-2">
                 <span class="min-w-0">
                   <span class="block text-[12.5px] font-medium">Swipe left (archive by default)</span>
                   <span class="agate block">The action a phone row's left swipe commits.</span>
@@ -742,7 +875,7 @@ const postureLine = computed(() => {
                   <option v-for="action in swipeActions" :key="action.value" :value="action.value">{{ action.label }}</option>
                 </select>
               </div>
-              <div class="flex flex-wrap items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2">
+              <div class="flex flex-wrap items-center justify-between gap-3 -mx-2 rounded-field px-2 py-2">
                 <span class="min-w-0">
                   <span class="block text-[12.5px] font-medium">Swipe right (read/unread by default)</span>
                   <span class="agate block">The action a phone row's right swipe commits.</span>
@@ -770,11 +903,161 @@ const postureLine = computed(() => {
           </div>
         </div>
 
+        <!-- Notifications: device toggle + test, content, quiet hours, accounts -->
+        <div id="settings-notifications" class="mt-2 scroll-mt-4 border-t border-base-300/70 pt-6 pb-6">
+          <div class="space-y-4">
+            <h3 class="text-[15px] font-semibold">Notifications</h3>
+
+            <!-- 1. Device push toggle + Send test -->
+            <div class="-mx-2 flex flex-wrap items-center justify-between gap-3 rounded-field px-2 py-2">
+              <span class="min-w-0 flex-1">
+                <span class="block text-[12.5px] font-medium">Push notifications on this device</span>
+                <span class="agate block">{{ pushStatusHint }}</span>
+              </span>
+              <div class="flex flex-none items-center gap-2">
+                <button
+                  v-if="pushState === 'subscribed' && pushBackend?.sendTest"
+                  type="button"
+                  class="btn btn-outline btn-xs"
+                  :disabled="pushTestBusy"
+                  data-testid="push-test-button"
+                  @click="sendTestPush"
+                >
+                  {{ pushTestBusy ? "Sending…" : "Send test" }}
+                </button>
+                <input
+                  class="toggle toggle-primary toggle-sm flex-none"
+                  type="checkbox"
+                  :checked="pushState === 'subscribed'"
+                  :disabled="!pushBackend || pushState === 'denied' || pushState === 'unsupported' || pushState === 'unconfigured' || pushState === 'busy'"
+                  aria-label="Push notifications on this device"
+                  data-testid="push-device-toggle"
+                  @change="toggleDevicePush"
+                />
+              </div>
+            </div>
+
+            <!-- 2. Content: count only vs sender & subject (WP 4.3) -->
+            <label
+              v-if="canRichPush"
+              class="-mx-2 flex cursor-pointer items-center justify-between gap-3 rounded-field px-2 py-2 transition-colors hover:bg-base-300/35"
+            >
+              <span class="min-w-0">
+                <span class="block text-[12.5px] font-medium">Sender and subject in push notifications</span>
+                <span class="agate block">Default is unread count only. Turn this on to include the sender and subject on the lock screen; clicking opens that message.</span>
+              </span>
+              <input
+                class="toggle toggle-primary toggle-sm flex-none"
+                type="checkbox"
+                :checked="settings.richPush"
+                :aria-label="settings.richPush ? 'Push notifications include sender and subject' : 'Push notifications carry an unread count only'"
+                data-testid="rich-push-toggle"
+                @change="settings.setRichPush(($event.target as HTMLInputElement).checked)"
+              />
+            </label>
+
+            <hr class="border-base-300/70" />
+
+            <!-- 3. Quiet hours -->
+            <div class="space-y-2">
+              <label class="-mx-2 flex cursor-pointer items-center justify-between gap-3 rounded-field px-2 py-2 transition-colors hover:bg-base-300/35">
+                <span class="min-w-0">
+                  <span class="block text-[12.5px] font-medium">Quiet hours</span>
+                  <span class="agate block">Pause push alerts during a daily window ({{ localTimeZone }}). Live inbox updates stay unaffected.</span>
+                </span>
+                <input
+                  class="toggle toggle-primary toggle-sm flex-none"
+                  type="checkbox"
+                  :checked="settings.pushQuietEnabled"
+                  aria-label="Pause push notifications during quiet hours"
+                  data-testid="push-quiet-toggle"
+                  @change="settings.setPushQuiet(($event.target as HTMLInputElement).checked)"
+                />
+              </label>
+              <div v-if="settings.pushQuietEnabled" class="flex flex-wrap items-center gap-3 pl-1">
+                <label class="flex items-center gap-2 text-[12.5px]">
+                  <span class="text-base-content/70">From</span>
+                  <input
+                    type="time"
+                    class="input input-sm h-8 w-28 border-base-300 text-[12.5px]"
+                    :value="settings.pushQuietStart"
+                    aria-label="Quiet hours start"
+                    @change="settings.setPushQuiet(true, ($event.target as HTMLInputElement).value, settings.pushQuietEnd)"
+                  />
+                </label>
+                <label class="flex items-center gap-2 text-[12.5px]">
+                  <span class="text-base-content/70">To</span>
+                  <input
+                    type="time"
+                    class="input input-sm h-8 w-28 border-base-300 text-[12.5px]"
+                    :value="settings.pushQuietEnd"
+                    aria-label="Quiet hours end"
+                    @change="settings.setPushQuiet(true, settings.pushQuietStart, ($event.target as HTMLInputElement).value)"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <hr class="border-base-300/70" />
+
+            <!-- 4. Accounts to notify -->
+            <fieldset v-if="accounts.accounts.length > 1" class="space-y-2">
+              <legend class="text-[12.5px] font-medium">Accounts that trigger push</legend>
+              <div class="flex flex-wrap gap-2">
+                <label
+                  class="flex cursor-pointer items-center gap-2 rounded-field border px-3 py-1.5 text-[12.5px] transition-colors"
+                  :class="pushAccountFilterMode === 'all' ? 'border-base-300 bg-primary/10 font-medium' : 'border-base-300 hover:bg-base-300/50'"
+                >
+                  <input
+                    class="radio radio-primary radio-sm"
+                    type="radio"
+                    name="letterfold-push-accounts-mode"
+                    value="all"
+                    :checked="pushAccountFilterMode === 'all'"
+                    @change="setPushAccountFilterMode('all')"
+                  />
+                  <span>All accounts</span>
+                </label>
+                <label
+                  class="flex cursor-pointer items-center gap-2 rounded-field border px-3 py-1.5 text-[12.5px] transition-colors"
+                  :class="pushAccountFilterMode === 'selected' ? 'border-base-300 bg-primary/10 font-medium' : 'border-base-300 hover:bg-base-300/50'"
+                >
+                  <input
+                    class="radio radio-primary radio-sm"
+                    type="radio"
+                    name="letterfold-push-accounts-mode"
+                    value="selected"
+                    :checked="pushAccountFilterMode === 'selected'"
+                    @change="setPushAccountFilterMode('selected')"
+                  />
+                  <span>Selected accounts</span>
+                </label>
+              </div>
+              <div v-if="pushAccountFilterMode === 'selected'" class="space-y-1 pt-1">
+                <label
+                  v-for="account in accounts.accounts"
+                  :key="account.id"
+                  class="-mx-2 flex cursor-pointer items-center gap-2.5 rounded-field px-2 py-1.5 transition-colors hover:bg-base-300/35"
+                >
+                  <input
+                    type="checkbox"
+                    class="checkbox checkbox-primary checkbox-sm flex-none"
+                    :checked="settings.pushAccountIds.includes(account.id)"
+                    @change="togglePushAccount(account.id, ($event.target as HTMLInputElement).checked)"
+                  />
+                  <AccountIcon :account="account" :size="16" />
+                  <span class="min-w-0 truncate text-[12.5px]">{{ settings.accountLabel(account) }}</span>
+                </label>
+              </div>
+            </fieldset>
+          </div>
+        </div>
+
 
         <!-- Search (Stage 2): the implicit scope of typed queries -->
-        <div id="settings-search" class="card mt-4 scroll-mt-4 border border-base-300 bg-base-100">
-          <div class="card-body gap-4 p-4 md:p-5">
-            <h3 class="card-title text-[13px] font-semibold">Search</h3>
+        <div id="settings-search" class="mt-2 scroll-mt-4 border-t border-base-300/70 pt-6 pb-6">
+          <div class="space-y-4">
+            <h3 class="text-[15px] font-semibold">Search</h3>
 
             <fieldset class="space-y-2">
               <legend class="text-[12.5px] font-medium">Search scope</legend>
@@ -815,12 +1098,12 @@ const postureLine = computed(() => {
         </div>
 
         <!-- Privacy (Stage 2): the remote-image consent gate -->
-        <div id="settings-privacy" class="card mt-4 scroll-mt-4 border border-base-300 bg-base-100">
-          <div class="card-body gap-4 p-4 md:p-5">
-            <h3 class="card-title text-[13px] font-semibold">Privacy</h3>
+        <div id="settings-privacy" class="mt-2 scroll-mt-4 border-t border-base-300/70 pt-6 pb-6">
+          <div class="space-y-3">
+            <h3 class="text-[15px] font-semibold">Privacy</h3>
 
             <label
-              class="flex cursor-pointer items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
+              class="flex cursor-pointer items-center justify-between gap-3 -mx-2 rounded-field px-2 py-2 transition-colors hover:bg-base-300/35"
             >
               <span class="min-w-0">
                 <span class="block text-[12.5px] font-medium">Always load remote images</span>
@@ -836,7 +1119,7 @@ const postureLine = computed(() => {
             </label>
 
             <label
-              class="flex cursor-pointer items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
+              class="flex cursor-pointer items-center justify-between gap-3 -mx-2 rounded-field px-2 py-2 transition-colors hover:bg-base-300/35"
             >
               <span class="min-w-0">
                 <span class="block text-[12.5px] font-medium">Never ask</span>
@@ -895,35 +1178,11 @@ const postureLine = computed(() => {
               included; remove a domain to ask again.
             </p>
 
-            <!-- WP 4.3: the push enrichment opt-in (count-only is the default) -->
-            <hr class="border-base-300" />
-            <label
-              v-if="canRichPush"
-              class="flex cursor-pointer items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
-            >
-              <span class="min-w-0">
-                <span class="block text-[12.5px] font-medium">Sender and subject in push notifications</span>
-                <span class="agate block">Push notifications normally carry an unread count only. Turn this on to include the sender and subject — this text is visible on the lock screen before you unlock the device. Clicking the notification opens that message.</span>
-              </span>
-              <input
-                class="toggle toggle-primary toggle-sm flex-none"
-                type="checkbox"
-                :checked="settings.richPush"
-                :aria-label="settings.richPush ? 'Push notifications include sender and subject' : 'Push notifications carry an unread count only'"
-                data-testid="rich-push-toggle"
-                @change="settings.setRichPush(($event.target as HTMLInputElement).checked)"
-              />
-            </label>
-            <p v-if="canRichPush" class="agate">
-              Default: count only. The choice applies to this browser's push subscription
-              and updates the stored choice right away.
-            </p>
-
             <!-- WP 4.5: the offline body cache opt-in (privacy: bodies
                  persist in the browser profile's disk storage) -->
             <hr class="border-base-300" />
             <label
-              class="flex cursor-pointer items-center justify-between gap-3 rounded-field border border-base-300 px-3 py-2 transition-colors hover:bg-base-300/50"
+              class="flex cursor-pointer items-center justify-between gap-3 -mx-2 rounded-field px-2 py-2 transition-colors hover:bg-base-300/35"
             >
               <span class="min-w-0">
                 <span class="block text-[12.5px] font-medium">Keep opened messages for offline</span>
@@ -948,9 +1207,9 @@ const postureLine = computed(() => {
 
         <!-- WP 4.3: Incoming rules (read-only) — sits between Privacy and
              Accounts; hidden when the seam lacks the read or it errored -->
-        <div v-if="filterRules !== null" id="settings-rules" class="card mt-4 scroll-mt-4 border border-base-300 bg-base-100">
-          <div class="card-body gap-4 p-4 md:p-5">
-            <h3 class="card-title text-[13px] font-semibold">Incoming rules</h3>
+        <div v-if="filterRules !== null" id="settings-rules" class="mt-2 scroll-mt-4 border-t border-base-300/70 pt-6 pb-6">
+          <div class="space-y-4">
+            <h3 class="text-[15px] font-semibold">Incoming rules</h3>
             <p class="agate">
               The mail filters Thunderbird applies on arrival — the ones marked
               “manual” answer the list head’s “Run filters” button.
@@ -1003,9 +1262,9 @@ const postureLine = computed(() => {
              preference editors (display name, hue, provider glyph,
              mark-as-read). Everything here is client-side preference —
              the intro says so honestly. -->
-        <div id="settings-accounts" class="card mt-4 scroll-mt-4 border border-base-300 bg-base-100">
-          <div class="card-body gap-4 p-4 md:p-5">
-            <h3 class="card-title text-[13px] font-semibold">Accounts</h3>
+        <div id="settings-accounts" class="mt-2 scroll-mt-4 border-t border-base-300/70 pt-6 pb-6">
+          <div class="space-y-4">
+            <h3 class="text-[15px] font-semibold">Accounts</h3>
             <p class="agate">
               Hidden accounts drop out of the rail, the message list and the tallies —
               in this browser only. Thunderbird keeps indexing them; a search or
@@ -1186,14 +1445,14 @@ const postureLine = computed(() => {
         <!-- Review #19: ONE collapsed Diagnostics section holds the
              engineer-facing facts — connection, capability matrix, the
              posture notes — with plain language on the summary line. -->
-        <details id="settings-diagnostics" class="card mt-4 scroll-mt-4 border border-base-300 bg-base-100">
+        <details id="settings-diagnostics" class="mt-2 scroll-mt-4 border-t border-base-300/70 pt-6 pb-6">
           <summary
-            class="card-body cursor-pointer list-none gap-1 p-4 md:p-5 [&::-webkit-details-marker]:hidden"
+            class="cursor-pointer list-none py-1 [&::-webkit-details-marker]:hidden"
             aria-label="Diagnostics — expand or collapse"
           >
             <div class="flex items-center gap-2">
               <IconGlyph name="chevron-down" :size="13" class="text-base-content/55 transition-transform" />
-              <h3 class="card-title flex-1 text-[13px] font-semibold">Diagnostics</h3>
+              <h3 class="flex-1 text-[15px] font-semibold">Diagnostics</h3>
               <span
                 class="status flex-none"
                 :class="(health?.commonpost?.reachable ?? false) ? 'status-success' : 'status-error'"
@@ -1203,7 +1462,25 @@ const postureLine = computed(() => {
             </div>
           </summary>
 
-          <div class="card-body gap-4 border-t border-base-300 p-4 md:p-5">
+          <div class="mt-4 space-y-4">
+            <div
+              v-if="addonUpdate"
+              class="alert alert-soft py-2.5"
+              role="note"
+              data-testid="addon-update-notice"
+            >
+              <span class="text-[12.5px]">
+                Thunderbird addon updated ({{ addonUpdate.from }} → {{ addonUpdate.to }})
+              </span>
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs flex-none"
+                data-testid="addon-update-dismiss"
+                @click="dismissAddonUpdate"
+              >
+                Dismiss
+              </button>
+            </div>
             <!-- connection, in plain language -->
             <div class="space-y-1.5">
               <div class="flex items-center gap-2">

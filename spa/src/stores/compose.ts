@@ -71,14 +71,51 @@ export const ATTACH_TOTAL_MAX = 20 * 1024 * 1024;
  *  this and the pass is a no-op; it exists so the honest policy holds even
  *  where DOMPurify cannot operate (and it keeps the seam tests honest). */
 function stripForbiddenLeftovers(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script\s*>/gi, "")
-    .replace(/<style[\s\S]*?<\/style\s*>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(
-      /href\s*=\s*(?:"javascript:[^"]*"|'javascript:[^']*'|javascript:[^\s>]*)/gi,
-      'href="#"',
-    );
+  return (
+    html
+      .replace(/<script[\s\S]*?<\/script\s*>/gi, "")
+      .replace(/<style[\s\S]*?<\/style\s*>/gi, "")
+      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      .replace(/\ssrcset\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      // A style carrying a non-data url(...) (background-image included) goes
+      // entirely; a data:image url may stand in this regex-only fallback.
+      .replace(
+        /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+        (
+          match,
+          doubleQuoted: string | undefined,
+          singleQuoted: string | undefined,
+          unquoted: string | undefined,
+        ) => {
+          const value = doubleQuoted ?? singleQuoted ?? unquoted ?? "";
+          const urls = [
+            ...value.matchAll(/url\s*\(\s*['"]?([^)'"]+)['"]?\s*\)/gi),
+          ];
+          return urls.some((u) => !/^data:image\//i.test(u[1]!.trim()))
+            ? ""
+            : match;
+        },
+      )
+      // Only data:image/* img sources survive — http:, https: and
+      // protocol-relative // sources are dropped (regex fallback path).
+      .replace(
+        /(<img\b[^>]*?)\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+        (
+          match,
+          tagStart: string,
+          doubleQuoted: string | undefined,
+          singleQuoted: string | undefined,
+          unquoted: string | undefined,
+        ) => {
+          const value = (doubleQuoted ?? singleQuoted ?? unquoted ?? "").trim();
+          return /^data:image\//i.test(value) ? match : tagStart;
+        },
+      )
+      .replace(
+        /href\s*=\s*(?:"javascript:[^"]*"|'javascript:[^']*'|javascript:[^\s>]*)/gi,
+        'href="#"',
+      )
+  );
 }
 
 /** WP 5.2: the composer sanitizer. Draft bodies may carry data:image/*
@@ -97,10 +134,21 @@ export function sanitizeComposerBody(html: string): string {
   try {
     const doc = new DOMParser().parseFromString(clean, "text/html");
     // Remote image sources never enter a draft from here — they phone home
-    // the moment the draft renders anywhere. Inline data: images survive.
+    // the moment the draft renders anywhere. Only data:image/* survives
+    // (http:, https:, // and every other scheme dropped), regardless of the
+    // reader's sender-domain whitelist — composer bodies never consult it.
     for (const img of [...doc.querySelectorAll("img")]) {
       const src = (img.getAttribute("src") ?? "").trim();
-      if (/^(https?:)?\/\/|^(?:https?):/i.test(src)) img.removeAttribute("src");
+      if (src && !/^data:image\//i.test(src)) img.removeAttribute("src");
+      img.removeAttribute("srcset");
+    }
+    // No inline styles in a draft body (DOMPurify already forbids them):
+    // a background-image url(...) must never phone home either.
+    for (const el of [...doc.querySelectorAll("[style]")]) {
+      el.removeAttribute("style");
+    }
+    for (const el of [...doc.querySelectorAll("[srcset]")]) {
+      el.removeAttribute("srcset");
     }
     for (const a of [...doc.querySelectorAll("a[href]")]) {
       if (/^\s*data:/i.test(a.getAttribute("href") ?? ""))
@@ -228,6 +276,9 @@ export function newestNonDraft(rows: MessageSummary[]): MessageSummary | null {
 export const useComposeStore = defineStore("compose", {
   state: () => ({
     open: false,
+    minimized: false,
+    expanded: false,
+    sessionSeq: 0,
     mode: "new" as ComposeMode,
     /** The saved draft's message id — set after the first save; also the
      *  edit path when a draft is opened from the Drafts folder. */
@@ -410,14 +461,14 @@ export const useComposeStore = defineStore("compose", {
       const to: Recipient[] = recipientsOf(detail.author);
       const cc: Recipient[] = [];
       if (all) {
+        const hasEmail = (list: Recipient[], email: string) =>
+          list.some((r) => r.email.toLowerCase() === email.toLowerCase());
         for (const piece of recipientsOf(detail.recipients)) {
-          (to.some((t) => t.email === piece.email) ? cc : to).push(piece);
+          if (!hasEmail(to, piece.email)) to.push(piece);
         }
         cc.push(
           ...recipientsOf(detail.ccList).filter(
-            (r) =>
-              !to.some((t) => t.email === r.email) &&
-              !cc.some((c) => c.email === r.email),
+            (r) => !hasEmail(to, r.email) && !hasEmail(cc, r.email),
           ),
         );
       }
@@ -636,16 +687,19 @@ export const useComposeStore = defineStore("compose", {
         detail.attachments.length === 0
       )
         return;
+      const session = this.sessionSeq;
       this.attachmentsLoading = true;
       try {
         const pulled: DraftAttachment[] = [];
         for (const attachment of detail.attachments) {
+          if (this.sessionSeq !== session || !this.open) return;
           try {
             const { bytes } = await backend.getAttachment!(
               detail.id,
               detail.folderPath,
               attachment,
             );
+            if (this.sessionSeq !== session || !this.open) return;
             pulled.push({
               name: attachment.name,
               contentType: attachment.contentType,
@@ -655,6 +709,7 @@ export const useComposeStore = defineStore("compose", {
             /* an unreadable original attachment is skipped — noted below */
           }
         }
+        if (this.sessionSeq !== session || !this.open) return;
         if (pulled.length > 0) {
           if (this.attachmentsTotalOf(pulled) > ATTACH_TOTAL_MAX) {
             useToastStore().err(
@@ -665,7 +720,7 @@ export const useComposeStore = defineStore("compose", {
           this.attachments = pulled;
         }
       } finally {
-        this.attachmentsLoading = false;
+        if (this.sessionSeq === session) this.attachmentsLoading = false;
       }
     },
 
@@ -877,6 +932,10 @@ export const useComposeStore = defineStore("compose", {
         // 1. persist the draft (the send rides the saved body).
         const saved = await this.save({ manual: false });
         if (!saved) {
+          if (this.confirm === "conflict") {
+            this.sendState = null;
+            return false;
+          }
           this.sendState = "failed";
           this.sendError = "The draft could not be saved — nothing was sent.";
           toast.err(this.sendError);
@@ -890,6 +949,7 @@ export const useComposeStore = defineStore("compose", {
           bcc: this.bcc,
           subject: this.subject,
           body: this.body,
+          isHtml: !this.plainText,
           attachments:
             this.attachments.length > 0 ? this.attachments : undefined,
         });
@@ -1023,7 +1083,174 @@ export const useComposeStore = defineStore("compose", {
 
     /* ---- helpers ---- */
 
+    toggleMinimized() {
+      this.minimized = !this.minimized;
+      if (this.minimized) this.expanded = false;
+    },
+
+    toggleExpanded() {
+      this.expanded = !this.expanded;
+      if (this.expanded) this.minimized = false;
+    },
+
+    /** Client-side Undo Send grace window: saves the draft, snapshots the
+     *  message, closes the sheet, and waits `undoSendSeconds` before sending
+     *  from the snapshot (independent of `open` and `resetFields`). Clicking
+     *  Undo before the deadline cancels and restores the draft; once the timer
+     *  fires, the Undo slip is dismissed immediately and cannot fire late. */
+    async sendWithUndo(): Promise<boolean> {
+      const graceSeconds = useSettingsStore().undoSendSeconds;
+      if (!graceSeconds || graceSeconds <= 0) return this.send();
+      const backend = getBackend();
+      if (
+        !this.open ||
+        !this.canSend ||
+        typeof backend.sendMail !== "function" ||
+        this.sendState === "sending" ||
+        this.saving
+      ) {
+        return false;
+      }
+      const toast = useToastStore();
+      if (this.pendingRecipients.length > 0) {
+        toast.err("Finish or clear the typed recipient before sending.");
+        return false;
+      }
+      if (this.to.length === 0) {
+        toast.err("Add at least one recipient before sending.");
+        return false;
+      }
+      // Persist draft immediately so the message is safe during the grace window.
+      const saved = await this.save({ manual: false });
+      if (!saved) {
+        if (this.confirm === "conflict") return false;
+        this.sendState = "failed";
+        this.sendError = "The draft could not be saved — nothing was sent.";
+        toast.err(this.sendError);
+        return false;
+      }
+      const snap = {
+        mode: this.mode,
+        draftId: this.draftId,
+        draftFolderPath: this.draftFolderPath,
+        target: this.target ? { ...this.target } : null,
+        targetSubject: this.targetSubject,
+        targetAuthor: this.targetAuthor,
+        targetDate: this.targetDate,
+        targetBodyHtml: this.targetBodyHtml,
+        from: this.from,
+        to: this.to.map((r) => ({ ...r })),
+        cc: this.cc.map((r) => ({ ...r })),
+        bcc: this.bcc.map((r) => ({ ...r })),
+        subject: this.subject,
+        body: this.body,
+        plainText: this.plainText,
+        attachments: this.attachments.map((a) => ({ ...a })),
+      };
+      const restoreSnap = (errMsg?: string) => {
+        this.resetFields();
+        this.mode = snap.mode;
+        this.draftId = snap.draftId;
+        this.draftFolderPath = snap.draftFolderPath;
+        this.target = snap.target;
+        this.targetSubject = snap.targetSubject;
+        this.targetAuthor = snap.targetAuthor;
+        this.targetDate = snap.targetDate;
+        this.targetBodyHtml = snap.targetBodyHtml;
+        this.from = snap.from;
+        this.to = snap.to;
+        this.cc = snap.cc;
+        this.bcc = snap.bcc;
+        this.subject = snap.subject;
+        this.body = snap.body;
+        this.plainText = snap.plainText;
+        this.attachments = snap.attachments;
+        if (errMsg) {
+          this.sendState = "failed";
+          this.sendError = errMsg;
+        }
+        this.open = true;
+        this.minimized = false;
+      };
+
+      this.open = false;
+      this.minimized = false;
+      this.expanded = false;
+
+      let state: "pending" | "cancelled" | "sending" | "done" = "pending";
+      let toastId = -1;
+      const timer = setTimeout(async () => {
+        if (state !== "pending") return;
+        state = "sending";
+        if (toastId >= 0) toast.dismiss(toastId);
+        const mail = useMailStore();
+        const accounts = useAccountsStore();
+        try {
+          const result = await backend.sendMail!({
+            from: snap.from || undefined,
+            to: snap.to,
+            cc: snap.cc,
+            bcc: snap.bcc,
+            subject: snap.subject,
+            body: snap.body,
+            isHtml: !snap.plainText,
+            attachments:
+              snap.attachments.length > 0 ? snap.attachments : undefined,
+          });
+          if (!result.success) {
+            const msg = result.error ?? "The send failed.";
+            toast.err(msg);
+            if (!this.open) restoreSnap(msg);
+            return;
+          }
+          state = "done";
+          if (result.warning) toast.err(`Note: ${result.warning}`);
+          const sentAt = Date.now();
+          toast.ok(
+            `Sent · ${new Date(sentAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`,
+          );
+          if (snap.draftId && snap.draftFolderPath) {
+            const trash = accounts.trashOfFolderPath(snap.draftFolderPath);
+            if (trash) {
+              try {
+                await mail.moveTo(
+                  [{ id: snap.draftId, folderPath: snap.draftFolderPath }],
+                  trash,
+                );
+              } catch {
+                toast.err(
+                  "Sent, but the draft copy could not be moved to Trash — remove it from Drafts.",
+                );
+              }
+            }
+          }
+          void mail.refresh();
+          void accounts.refreshUnread();
+        } catch (cause) {
+          const msg =
+            cause instanceof Error ? cause.message : "The send failed.";
+          toast.err(msg);
+          if (!this.open) restoreSnap(msg);
+        }
+      }, graceSeconds * 1000);
+
+      toastId = toast.okWithAction(`Sending in ${graceSeconds}s…`, {
+        label: "Undo",
+        run: () => {
+          if (state !== "pending") return;
+          state = "cancelled";
+          clearTimeout(timer);
+          restoreSnap();
+          toast.ok("Send cancelled — draft restored");
+        },
+      });
+      return true;
+    },
+
     resetFields() {
+      this.minimized = false;
+      this.expanded = false;
+      this.sessionSeq += 1;
       this.draftId = null;
       this.draftFolderPath = null;
       this.target = null;

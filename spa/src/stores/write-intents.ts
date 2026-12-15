@@ -220,16 +220,31 @@ export class WriteIntents {
 
   /** Retire accepted intents whose window closed unseen (no evidence). */
   sweep(now = Date.now(), except: Set<string> = new Set()): void {
+    let dirty = false;
     for (const [id, row] of this.byId) {
       if (except.has(id)) continue;
       const expired = (f?: FieldIntent<unknown>) =>
         !!f && f.ackedAt !== null && now - f.ackedAt >= CONFIRM_WINDOW_MS;
-      if (expired(row.read)) delete row.read;
-      if (expired(row.flagged)) delete row.flagged;
-      for (const [tag, field] of [...row.tags])
-        if (expired(field)) row.tags.delete(tag);
-      if (isEmpty(row)) this.byId.delete(id);
+      if (expired(row.read)) {
+        delete row.read;
+        dirty = true;
+      }
+      if (expired(row.flagged)) {
+        delete row.flagged;
+        dirty = true;
+      }
+      for (const [tag, field] of [...row.tags]) {
+        if (expired(field)) {
+          row.tags.delete(tag);
+          dirty = true;
+        }
+      }
+      if (isEmpty(row)) {
+        this.byId.delete(id);
+        dirty = true;
+      }
     }
+    if (dirty) this.changed();
   }
 
   private changed(): void {

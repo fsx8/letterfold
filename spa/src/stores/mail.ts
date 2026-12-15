@@ -350,6 +350,7 @@ export const useMailStore = defineStore("mail", {
     listLoading: false,
     listAppending: false,
     listError: null as string | null,
+    failedSelectTarget: null as { id: string; via?: MessageSummary } | null,
     /** The text of the search field; operators pass through verbatim. */
     searchText: "",
     unreadOnly: false,
@@ -751,11 +752,40 @@ export const useMailStore = defineStore("mail", {
         ) {
           this.clearSelection();
         }
+        // Keep threadSummaries' read/flag/tag state in sync with refreshed rows.
+        if (this.threadSummaries.length > 0) {
+          const byId = new Map(this.messages.map((m) => [m.id, m]));
+          this.threadSummaries = this.threadSummaries.map((row) => {
+            const live = byId.get(row.id);
+            return live
+              ? {
+                  ...row,
+                  read: live.read,
+                  flagged: live.flagged,
+                  tags: live.tags,
+                }
+              : row;
+          });
+        }
         // WP 2.12: a successful query decays the banner's failure count.
         // A degraded (last-good cache) answer must not wipe its own
         // saved-data banner: pass the mark taken before the request.
         useConnectionStore().noteSuccess(staleMark);
-        scheduleBootSnapshotPersist(); // keep the repeat-visit snapshot fresh
+        // Only persist the boot snapshot from the default unscoped "All mail"
+        // view — never let Trash or a search query overwrite the boot cache.
+        const accounts = useAccountsStore();
+        if (
+          accounts.scopeFolder === null &&
+          !this.searchText.trim() &&
+          !this.unreadOnly &&
+          !this.flaggedOnly &&
+          !this.attachmentType &&
+          !this.tagFilter &&
+          this.dateRange === "default" &&
+          this.listMode === "entries"
+        ) {
+          scheduleBootSnapshotPersist(); // keep the repeat-visit snapshot fresh
+        }
       } catch (cause) {
         if (seq !== this.refreshSeq) return;
         this.listError =
@@ -940,9 +970,13 @@ export const useMailStore = defineStore("mail", {
     async select(
       id: string,
       via?: MessageSummary,
-      opts: { route?: "push" | "replace" | "none"; keyboard?: boolean } = {},
+      opts: {
+        route?: "push" | "replace" | "none";
+        keyboard?: boolean;
+        force?: boolean;
+      } = {},
     ) {
-      if (this.selectedId === id) return;
+      if (this.selectedId === id && !opts.force) return;
       const previous = this.selectedId;
       // Ownership token for this open: every async continuation (fetch,
       // catch, finally) below refuses to touch state if a newer open (or a
@@ -952,6 +986,8 @@ export const useMailStore = defineStore("mail", {
       const open = ++this.openSeq;
       this.cancelMarkRead(); // a new selection abandons the previous open's timer
       this.selectedId = id;
+      this.failedSelectTarget = null;
+      this.loadingMoreBody = false;
       if (opts.keyboard) this.keyboardWalk++; // the ONLY focus-carrying signal (see MessageListPane)
       this.detailError = null;
       this.bodyError = null;
@@ -998,6 +1034,7 @@ export const useMailStore = defineStore("mail", {
           // (review fix): no error line, no route revert, no flip rollback —
           // the newer open owns all of that state now.
           if (this.selectedId !== id) return;
+          this.failedSelectTarget = { id, via: summary };
           this.detailError =
             cause instanceof BackendError || cause instanceof Error
               ? cause.message
@@ -1336,11 +1373,26 @@ export const useMailStore = defineStore("mail", {
       this.noteAttachments(detail);
     },
 
+    /** Retry the most recent failed open (ReaderPane "Try again" button). */
+    retryFailedSelect() {
+      const target = this.failedSelectTarget;
+      if (target) {
+        void this.select(target.id, target.via, { force: true });
+        return;
+      }
+      const summary = this.selectedSummary;
+      if (summary) {
+        void this.select(summary.id, summary, { force: true });
+      }
+    },
+
     /** Fetch the rest of a truncated body via `bodyOffset` paging and splice
      *  it into the cached record — no full refetch needed. */
     async loadMoreBody() {
       const detail = this.selectedDetail;
       if (!detail || !detail.bodyTruncated || this.loadingMoreBody) return;
+      const open = this.openSeq;
+      const id = detail.id;
       this.loadingMoreBody = true;
       this.bodyError = null;
       try {
@@ -1357,6 +1409,7 @@ export const useMailStore = defineStore("mail", {
             folderPath,
             next,
           );
+          if (this.selectedId !== id || this.openSeq !== open) return;
           body += chunk.text;
           next = chunk.nextBodyOffset;
           truncated = chunk.bodyTruncated;
@@ -1368,9 +1421,12 @@ export const useMailStore = defineStore("mail", {
           nextBodyOffset: next,
         });
       } catch {
+        if (this.selectedId !== id || this.openSeq !== open) return;
         this.bodyError = "Loading the rest of this message failed.";
       } finally {
-        this.loadingMoreBody = false;
+        if (this.selectedId === id && this.openSeq === open) {
+          this.loadingMoreBody = false;
+        }
       }
     },
 
@@ -2127,11 +2183,9 @@ export const useMailStore = defineStore("mail", {
       const originals: Array<{ index: number; row: MessageSummary }> = [];
       for (let i = this.messages.length - 1; i >= 0; i--) {
         const row = this.messages[i]!;
-        if (
-          deleting.has(row.id) &&
-          row.folderPath !==
-            accountsOf.find((e) => e.item.id === row.id)?.trash?.path
-        ) {
+        const trashPath = accountsOf.find((e) => e.item.id === row.id)?.trash
+          ?.path;
+        if (deleting.has(row.id) && trashPath && row.folderPath !== trashPath) {
           originals.push({ index: i, row });
           this.messages.splice(i, 1);
         }
@@ -2420,7 +2474,9 @@ export const useMailStore = defineStore("mail", {
             ? "Marked unread"
             : patch.read
               ? "Marked read"
-              : "Flagged";
+              : patch.flagged === false
+                ? "Flag cleared"
+                : "Flagged";
         toast.ok(`${okLabel} · ${all.length.toLocaleString()} messages`);
         void this.refresh();
         this.scheduleSettleRefresh(5_000);
@@ -2442,7 +2498,10 @@ export const useMailStore = defineStore("mail", {
 
     toggleSelectMode() {
       this.selectMode = !this.selectMode;
-      if (!this.selectMode) this.checkedIds = [];
+      if (!this.selectMode) {
+        this.checkedIds = [];
+        this.selectAnchorId = null;
+      }
     },
     exitSelectMode() {
       this.selectMode = false;

@@ -27,7 +27,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sendNotification, setVapidDetails } from 'web-push';
-import { anyRichSubscriptions, subscriptionRecord } from './push-payload.js';
+import {
+  anyAccountFilteredSubscriptions,
+  anyRichSubscriptions,
+  shouldDeliverPush,
+  subscriptionRecord,
+} from './push-payload.js';
 
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DB_PATH =
@@ -150,6 +155,11 @@ export function hasRichSubscriptions() {
   return anyRichSubscriptions(loadSubscriptions());
 }
 
+/** Whether any stored subscription restricts notifications to specific accounts. */
+export function hasAccountFilteredSubscriptions() {
+  return anyAccountFilteredSubscriptions(loadSubscriptions());
+}
+
 /* ------------------------------------------------------------------ */
 /* fan-out                                                             */
 /* ------------------------------------------------------------------ */
@@ -163,7 +173,7 @@ export function hasRichSubscriptions() {
  * @param {Record<string, unknown> | undefined} [richPayload]
  * @returns {Promise<{sent: number, pruned: number, failed: number, skipped?: string}>}
  */
-export async function notifyAll(payload, richPayload) {
+export async function notifyAll(payload, richPayload, opts = {}) {
   if (!configured) return { sent: 0, pruned: 0, failed: 0, skipped: 'not configured' };
   const list = loadSubscriptions();
   if (list.length === 0) return { sent: 0, pruned: 0, failed: 0, skipped: 'no subscriptions' };
@@ -174,8 +184,13 @@ export async function notifyAll(payload, richPayload) {
   let failed = 0;
   /** @type {string[]} */
   const gone = [];
+  const deliverOpts = {
+    test: Boolean(payload.test),
+    changedAccountIds: opts?.changedAccountIds,
+  };
   await Promise.allSettled(
     list.map(async (sub) => {
+      if (!shouldDeliverPush(sub, deliverOpts)) return;
       try {
         await sendNotification(sub, rich && sub.rich === true ? rich : base, { TTL: 3600 });
         sent += 1;

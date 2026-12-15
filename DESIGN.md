@@ -363,9 +363,10 @@ surfaces speak through these before reaching for one-off classes.
   solid Compose button (the phone FAB is icon-only with its aria-label),
   Send and Save draft, the match-all control's scope+count (WP 4.5's
   contract), search-operators help (a trailing button INSIDE the search
-  pill at md+), active values (date-range label, tag chips), and pure
-  navigation rows — Mail / Contacts / Agenda in the rail are icon +
-  label rows (2026-12-10; the unlabelled segmented icons are retired).
+  pill at md+), active values (date-range label, tag chips), and phone
+  bottom navigation (`PhoneNav`). In the desktop rail, Mail / Contacts /
+  Agenda sit in a compact horizontal icon bar (with `aria-label` +
+  `title` on every tab).
   2026-12 polish additions to the visible-text side: the body-search
   toggle is a labelled list-head chip while a query is active ("Search
   message bodies", `aria-pressed`), and the reader's empty state keeps

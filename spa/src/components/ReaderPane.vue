@@ -4,7 +4,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { marked } from "marked";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import InitialAvatar from "./ui/InitialAvatar.vue";
 import IconGlyph from "./IconGlyph.vue";
 import MoveMenu from "./MoveMenu.vue";
@@ -17,11 +17,13 @@ import { getBackend } from "../api";
 import { parseIcsSummary, type IcsSummary } from "../api/ics";
 import { countRemoteImages, isTrackingPixel } from "../api/mime";
 import { sanitizeMailHtml } from "../api/sanitize";
+import { buildZip } from "../api/zip";
 import { useDelayedFlag } from "../composables/pending";
 import { isSenderWhitelisted, senderDomainOf } from "../composables/senderDomain";
 import { useAccountsStore } from "../stores/accounts";
 import { useComposeStore } from "../stores/compose";
 import { useMailStore } from "../stores/mail";
+import { useNotesStore } from "../stores/notes";
 import { useSettingsStore } from "../stores/settings";
 import { useToastStore } from "../stores/toast";
 
@@ -30,6 +32,7 @@ const accounts = useAccountsStore();
 const settings = useSettingsStore();
 const toast = useToastStore();
 const compose = useComposeStore();
+const notes = useNotesStore();
 
 /* The record-skeleton is earned, not flashed: a cached or fast record
  * never shows it (the 300 ms rule — composables/pending.ts). The
@@ -169,7 +172,7 @@ watch(
     } catch {
       /* no splice — the body renders its alt texts; honest */
     } finally {
-      cidLoading.value = false;
+      if (mail.selectedId === detail.id) cidLoading.value = false;
     }
   },
   { immediate: true },
@@ -211,14 +214,25 @@ function spliceCidImages(html: string): string {
         // Marked: an inline part is message content, not a remote pixel —
         // the loaded-pixel stripper must never eat it.
         img.setAttribute("data-cid-spliced", cid);
+        img.removeAttribute("data-cid-loading");
         img.removeAttribute("data-cid-missing");
+        // Any width/height attributes the sender carried stay on the tag:
+        // the browser reserves that aspect ratio while the blob decodes,
+        // so the text after the image does not jump when it lands. For
+        // dimension-less parts the scoped loading placeholder (below)
+        // held the reserved box until this swap.
       } else if (cidLoading.value) {
-        // the part's fetch is still in flight — "arriving", not "missing"
+        // The part's fetch is still in flight — "arriving", not "missing".
+        // The body text renders around a reserved placeholder (the
+        // data-cid-loading box in the scoped styles) right away: removing
+        // src (alt text stays) keeps the cached text visible immediately
+        // instead of holding the whole sheet for the part fetch.
         img.removeAttribute("src");
         img.setAttribute("data-cid-loading", cid);
         img.removeAttribute("data-cid-missing");
       } else {
         img.removeAttribute("src");
+        img.removeAttribute("data-cid-loading");
         img.setAttribute("data-cid-missing", cid);
       }
     }
@@ -377,9 +391,13 @@ const position = computed(() => {
 });
 
 function retryDetail() {
-  const summary = mail.selectedSummary;
-  if (summary) void mail.select(summary.id);
+  mail.retryFailedSelect();
 }
+
+onBeforeUnmount(() => {
+  revokeCidImages();
+  closePreview();
+});
 
 /* ---- W1 organize (Round 3): reader-side write affordances ---- */
 
@@ -544,9 +562,13 @@ function closePreview() {
   preview.value = null;
 }
 
-/** "Save all": one getAttachment loop at a time (the single downloading
- *  guard stays), reusing the cached raw source. Oversize files are skipped
- *  with an honest note; a failure names the file and stops. */
+/** "Save all (.zip)": with 2+ attachments, fetch every file's bytes and
+ *  download ONE <subject>-attachments.zip (built client-side by
+ *  api/zip.ts) instead of firing one browser download per file — multi-
+ *  download prompts and half-saved sets are the old loop's failure mode.
+ *  A single attachment still saves as itself. Oversize files are skipped
+ *  with an honest note; a failure names the file, stops, and downloads
+ *  nothing (no partial zip dressed up as a complete one). */
 const saveAllBusy = ref(false);
 
 async function saveAllAttachments() {
@@ -559,6 +581,7 @@ async function saveAllAttachments() {
   let saved = 0;
   let skipped = 0;
   try {
+    const files: Array<{ name: string; bytes: Uint8Array }> = [];
     for (const attachment of attachments) {
       if ((attachment.size ?? 0) > DOWNLOAD_MAX_BYTES) {
         skipped += 1;
@@ -566,14 +589,29 @@ async function saveAllAttachments() {
       }
       downloadingName.value = attachment.name;
       const { bytes } = await getBackend().getAttachment!(detail.id, folderPath, attachment);
-      saveBlob(
+      files.push({
+        name: sanitizeFilename(attachment.name, "attachment"),
         bytes,
-        sanitizeFilename(attachment.name, "attachment"),
-        attachment.contentType || "application/octet-stream",
-      );
-      saved += 1;
+      });
     }
-    if (saved > 0) toast.ok(`Saved ${saved} attachment${saved === 1 ? "" : "s"}`);
+    if (files.length > 0) {
+      if (attachments.length > 1) {
+        const filename = `${sanitizeFilename(detail.subject, "message")}-attachments.zip`;
+        saveBlob(buildZip(files), filename, "application/zip");
+        saved = files.length;
+        toast.ok(
+          `Saved ${saved} attachment${saved === 1 ? "" : "s"} as ${filename}`,
+        );
+      } else {
+        saveBlob(
+          files[0]!.bytes,
+          files[0]!.name,
+          attachments[0]?.contentType || "application/octet-stream",
+        );
+        saved = files.length;
+        toast.ok(`Saved ${files[0]!.name}`);
+      }
+    }
     if (skipped > 0) toast.err(`${skipped} over the 25 MB limit — use Thunderbird for ${skipped === 1 ? "it" : "them"}.`);
   } catch (cause) {
     toast.err(
@@ -614,15 +652,33 @@ watch(
 
 const unsubscribe = computed(() => mail.headersFor(mail.selectedId)?.unsubscribe);
 
-/** mailto route → a prefilled DRAFT (never a send — Letterfold drafts only). */
+/** Dismissed mailing-list notices, per message id (this session only —
+ *  re-opening the reader in a fresh tab shows the bar again). */
+const dismissedUnsubscribeIds = ref<string[]>([]);
+
+const showUnsubscribeBar = computed(() => {
+  const info = unsubscribe.value;
+  if (!info || (!info.https && !info.mailto)) return false;
+  const id = mail.selectedId;
+  if (!id) return false;
+  return !dismissedUnsubscribeIds.value.includes(id);
+});
+
+function dismissUnsubscribe() {
+  const id = mail.selectedId;
+  if (!id || dismissedUnsubscribeIds.value.includes(id)) return;
+  dismissedUnsubscribeIds.value = [...dismissedUnsubscribeIds.value, id];
+}
+
+/** mailto route → a prefilled DRAFT via compose.openTo (never a send —
+ *  Letterfold drafts only; the subject/body prefill rides along). */
 function unsubscribeByMail() {
   const mailto = unsubscribe.value?.mailto;
   if (!mailto || !compose.entryVisible) return;
   const address = mailto.replace(/^mailto:/i, "").split("?")[0]!.trim();
   if (!address) return;
-  compose.openNew();
+  compose.openTo({ name: "", email: address });
   if (!compose.open) return;
-  compose.to = [{ name: "", email: address }];
   compose.subject = "unsubscribe";
   compose.body = "<p>unsubscribe</p>";
   compose.markDirty();
@@ -631,7 +687,14 @@ function unsubscribeByMail() {
 function unsubscribeByLink() {
   const url = unsubscribe.value?.https;
   if (!url) return;
-  window.open(url, "_blank", "noopener");
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/** The one labelled action: the https page when the message advertises
+ *  one, else the prefilled mailto draft. */
+function unsubscribeAction() {
+  if (unsubscribe.value?.https) unsubscribeByLink();
+  else unsubscribeByMail();
 }
 
 /* ---- WP 2.3: the raw-headers viewer ---- */
@@ -695,6 +758,55 @@ function printSheet() {
   window.print();
 }
 
+/* ---- Private device-local message notes (stores/notes.ts) ----
+ * Quiet and compact: a subtle "Add note" affordance under the body that
+ * expands an inline editor; an existing note shows its text plus a dot
+ * indicator. Notes live only in this browser's localStorage. */
+
+const noteOpen = ref(false);
+const noteDraft = ref("");
+const noteTextarea = ref<HTMLTextAreaElement | null>(null);
+
+const currentNote = computed(() =>
+  mail.selectedId ? notes.noteFor(mail.selectedId) : "",
+);
+const hasCurrentNote = computed(() => currentNote.value.trim().length > 0);
+
+watch(
+  () => mail.selectedId,
+  (id) => {
+    noteOpen.value = false;
+    noteDraft.value = id ? notes.noteFor(id) : "";
+  },
+  { immediate: true },
+);
+
+function openNoteEditor() {
+  noteDraft.value = currentNote.value;
+  noteOpen.value = true;
+  void nextTick(() => noteTextarea.value?.focus());
+}
+
+function saveNote() {
+  const id = mail.selectedId;
+  if (!id) return;
+  notes.setNote(id, noteDraft.value);
+  noteOpen.value = false;
+}
+
+function clearNote() {
+  const id = mail.selectedId;
+  if (!id) return;
+  notes.clearNote(id);
+  noteDraft.value = "";
+  noteOpen.value = false;
+}
+
+function cancelNote() {
+  noteDraft.value = currentNote.value;
+  noteOpen.value = false;
+}
+
 /* ---- Review #3: the phone toolbar keeps 4–5 primary actions; the rest
  * moves into the ⋯ menu (one toolbar row, every control a ≥44 px target).
  * The desktop toolbar keeps its full inline set. ---- */
@@ -715,7 +827,11 @@ function fromMore(action: () => void) {
          never reflows the pane); no fake ghost buttons (P3 item 13) -->
     <div v-if="!mail.selectedDetail && !mail.detailLoading && !mail.detailError" class="flex h-full w-full flex-col">
       <div class="min-h-[49px] flex-none border-b border-base-300/70 px-[var(--inset)]" aria-hidden="true" />
-      <p class="flex flex-1 items-center justify-center px-[var(--inset)] text-center text-[13px] text-base-content/65">Select a message to read</p>
+      <div class="flex flex-1 flex-col items-center justify-center gap-2 px-[var(--inset)] text-center">
+        <IconGlyph name="mail" :size="28" class="text-base-content/30" />
+        <p class="text-[14px] font-medium text-base-content/70">Select a message to read</p>
+        <p class="agate hidden text-base-content/65 md:block">Press <kbd class="kbd kbd-xs font-sans">C</kbd> to compose or <kbd class="kbd kbd-xs font-sans">/</kbd> to search</p>
+      </div>
     </div>
 
     <!-- loading (delayed: earned only past the 300 ms window) -->
@@ -742,7 +858,7 @@ function fromMore(action: () => void) {
 
     <!-- the record sheet -->
     <article v-else-if="mail.selectedDetail" ref="sheetRef" class="record-sheet flex min-h-0 min-w-0 flex-1 flex-col">
-      <div class="min-h-0 flex-1 overflow-y-auto">
+      <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         <!-- toolbar (2026-12-10 part 3): grouped — archive/delete/move |
              read/flag/tags | more — with the position counter + prev/next
              together on the right. Desktop/tablet only: on phones the
@@ -750,11 +866,11 @@ function fromMore(action: () => void) {
              bottom bar below own these actions. Every icon-only control
              carries .touch-target. Reply/Forward live as labelled buttons
              under the body now, not as toolbar glyphs. -->
-        <div data-testid="reader-toolbar" class="sticky top-0 z-20 hidden flex-wrap items-center gap-1 border-b border-base-300/70 bg-base-100 px-[var(--inset)] py-1.5 print:hidden md:flex">
+        <div data-testid="reader-toolbar" class="sticky top-0 z-20 hidden items-center gap-0.5 border-b border-base-300/70 bg-base-100 px-[var(--inset)] py-1.5 print:hidden md:flex">
           <template v-if="mail.actionsVisible">
             <!-- group 1: file it away -->
             <button
-              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px] text-base-content/70"
+              class="btn btn-ghost btn-sm gap-1 px-1.5 touch-target [--hit-inset:-6px] text-base-content/70"
               title="Archive — moves to this account's Archive folder (E)"
               aria-label="Archive this message"
               data-testid="archive-button"
@@ -765,7 +881,7 @@ function fromMore(action: () => void) {
             </button>
             <button
               v-if="mail.canDelete && !accounts.scopeIsDiscarded"
-              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px] text-base-content/70 hover:text-error"
+              class="btn btn-ghost btn-sm gap-1 px-1.5 touch-target [--hit-inset:-6px] text-base-content/70 hover:text-error"
               title="Delete — moves to Trash (undo from the slip)"
               aria-label="Delete this message (moves to Trash)"
               :disabled="mail.writeBusy"
@@ -774,21 +890,20 @@ function fromMore(action: () => void) {
               <IconGlyph name="trash" :size="15" />
             </button>
             <MoveMenu :items="currentRef" />
-            <span class="mx-1.5 h-5 w-px flex-none bg-base-300" aria-hidden="true" />
+            <span class="mx-1 h-5 w-px flex-none bg-base-300" aria-hidden="true" />
             <!-- group 2: read state, flag, tags -->
             <button
-              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px]"
+              class="btn btn-ghost btn-sm gap-1 px-1.5 touch-target [--hit-inset:-6px]"
               :class="isRead ? 'text-base-content/70' : 'text-primary'"
               :title="isRead ? 'Mark unread' : 'Mark read'"
               :aria-label="isRead ? 'Mark unread' : 'Mark read'"
-              :aria-pressed="isRead"
               :disabled="mail.writeBusy"
               @click="toggleRead"
             >
               <IconGlyph :name="isRead ? 'mail' : 'mail-open'" :size="15" />
             </button>
             <button
-              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px]"
+              class="btn btn-ghost btn-sm gap-1 px-1.5 touch-target [--hit-inset:-6px]"
               :class="isFlagged ? 'text-warning' : 'text-base-content/70'"
               :title="isFlagged ? 'Remove flag' : 'Flag'"
               :aria-label="isFlagged ? 'Remove flag' : 'Flag'"
@@ -803,15 +918,15 @@ function fromMore(action: () => void) {
 
           <!-- kebab: export / source / print (every width that shows this
                toolbar); phone actions ride the app-bar menu in TopBar -->
-          <details v-if="mail.actionsVisible || canCompose || canExport" ref="moreMenu" v-dismiss class="dropdown">
+          <details v-if="mail.actionsVisible || canCompose || canExport" ref="moreMenu" v-dismiss class="dropdown dropdown-end">
             <summary
-              class="btn btn-ghost btn-sm gap-1 px-2 touch-target [--hit-inset:-6px] text-base-content/70"
+              class="btn btn-ghost btn-sm gap-1 px-1.5 touch-target [--hit-inset:-6px] text-base-content/70"
               aria-label="More actions"
               title="More actions"
             >
               <IconGlyph name="dots" :size="16" />
             </summary>
-            <div class="dropdown-content z-30 mt-1 w-56 rounded-[var(--radius-box)] border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]" role="menu" aria-label="More message actions">
+            <div class="dropdown-content right-0 left-auto z-30 mt-1 w-56 rounded-[var(--radius-box)] border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]" role="menu" aria-label="More message actions">
               <button
                 v-if="canExport"
                 type="button"
@@ -845,10 +960,10 @@ function fromMore(action: () => void) {
           </details>
 
           <!-- right: position + prev/next together -->
-          <div class="ml-auto flex flex-none items-center gap-1">
-            <span v-if="position" class="agate tabular">{{ position }}</span>
+          <div class="ml-auto flex flex-none items-center gap-0.5 whitespace-nowrap">
+            <span v-if="position" class="agate hidden tabular xl:inline">{{ position }}</span>
             <button
-              class="btn btn-ghost btn-sm px-2 touch-target [--hit-inset:-6px] disabled:opacity-40"
+              class="btn btn-ghost btn-sm px-1.5 touch-target [--hit-inset:-6px] disabled:opacity-40"
               :disabled="!mail.prevId"
               aria-label="Previous message"
               title="Previous (k)"
@@ -857,7 +972,7 @@ function fromMore(action: () => void) {
               <IconGlyph name="chevron-left" :size="15" />
             </button>
             <button
-              class="btn btn-ghost btn-sm px-2 touch-target [--hit-inset:-6px] disabled:opacity-40"
+              class="btn btn-ghost btn-sm px-1.5 touch-target [--hit-inset:-6px] disabled:opacity-40"
               :disabled="!mail.nextId"
               aria-label="Next message"
               title="Next (j)"
@@ -938,22 +1053,32 @@ function fromMore(action: () => void) {
           <time class="agate ml-auto flex-none whitespace-nowrap pt-1 tabular" :datetime="mail.selectedDetail.date"><span class="md:hidden">{{ shortDate }}</span><span class="hidden md:inline">{{ fullDate(mail.selectedDetail.date) }}</span></time>
         </div>
 
-        <!-- WP 2.2: the List-Unsubscribe routes (agate line under the sender
-             block; the mailto route prefills a DRAFT — never a send) -->
-        <div v-if="unsubscribe" class="mt-2 flex flex-wrap items-center gap-2" role="note">
-          <span class="agate">Unsubscribe:</span>
+        <!-- WP 2.2: a dismissible mailing-list bar under the sender block
+             (right above the body): one labelled Unsubscribe action —
+             the https page in a new tab when advertised, else a prefilled
+             mailto DRAFT (never a send) — plus a × to put it away for
+             this message. The mailto route stays offered alongside a
+             link, as before. -->
+        <div
+          v-if="showUnsubscribeBar && unsubscribe"
+          class="mt-3 flex flex-wrap items-center gap-2 rounded-field border border-base-300 bg-base-200 px-3 py-2 print:hidden"
+          role="note"
+          data-testid="unsubscribe-bar"
+        >
+          <span class="agate">Mailing list</span>
           <button
-            v-if="unsubscribe.https"
             type="button"
             class="btn btn-outline btn-xs h-6 min-h-6"
-            @click="unsubscribeByLink"
+            :title="unsubscribe.https ? 'Unsubscribe — opens the list page in a new tab' : 'Unsubscribe — drafts a leave note'"
+            @click="unsubscribeAction"
           >
-            Open list page
+            Unsubscribe
           </button>
           <button
-            v-if="unsubscribe.mailto && compose.entryVisible"
+            v-if="unsubscribe.https && unsubscribe.mailto && compose.entryVisible"
             type="button"
             class="btn btn-outline btn-xs h-6 min-h-6"
+            title="Draft a leave note instead"
             @click="unsubscribeByMail"
           >
             Draft a leave note
@@ -961,6 +1086,16 @@ function fromMore(action: () => void) {
           <span v-if="unsubscribe.oneClick" class="agate text-base-content/65">
             One-click unsubscribe needs a sending account — use the link or Thunderbird.
           </span>
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs btn-circle ml-auto flex-none"
+            aria-label="Dismiss mailing list notice"
+            title="Dismiss"
+            data-testid="unsubscribe-dismiss"
+            @click="dismissUnsubscribe"
+          >
+            <IconGlyph name="close" :size="13" />
+          </button>
         </div>
 
         <!-- Details panel: the authentication result + headers as received -->
@@ -989,12 +1124,12 @@ function fromMore(action: () => void) {
               <pre class="agate overflow-x-auto whitespace-pre">{{ headersText }}</pre>
               <button
                 type="button"
-                class="btn btn-ghost btn-xs mt-1.5"
+                class="btn btn-ghost btn-xs mt-1.5 gap-1"
                 aria-label="Copy headers"
                 title="Copy headers"
                 @click="copyHeaders"
               >
-                <IconGlyph name="check" :size="12" />
+                Copy headers
               </button>
             </div>
           </details>
@@ -1046,6 +1181,68 @@ function fromMore(action: () => void) {
           </button>
         </div>
 
+        <!-- private device-local note: a quiet collapsible section under
+             the body. Closed, it is one subtle button (with a dot when a
+             note exists) and, when noted, the note text itself; open, an
+             inline textarea with Save/Clear and the honest caption. -->
+        <div class="mt-5 print:hidden" data-testid="message-note">
+          <button
+            v-if="!noteOpen"
+            type="button"
+            class="btn btn-ghost btn-xs gap-1.5 px-1.5 text-base-content/70"
+            :aria-label="hasCurrentNote ? 'Edit note' : 'Add note'"
+            :aria-expanded="noteOpen"
+            data-testid="add-note-button"
+            @click="openNoteEditor"
+          >
+            <IconGlyph name="file-text" :size="13" />
+            {{ hasCurrentNote ? "Note" : "Add note" }}
+            <span
+              v-if="hasCurrentNote"
+              class="h-1.5 w-1.5 flex-none rounded-full bg-primary"
+              aria-hidden="true"
+            />
+            <span v-if="hasCurrentNote" class="sr-only">This message has a note</span>
+          </button>
+          <div
+            v-if="!noteOpen && hasCurrentNote"
+            class="mt-1.5 rounded-field border border-base-300 bg-base-200 px-3 py-2"
+          >
+            <p class="whitespace-pre-line text-[12.5px] text-base-content/70">{{ currentNote }}</p>
+            <p class="agate mt-1 text-base-content/65">Saved on this device</p>
+          </div>
+
+          <div v-else-if="noteOpen">
+            <label class="agate mb-1 block" for="reader-note-text">Note</label>
+            <textarea
+              id="reader-note-text"
+              ref="noteTextarea"
+              v-model="noteDraft"
+              rows="3"
+              placeholder="Add a private note…"
+              aria-label="Message note"
+              class="textarea textarea-bordered w-full text-[13px]"
+            />
+            <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <button type="button" class="btn btn-primary btn-xs" @click="saveNote">
+                Save
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs"
+                :disabled="!hasCurrentNote && !noteDraft.trim()"
+                @click="clearNote"
+              >
+                Clear
+              </button>
+              <button type="button" class="btn btn-ghost btn-xs" @click="cancelNote">
+                Cancel
+              </button>
+              <span class="agate ml-auto text-base-content/65">Saved on this device</span>
+            </div>
+          </div>
+        </div>
+
         <!-- attachments inventory (Stage 2: entries download via raw-source extraction) -->
         <div v-if="mail.selectedDetail.attachments.length > 0" class="mt-6 border-t border-base-300 pt-3">
           <div class="flex items-baseline gap-2">
@@ -1058,11 +1255,11 @@ function fromMore(action: () => void) {
               @click="saveAllAttachments"
             >
               <IconGlyph
-                name="download"
+                :name="saveAllBusy ? 'refresh' : 'download'"
                 :size="12"
                 :class="saveAllBusy ? 'animate-spin' : ''"
               />
-              {{ saveAllBusy ? "Saving…" : "Save all" }}
+              {{ saveAllBusy ? "Saving…" : "Save all (.zip)" }}
             </button>
           </div>
           <ul class="mt-2 flex flex-wrap items-start gap-1.5">
@@ -1350,3 +1547,21 @@ function fromMore(action: () => void) {
     </Teleport>
   </section>
 </template>
+
+<style scoped>
+/* Inline cid: images must not shove the body text around while they
+ * arrive. The loading placeholder reserves its box up front (min-height
+ * matching the global 180×64 treatment in style.css, plus the pulse
+ * there) so the cached text below it stays put; the spliced part then
+ * swaps in at the same inline position — early (blob URL, decodes at
+ * once) and, when the sender carried width/height attributes, with
+ * that aspect ratio already reserving the height before decode. */
+:deep(.register-prose img[data-cid-loading]) {
+  min-width: 180px;
+  min-height: 64px;
+  box-sizing: border-box;
+  vertical-align: middle;
+  background: var(--color-base-200);
+}
+
+</style>

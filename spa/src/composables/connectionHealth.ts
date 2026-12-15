@@ -27,6 +27,10 @@ const checkedAt = ref<number | null>(null);
  *  header pill's "N min ago" (a failed probe leaves it where it was, so a
  *  red pill still says when it last worked). */
 const lastOkAt = ref<number | null>(null);
+/** The add-on version the last dismissed notice (or a silent first boot)
+ *  recorded; a probe reporting a different version raises the notice. */
+const ADDON_VERSION_KEY = "letterfold.lastAddonVersion";
+const addonUpdate = ref<{ from: string; to: string } | null>(null);
 let inflight: Promise<void> | null = null;
 
 /** A dead sidecar must not own the ONE probe's slot forever: the health
@@ -59,6 +63,7 @@ export function checkHealth(opts: { silent?: boolean } = {}): Promise<void> {
       if (health.value?.commonpost?.reachable) lastOkAt.value = checkedAt.value;
       checking.value = false;
       inflight = null;
+      noteAddonVersion(health.value);
       healStaleRead();
     }
   })();
@@ -78,9 +83,47 @@ function healStaleRead(): void {
   }
 }
 
+/** Record/compare the add-on version a probe reported: the first version
+ *  seen is stored silently; a later different one raises `addonUpdate`
+ *  until dismissed. Storage failures never break the probe. */
+function noteAddonVersion(current: HealthInfo | null): void {
+  const next = current?.commonpost?.serverInfo?.version?.trim();
+  if (!next) return;
+  try {
+    const prev = localStorage.getItem(ADDON_VERSION_KEY);
+    if (!prev) {
+      localStorage.setItem(ADDON_VERSION_KEY, next);
+      return;
+    }
+    if (prev !== next) addonUpdate.value = { from: prev, to: next };
+  } catch {
+    /* storage unavailable — no notice, the probe answer still stands */
+  }
+}
+
+/** Dismiss the add-on-updated notice, recording its version as seen. */
+export function dismissAddonUpdate(): void {
+  const pending = addonUpdate.value;
+  if (!pending) return;
+  try {
+    localStorage.setItem(ADDON_VERSION_KEY, pending.to);
+  } catch {
+    /* storage unavailable — clearing the notice is still honest */
+  }
+  addonUpdate.value = null;
+}
+
 /** The shared probe state — read-only consumers destructure what they need. */
 export function useConnectionHealth() {
-  return { health, checking, checkedAt, lastOkAt, checkHealth };
+  return {
+    health,
+    checking,
+    checkedAt,
+    lastOkAt,
+    addonUpdate,
+    dismissAddonUpdate,
+    checkHealth,
+  };
 }
 
 /** How often the open app re-verifies the backend in the background. The
@@ -140,6 +183,9 @@ export function connectionStatusLine(
       label: `Reading from the last good register (as of ${new Date(connection.staleReadAsOf).toLocaleTimeString()})`,
       ok: false,
     };
+  }
+  if (current?.bridge?.status === "down") {
+    return { label: "Thunderbird isn't answering", ok: false };
   }
   if (current?.commonpost?.reachable) return { label: "Connected", ok: true };
   return { label: "Not connected", ok: false };

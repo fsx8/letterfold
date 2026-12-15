@@ -81,7 +81,7 @@ export function listDate(iso: string, now = new Date()): string {
   const sameDay = date.toDateString() === now.toDateString();
   if (sameDay) return timeFormat.format(date);
   const ageDays = (now.getTime() - date.getTime()) / 86_400_000;
-  if (ageDays < 6) return dayFormat.format(date);
+  if (ageDays >= 0 && ageDays < 6) return dayFormat.format(date);
   return dayMonthFormat.format(date);
 }
 

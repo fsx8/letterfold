@@ -25,6 +25,7 @@ import { useAccountsStore } from "./stores/accounts";
 import { useComposeStore } from "./stores/compose";
 import { isSessionExpiredError, useConnectionStore } from "./stores/connection";
 import { useMailStore } from "./stores/mail";
+import { useSettingsStore } from "./stores/settings";
 import { useUiStore } from "./stores/ui";
 
 // The composer carries Tiptap/ProseMirror (~half the bundle) — loaded on
@@ -35,6 +36,7 @@ const ui = useUiStore();
 const mail = useMailStore();
 const accounts = useAccountsStore();
 const compose = useComposeStore();
+const settings = useSettingsStore();
 
 // WP 2.22: the PWA unread badge (feature-detected, opt-out, cosmetic).
 useAppBadge();
@@ -197,7 +199,7 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === "Escape") {
     // The composer sits on top of everything; it answers first, and its
     // close path saves the draft (or asks when the save fails).
-    if (compose.open) {
+    if (compose.open && !compose.minimized) {
       if (compose.confirm) {
         compose.cancelConfirm();
       } else {
@@ -223,7 +225,7 @@ function onKeydown(event: KeyboardEvent) {
 
   // The composer owns the keyboard while open (its fields are guarded above;
   // anything reaching here is a body-level key) — no hijacks behind the sheet.
-  if (compose.open) return;
+  if (compose.open && !compose.minimized) return;
   // The overlays own the keyboard while open.
   if (ui.paletteOpen) return;
   if (ui.shortcutsOpen) return;
@@ -278,7 +280,7 @@ function onKeydown(event: KeyboardEvent) {
     newComposeShortcut();
     return;
   }
-  if (event.key.toLowerCase() === "g" && inMailView) {
+  if (event.key.toLowerCase() === "g") {
     event.preventDefault();
     armChord();
     return;
@@ -426,7 +428,11 @@ onBeforeUnmount(() => {
        or calls keep failing) -->
   <ConnectionBanner />
 
-  <div class="app-shell gap-[var(--shell-gap)] p-[var(--shell-gap)] max-md:gap-0 max-md:p-0">
+  <div
+    class="app-shell gap-[var(--shell-gap)] px-[var(--shell-gap)] pb-[var(--shell-gap)] pt-1 max-md:gap-0 max-md:p-0"
+    :data-rail-collapsed="settings.railCollapsed ? 'true' : undefined"
+    :style="settings.listWidth ? { '--list-width': `${settings.listWidth}px` } : undefined"
+  >
     <!-- Register rail: persistent pane on desktop, drawer below 1024px.
          Second edition: every pane is an elevated panel on the canvas. -->
     <aside
@@ -434,7 +440,9 @@ onBeforeUnmount(() => {
       :class="
         ui.railDrawerOpen
           ? 'max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:w-72 max-lg:shadow-[0_0_28px_var(--sheet-shadow)] max-lg:rounded-r-2xl'
-          : 'max-lg:hidden lg:flex'
+          : settings.railCollapsed
+            ? 'hidden'
+            : 'max-lg:hidden lg:flex'
       "
       aria-label="Accounts and folders"
     >
@@ -458,14 +466,14 @@ onBeforeUnmount(() => {
       />
     </template>
 
-    <!-- contacts register: search + cards (spans list + reader columns) -->
-    <ContactsView v-else-if="ui.activeView === 'contacts'" class="letterfold-panel min-h-0 flex-col overflow-hidden lg:col-span-2" />
+    <!-- contacts register: search + cards (spans list + reader columns on md+) -->
+    <ContactsView v-else-if="ui.activeView === 'contacts'" class="letterfold-panel min-h-0 flex-col overflow-hidden md:col-span-2" />
 
     <!-- the week on one page -->
-    <AgendaView v-else-if="ui.activeView === 'agenda'" class="letterfold-panel min-h-0 flex-col overflow-hidden lg:col-span-2" />
+    <AgendaView v-else-if="ui.activeView === 'agenda'" class="letterfold-panel min-h-0 flex-col overflow-hidden md:col-span-2" />
 
     <!-- preferences (routed: /settings) -->
-    <SettingsView v-else class="letterfold-panel min-h-0 flex-col overflow-hidden lg:col-span-2" />
+    <SettingsView v-else class="letterfold-panel min-h-0 flex-col overflow-hidden md:col-span-2" />
   </div>
 
   <!-- review #27/#28: the phone nav is on every view (views only — the

@@ -72,3 +72,29 @@ describe("mapDetail — bodyFormat honesty (requested format rides along)", () =
     expect(mapDetail(flagless, "html").bodyFormat).toBe("text");
   });
 });
+
+describe("mapDetail — inline attachments (commonpost v0.29.0 isInline)", () => {
+  it("filters isInline:true entries, keeps isInline:false and omitted", () => {
+    const detail = mapDetail(
+      raw({
+        attachments: [
+          {
+            name: "inline-photo.png",
+            isInline: true,
+            contentType: "image/png",
+          },
+          {
+            name: "report.pdf",
+            isInline: false,
+            contentType: "application/pdf",
+          },
+          { name: "photo.png", contentType: "image/png" },
+        ],
+      }),
+    );
+    expect(detail.attachments.map((a) => a.name)).toEqual([
+      "report.pdf",
+      "photo.png",
+    ]);
+  });
+});

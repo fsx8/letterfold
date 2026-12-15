@@ -221,7 +221,8 @@ function listStamp(iso: string): string {
           </span>
           <span v-if="!entry.summary.read" class="unread-dot flex-none" aria-label="unread" />
           <span
-            class="agate flex-none tabular transition-opacity duration-[160ms] group-focus-within/entry:opacity-0 group-hover/entry:opacity-0"
+            class="agate flex-none tabular transition-opacity duration-[160ms]"
+            :class="!entry.isCurrent && rowActionsVisible ? 'group-focus-within/entry:opacity-0 group-hover/entry:opacity-0' : ''"
           >{{ listStamp(entry.summary.date) }}</span>
           <IconGlyph
             v-if="!entry.isCurrent"
@@ -262,6 +263,7 @@ function listStamp(iso: string): string {
           <MoveMenu
             :items="rowRef(entry.detail, { id: entry.summary.id, folderPath: entry.summary.folderPath })"
             label=""
+            :shortcut-target="false"
           />
         </div>
 

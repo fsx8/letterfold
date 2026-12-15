@@ -152,4 +152,13 @@ describe("sanitizeMailHtml — the reader body gate (stable subset)", () => {
     expect(out).toContain('referrerpolicy="no-referrer"');
     expect(out).toContain('loading="lazy"');
   });
+
+  it("out-of-range CSS hex escapes (\\ffffff) never throw or bypass sibling checks", () => {
+    const out = sanitizeMailHtml(
+      `${SENTINEL}<div style="color:\\ffffff;background:url(//tracker.evil/px.gif);position:/*x*/fixed"><a href="https://x.example">link</a></div>`,
+    );
+    expect(out).not.toContain("tracker.evil");
+    expect(out).not.toContain("fixed");
+    expect(out).toContain("noopener noreferrer");
+  });
 });

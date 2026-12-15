@@ -80,7 +80,7 @@ const letter = computed(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 2px;
+  border-radius: 9999px;
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;

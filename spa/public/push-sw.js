@@ -196,14 +196,15 @@ self.addEventListener("notificationclick", (event) => {
         }
       }
       if (focused) {
-        // WP 4.3: focus() alone changes nothing — navigate the existing
-        // window to the deep link, or hand it to the app when the URL
-        // cannot be navigated (the SPA resolves the token; a stale one
-        // degrades to All mail per the WP 2.1 contract).
-        try {
-          await focused.navigate(target);
-        } catch {
-          focused.postMessage({ type: "letterfold-navigate", url: target });
+        // Count-only notifications point to "/" — focusing the live app is
+        // enough and avoids reloading away an open composer or scroll state.
+        // Only deep-link notifications (with a message token / path) navigate.
+        if (target && target !== "/") {
+          try {
+            await focused.navigate(target);
+          } catch {
+            focused.postMessage({ type: "letterfold-navigate", url: target });
+          }
         }
       } else {
         focused = await self.clients.openWindow(target);

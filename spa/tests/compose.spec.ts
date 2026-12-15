@@ -245,6 +245,84 @@ describe("compose store — the honest close guard (review finding 3)", () => {
       expect(compose.sendState).toBe("failed");
       expect(compose.sendError).toMatch(/draft could not be saved/i);
     });
+
+    it("sendWithUndo() fires sendMail after the grace window even when closed or another draft opens", async () => {
+      const compose = await openSendableComposer();
+      const { useSettingsStore } = await import("../src/stores/settings");
+      const settings = useSettingsStore();
+      settings.setUndoSendSeconds(5);
+      compose.to = [{ name: "", email: "mareike@wernerstudio.example" }];
+      compose.subject = "Delayed send test";
+      compose.setBody("<p>Queued with undo.</p>");
+      const backend = getBackend();
+      vi.spyOn(backend, "saveDraft").mockResolvedValue({
+        success: true,
+        messageId: "draft-undo-1",
+        folderPath: "/Drafts",
+      });
+      const sentSpy = vi
+        .spyOn(backend, "sendMail")
+        .mockResolvedValue({ success: true });
+
+      vi.useFakeTimers();
+      try {
+        expect(await compose.sendWithUndo()).toBe(true);
+        expect(compose.open).toBe(false);
+        expect(sentSpy).not.toHaveBeenCalled();
+
+        // Opening a new composer during the window must not cancel the pending send.
+        compose.openNew();
+        expect(compose.open).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(sentSpy).toHaveBeenCalledTimes(1);
+        expect(sentSpy.mock.calls[0]?.[0]?.subject).toBe("Delayed send test");
+      } finally {
+        vi.useRealTimers();
+        settings.setUndoSendSeconds(0);
+      }
+    });
+
+    it("sendWithUndo() cancels and restores the composer when Undo is clicked before deadline", async () => {
+      const compose = await openSendableComposer();
+      const { useSettingsStore } = await import("../src/stores/settings");
+      const { useToastStore } = await import("../src/stores/toast");
+      const settings = useSettingsStore();
+      settings.setUndoSendSeconds(5);
+      compose.to = [{ name: "", email: "mareike@wernerstudio.example" }];
+      compose.subject = "Cancel me";
+      compose.setBody("<p>Wait, forgot attachment.</p>");
+      const backend = getBackend();
+      vi.spyOn(backend, "saveDraft").mockResolvedValue({
+        success: true,
+        messageId: "draft-undo-2",
+        folderPath: "/Drafts",
+      });
+      const sentSpy = vi
+        .spyOn(backend, "sendMail")
+        .mockResolvedValue({ success: true });
+
+      vi.useFakeTimers();
+      try {
+        expect(await compose.sendWithUndo()).toBe(true);
+        expect(compose.open).toBe(false);
+
+        const undoToast = useToastStore().items.find(
+          (t) => t.action?.label === "Undo",
+        );
+        expect(undoToast).toBeDefined();
+        undoToast!.action!.run();
+
+        expect(compose.open).toBe(true);
+        expect(compose.subject).toBe("Cancel me");
+
+        await vi.advanceTimersByTimeAsync(6_000);
+        expect(sentSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+        settings.setUndoSendSeconds(0);
+      }
+    });
   });
 });
 
@@ -394,6 +472,30 @@ describe("the composer sanitizer (WP 5.2)", () => {
       '<a href="data:text/html;base64,PHNjcmlwdD4=">sneaky</a>',
     );
     expect(out).not.toContain('href="data:');
+  });
+
+  it("strips every remote image form — https://, http://, // and CSS background urls — keeping only data:image/*", async () => {
+    const { sanitizeComposerBody } = await import("../src/stores/compose");
+    const html = [
+      '<img src="https://tracker.example/https.png" alt="https">',
+      '<img src="http://tracker.example/http.png" alt="http">',
+      '<img src="//tracker.example/protocol-relative.png" alt="protocol-relative">',
+      '<img src="data:image/png;base64,iVBORw0KGgo=" alt="inline">',
+      '<div style="background-image: url(https://tracker.example/bg-https.png)">bg https</div>',
+      '<p style="background: url(http://tracker.example/bg-http.png)">bg http</p>',
+      "<span style=\"background-image:url('//tracker.example/bg-relative.png')\">bg // </span>",
+    ].join("");
+    const out = sanitizeComposerBody(html);
+    expect(out).not.toContain("tracker.example");
+    expect(out).not.toContain("https://tracker.example/https.png");
+    expect(out).not.toContain("http://tracker.example/http.png");
+    expect(out).not.toContain("//tracker.example/protocol-relative.png");
+    expect(out).not.toContain("bg-https.png");
+    expect(out).not.toContain("bg-http.png");
+    expect(out).not.toContain("bg-relative.png");
+    expect(out).not.toContain("background-image");
+    expect(out).not.toContain("background:");
+    expect(out).toContain("data:image/png;base64,iVBORw0KGgo=");
   });
 });
 

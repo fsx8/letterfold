@@ -117,8 +117,13 @@ function pickMove(folder: Folder) {
 /** Keyboard: Arrow/Enter walk the items, Escape closes (focus restored by
  *  the trap). */
 function onMenuKeydown(event: KeyboardEvent) {
+  if (event.key === "Tab") {
+    trap.cycle(event);
+    return;
+  }
   if (event.key === "Escape") {
     event.preventDefault();
+    event.stopPropagation();
     emit("close");
     return;
   }

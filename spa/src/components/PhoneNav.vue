@@ -20,7 +20,7 @@ import { useUiStore, type ActiveView } from "../stores/ui";
 
 const ui = useUiStore();
 
-const reading = computed(() => ui.phoneView === "reader");
+const reading = computed(() => ui.activeView === "mail" && ui.phoneView === "reader");
 
 const views: Array<{ view: ActiveView; icon: "mail" | "people" | "calendar" | "gear"; label: string }> = [
   { view: "mail", icon: "mail", label: "Mail" },
@@ -33,7 +33,7 @@ const views: Array<{ view: ActiveView; icon: "mail" | "people" | "calendar" | "g
 <template>
   <nav
     v-if="!reading"
-    class="flex h-14 flex-none items-stretch border-t border-base-300/70 bg-base-100/90 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+    class="flex min-h-14 flex-none items-stretch border-t border-base-300/70 bg-base-100/90 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     aria-label="Phone navigation"
   >
     <!-- review #27: views only, the active one a tint pill -->

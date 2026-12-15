@@ -15,6 +15,7 @@ import { createFocusTrap } from "../composables/focusTrap";
 import { useAccountsStore } from "../stores/accounts";
 import { sanitizeComposerBody, useComposeStore } from "../stores/compose";
 import { useToastStore } from "../stores/toast";
+import { useUiStore } from "../stores/ui";
 
 /**
  * The drafts composer (Round 3, Stage 3): a record sheet placed on top of
@@ -32,6 +33,7 @@ import { useToastStore } from "../stores/toast";
 const compose = useComposeStore();
 const accounts = useAccountsStore();
 const toast = useToastStore();
+const ui = useUiStore();
 
 /** Every identity of every visible account, flattened for the From select. */
 const identities = computed(() =>
@@ -53,17 +55,14 @@ const overlayRef = ref<HTMLElement | null>(null);
 const trap = createFocusTrap();
 
 watch(
-  () => compose.open,
-  (open) => {
-    if (open) {
+  () => [compose.open, compose.minimized] as const,
+  ([open, minimized]) => {
+    if (open && !minimized) {
       showCc.value = compose.cc.length > 0;
       showBcc.value = compose.bcc.length > 0;
       void nextTick(() => {
         const overlay = overlayRef.value;
         if (!overlay) return;
-        // second edition: new/draft sheets open on the TO field (who it's
-        // for is the first decision); reply/forward keep the editor-end
-        // focus (the quote is where the eye continues reading).
         const initial =
           compose.mode === "new" || compose.mode === "draft"
             ? overlay.querySelector<HTMLElement>('[aria-label="To recipients"]')
@@ -74,6 +73,14 @@ watch(
     } else {
       trap.release(); // hands focus back to the trigger (guarded)
     }
+  },
+  { immediate: true },
+);
+
+watch(
+  () => ui.isPhone,
+  (isPhone) => {
+    if (isPhone && compose.minimized) compose.minimized = false;
   },
 );
 
@@ -159,20 +166,23 @@ const editor = useEditor({
     lastEmitted.value = html;
     compose.setBody(html);
   },
+  onTransaction: () => {
+    tick.value += 1;
+  },
   onBlur: () => compose.flushOnBlur(),
 });
 
 /** Store-driven body changes (draft opened, reset) seed the editor;
  *  editor-driven changes come back identical and are ignored (no loop). */
 watch(
-  () => compose.body,
-  (value) => {
-    if (!editor.value) return;
-    if (compose.plainText) return; // the textarea owns the body in plain mode
-    if (value === lastEmitted.value) return;
+  () => [compose.body, compose.plainText, editor.value] as const,
+  ([value, plain, instance]) => {
+    if (!instance || plain) return; // the textarea owns the body in plain mode
+    if (value === lastEmitted.value && instance.getHTML() === value) return;
     lastEmitted.value = value;
-    editor.value.commands.setContent(sanitizeBody(value), { emitUpdate: false });
+    instance.commands.setContent(sanitizeBody(value), { emitUpdate: false });
   },
+  { immediate: true },
 );
 
 /** Plain-text mode swaps the editor for a textarea — the body is the raw
@@ -333,7 +343,7 @@ const sendDot = computed(() =>
 );
 
 function sendNow() {
-  void compose.send();
+  void compose.sendWithUndo();
 }
 
 function onFromChange(event: Event) {
@@ -349,20 +359,65 @@ function onSubjectInput(event: Event) {
 
 <template>
   <Teleport to="body">
+    <!-- Minimized floating pill (desktop): click anywhere to restore -->
+    <div
+      v-if="compose.open && compose.minimized"
+      class="fixed bottom-4 right-6 z-50 hidden items-center gap-2 rounded-full border border-base-300 bg-base-100 py-2 pl-4 pr-2 shadow-[0_12px_36px_var(--sheet-shadow)] md:flex print:hidden"
+      role="region"
+      aria-label="Minimized draft"
+    >
+      <button
+        type="button"
+        class="flex min-w-0 max-w-[260px] items-center gap-2 text-left"
+        title="Restore composer"
+        @click="compose.toggleMinimized()"
+      >
+        <IconGlyph name="compose" :size="14" class="flex-none text-primary" />
+        <span class="truncate text-[13px] font-semibold text-base-content">
+          {{ compose.subject.trim() || compose.title }}
+        </span>
+        <span v-if="savedLabel" class="agate flex-none">{{ savedLabel }}</span>
+      </button>
+      <button
+        type="button"
+        class="btn btn-ghost btn-xs btn-circle flex-none"
+        title="Restore composer"
+        aria-label="Restore composer"
+        @click="compose.toggleMinimized()"
+      >
+        <IconGlyph name="chevron-down" :size="13" class="rotate-180" />
+      </button>
+      <button
+        type="button"
+        class="btn btn-ghost btn-xs btn-circle flex-none"
+        :title="compose.dirty ? 'Close — the draft saves first' : 'Close'"
+        aria-label="Close composer"
+        @click="compose.attemptClose()"
+      >
+        <IconGlyph name="close" :size="13" />
+      </button>
+    </div>
+
     <div
       ref="overlayRef"
-      v-if="compose.open"
-      class="compose-overlay fixed inset-0 z-50 flex flex-col items-stretch justify-end bg-[rgba(8,14,22,0.45)] flip-step md:items-end md:justify-end md:bg-[rgba(8,14,22,0.18)] md:p-6 print:hidden"
+      v-if="compose.open && !compose.minimized"
+      class="compose-overlay fixed inset-0 z-50 flex flex-col items-stretch justify-end bg-[rgba(8,14,22,0.45)] flip-step print:hidden"
+      :class="compose.expanded
+        ? 'md:items-center md:justify-center md:bg-[rgba(8,14,22,0.35)] md:p-6'
+        : 'md:pointer-events-none md:items-end md:justify-end md:bg-transparent md:p-6'"
       role="dialog"
-      aria-modal="true"
+      :aria-modal="compose.expanded ? 'true' : undefined"
       aria-label="Drafts composer"
       @click.self="compose.attemptClose()"
       @keydown="onSheetKeydown"
     >
       <div
-        class="compose-sheet flex h-[92dvh] w-full flex-col overflow-hidden border border-base-300 bg-base-100 md:h-auto md:max-h-[min(80vh,720px)] md:w-[680px] md:rounded-2xl md:shadow-[0_24px_64px_var(--sheet-shadow)]"
+        class="compose-sheet pointer-events-auto flex h-[92dvh] w-full flex-col overflow-hidden border border-base-300 bg-base-100 md:rounded-2xl md:shadow-[0_24px_64px_var(--sheet-shadow)]"
+        :class="compose.expanded
+          ? 'md:h-[min(86vh,860px)] md:w-[min(92vw,920px)]'
+          : 'md:h-auto md:max-h-[min(80vh,720px)] md:w-[680px]'"
       >
-        <!-- head (part 3): what this sheet is + where the last save stands -->
+        <!-- head (part 3): what this sheet is + where the last save stands + window controls -->
         <header class="flex flex-none items-center gap-2 px-[var(--inset)] py-3">
           <h2 class="text-[14px] font-semibold">{{ compose.title }}</h2>
           <span v-if="compose.mode !== 'new'" class="agate hidden min-w-0 truncate md:inline" :title="compose.targetSubject">
@@ -372,16 +427,38 @@ function onSubjectInput(event: Event) {
             <span class="status" :class="savedDot" aria-hidden="true" />
             <span class="agate" :class="compose.saveError ? 'text-error' : ''">{{ savedLabel }}</span>
           </span>
-          <button
-            type="button"
-            class="btn btn-ghost btn-xs btn-circle flex-none"
-            :class="savedLabel ? '' : 'ml-auto'"
-            :title="compose.dirty ? 'Close — the draft saves first' : 'Close'"
-            aria-label="Close composer"
-            @click="compose.attemptClose()"
-          >
-            <IconGlyph name="close" :size="13" />
-          </button>
+          <div class="flex flex-none items-center gap-0.5" :class="savedLabel ? '' : 'ml-auto'">
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs btn-circle hidden md:inline-flex"
+              title="Minimize composer"
+              aria-label="Minimize composer"
+              @click="compose.toggleMinimized()"
+            >
+              <IconGlyph name="chevron-down" :size="13" />
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs btn-circle hidden md:inline-flex"
+              :title="compose.expanded ? 'Dock composer' : 'Expand composer'"
+              :aria-label="compose.expanded ? 'Dock composer' : 'Expand composer'"
+              @click="compose.toggleExpanded()"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path v-if="!compose.expanded" d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                <path v-else d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs btn-circle flex-none"
+              :title="compose.dirty ? 'Close — the draft saves first' : 'Close'"
+              aria-label="Close composer"
+              @click="compose.attemptClose()"
+            >
+              <IconGlyph name="close" :size="13" />
+            </button>
+          </div>
         </header>
 
         <!-- fields: one boxed stack, one grammar — From / To / Cc / Bcc /
@@ -627,23 +704,23 @@ function onSubjectInput(event: Event) {
           >
             <button
               type="button"
-              class="rounded-full px-2.5 py-0.5 text-[11.5px] font-medium transition-colors"
-              :class="!compose.plainText ? 'bg-base-300 font-semibold text-base-content' : 'text-base-content/65'"
+              class="rounded-full px-2.5 py-0.5 text-[12px] font-medium transition-colors"
+              :class="!compose.plainText ? 'bg-primary/12 font-semibold text-primary' : 'text-base-content/65'"
               :disabled="Boolean(compose.draftId)"
               aria-label="Rich text mode"
               :aria-pressed="!compose.plainText"
-              @click="compose.plainText = false; compose.markDirty()"
+              @click="if (compose.plainText) { compose.plainText = false; compose.markDirty(); }"
             >
               Rich
             </button>
             <button
               type="button"
-              class="rounded-full px-2.5 py-0.5 text-[11.5px] font-medium transition-colors"
-              :class="compose.plainText ? 'bg-base-300 font-semibold text-base-content' : 'text-base-content/65'"
+              class="rounded-full px-2.5 py-0.5 text-[12px] font-medium transition-colors"
+              :class="compose.plainText ? 'bg-primary/12 font-semibold text-primary' : 'text-base-content/65'"
               :disabled="Boolean(compose.draftId)"
               aria-label="Plain-text mode"
               :aria-pressed="compose.plainText"
-              @click="compose.plainText = true; compose.markDirty()"
+              @click="if (!compose.plainText) { compose.plainText = true; compose.markDirty(); }"
             >
               Plain
             </button>
@@ -653,9 +730,6 @@ function onSubjectInput(event: Event) {
             class="agate ml-auto hidden xl:inline"
           >
             Forwarded attachments are not copied — Thunderbird does that on send
-          </span>
-          <span v-else-if="compose.mode === 'reply' && !compose.plainText" class="agate ml-auto hidden md:inline">
-            Thunderbird adds the quote + signature when the draft saves
           </span>
         </div>
 
@@ -727,13 +801,14 @@ function onSubjectInput(event: Event) {
           <template v-if="compose.canSend">
             <p v-if="sendLabel" class="agate flex items-center gap-1.5" aria-live="polite">
               <span class="status" :class="sendDot" aria-hidden="true" />
-              <span :class="compose.sendState === 'failed' ? 'text-error' : ''">{{ sendLabel }}</span>
+              <span :class="compose.sendState === 'failed' ? 'text-error' : ''">
+                {{ compose.sendState === "failed" && compose.sendError ? compose.sendError : sendLabel }}
+              </span>
             </p>
             <p v-else-if="compose.mode === 'reply' || compose.mode === 'replyAll'" class="agate flex items-center gap-1.5">
               <IconGlyph name="alert" :size="12" class="flex-none text-base-content/55" />
               Sending a reply this way loses the threading headers (In-Reply-To) until the addon's reply tool is restored.
             </p>
-            <p v-else-if="compose.sendState === 'failed' && compose.sendError" class="agate text-error">{{ compose.sendError }}</p>
             <p v-else class="agate flex items-center gap-1.5">
               <IconGlyph name="mail" :size="12" class="flex-none text-base-content/55" />
               Sending hands the message to Thunderbird's outbox — the Sent copy is the durable one.
@@ -754,6 +829,16 @@ function onSubjectInput(event: Event) {
             >
               <IconGlyph :name="compose.sendState === 'sending' ? 'refresh' : compose.sendState === 'sent' ? 'check' : 'forward'" :size="14" :class="compose.sendState === 'sending' ? 'animate-spin' : ''" />
               {{ compose.sendState === "sent" ? "Sent" : "Send" }}
+            </button>
+            <button
+              v-if="compose.canSend"
+              type="button"
+              class="btn btn-ghost btn-sm h-9 gap-1.5 px-3 text-base-content/75"
+              :disabled="compose.saving || compose.sendState === 'sending'"
+              @click="saveDraft"
+            >
+              <IconGlyph :name="compose.saving ? 'refresh' : 'check'" :size="14" :class="compose.saving ? 'animate-spin' : ''" />
+              Save draft
             </button>
             <button
               v-else

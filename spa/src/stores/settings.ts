@@ -88,6 +88,12 @@ export interface SettingsSnapshot {
    *  screen). Default OFF — the count-only payload is the privacy default;
    *  posted at subscribe time and refreshed by re-subscribing. */
   richPush: boolean;
+  /** Push quiet hours: suppress push fan-out during a local-time window. */
+  pushQuietEnabled: boolean;
+  pushQuietStart: string;
+  pushQuietEnd: string;
+  /** Account IDs allowed to trigger push (empty = all visible accounts). */
+  pushAccountIds: string[];
   /** WP 4.5: keep opened records for offline (PWA on phones, flaky
    *  connections). Default OFF — bodies persist in the browser profile's
    *  disk storage (README + Settings privacy notice). */
@@ -110,6 +116,12 @@ export interface SettingsSnapshot {
    *  classic behavior: left = archive, right = read/unread toggle). */
   swipeLeft: SwipeAction;
   swipeRight: SwipeAction;
+  /** Client-side grace window (seconds) before sendMail fires (0 = immediate). */
+  undoSendSeconds: 0 | 5 | 10;
+  /** Desktop split-pane message list width in px (null = responsive default). */
+  listWidth: number | null;
+  /** Desktop rail collapsed to hidden/narrow state. */
+  railCollapsed: boolean;
   /** Per-account overrides, keyed by the backend's account id. Unknown
    *  ids are harmless (they override nothing); the load validator drops
    *  unusable entries and clamps hues. */
@@ -134,6 +146,10 @@ const DEFAULTS: SettingsSnapshot = {
   showAppBadge: true,
   readerTextScale: "m",
   richPush: false,
+  pushQuietEnabled: false,
+  pushQuietStart: "22:00",
+  pushQuietEnd: "07:00",
+  pushAccountIds: [],
   offlineBodyCache: false,
   railCollapsedSections: [],
   showRailVirtual: false,
@@ -141,6 +157,9 @@ const DEFAULTS: SettingsSnapshot = {
   afterMoveSelect: "next",
   swipeLeft: "archive",
   swipeRight: "read",
+  undoSendSeconds: 0,
+  listWidth: null,
+  railCollapsed: false,
   accounts: {},
 };
 
@@ -298,6 +317,22 @@ function load(): SettingsSnapshot {
           parsed.richPush === undefined
             ? DEFAULTS.richPush
             : parsed.richPush === true,
+        pushQuietEnabled: parsed.pushQuietEnabled === true,
+        pushQuietStart:
+          typeof parsed.pushQuietStart === "string" &&
+          /^([01]\d|2[0-3]):([0-5]\d)$/.test(parsed.pushQuietStart)
+            ? parsed.pushQuietStart
+            : DEFAULTS.pushQuietStart,
+        pushQuietEnd:
+          typeof parsed.pushQuietEnd === "string" &&
+          /^([01]\d|2[0-3]):([0-5]\d)$/.test(parsed.pushQuietEnd)
+            ? parsed.pushQuietEnd
+            : DEFAULTS.pushQuietEnd,
+        pushAccountIds: Array.isArray(parsed.pushAccountIds)
+          ? parsed.pushAccountIds.filter(
+              (id): id is string => typeof id === "string" && id.length > 0,
+            )
+          : DEFAULTS.pushAccountIds,
         offlineBodyCache:
           parsed.offlineBodyCache === undefined
             ? DEFAULTS.offlineBodyCache
@@ -328,6 +363,20 @@ function load(): SettingsSnapshot {
           ? parsed.swipeRight
           : DEFAULTS.swipeRight,
         accounts: normalizeAccountOverrides(parsed.accounts),
+        undoSendSeconds:
+          parsed.undoSendSeconds === 0 ||
+          parsed.undoSendSeconds === 5 ||
+          parsed.undoSendSeconds === 10
+            ? parsed.undoSendSeconds
+            : DEFAULTS.undoSendSeconds,
+        listWidth:
+          typeof parsed.listWidth === "number" &&
+          Number.isFinite(parsed.listWidth) &&
+          parsed.listWidth >= 280 &&
+          parsed.listWidth <= 620
+            ? Math.round(parsed.listWidth)
+            : DEFAULTS.listWidth,
+        railCollapsed: parsed.railCollapsed === true,
       };
     }
   } catch {
@@ -377,6 +426,27 @@ export const useSettingsStore = defineStore("settings", {
     },
     /** Mark-as-read-on-open, resolved per account: the override when the
      *  account carries one, the global switch otherwise. */
+    /** Effective push preferences payload synced to the sidecar subscription. */
+    pushPrefs(state): {
+      rich: boolean;
+      quietHours: { start: string; end: string; timeZone?: string } | null;
+      accountIds: string[];
+    } {
+      let timeZone: string | undefined;
+      try {
+        timeZone =
+          Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+      } catch {
+        timeZone = undefined;
+      }
+      return {
+        rich: state.richPush,
+        quietHours: state.pushQuietEnabled
+          ? { start: state.pushQuietStart, end: state.pushQuietEnd, timeZone }
+          : null,
+        accountIds: [...state.pushAccountIds],
+      };
+    },
     markReadOnOpenFor(state): (accountId: string | null) => boolean {
       return (accountId: string | null): boolean => {
         if (accountId) {
@@ -417,9 +487,10 @@ export const useSettingsStore = defineStore("settings", {
       }
       requestAnimationFrame(() => {
         try {
-          const ground = getComputedStyle(document.documentElement)
-            .getPropertyValue("--color-base-200")
-            .trim();
+          const styles = getComputedStyle(document.documentElement);
+          const ground =
+            styles.getPropertyValue("--color-canvas").trim() ||
+            styles.getPropertyValue("--color-base-200").trim();
           if (ground) {
             for (const meta of document.querySelectorAll(
               'meta[name="theme-color"]',
@@ -449,6 +520,10 @@ export const useSettingsStore = defineStore("settings", {
         showAppBadge: this.showAppBadge,
         readerTextScale: this.readerTextScale,
         richPush: this.richPush,
+        pushQuietEnabled: this.pushQuietEnabled,
+        pushQuietStart: this.pushQuietStart,
+        pushQuietEnd: this.pushQuietEnd,
+        pushAccountIds: [...this.pushAccountIds],
         offlineBodyCache: this.offlineBodyCache,
         railCollapsedSections: [...this.railCollapsedSections],
         showRailVirtual: this.showRailVirtual,
@@ -456,6 +531,9 @@ export const useSettingsStore = defineStore("settings", {
         afterMoveSelect: this.afterMoveSelect,
         swipeLeft: this.swipeLeft,
         swipeRight: this.swipeRight,
+        undoSendSeconds: this.undoSendSeconds,
+        listWidth: this.listWidth,
+        railCollapsed: this.railCollapsed,
         // Deep-copy each entry — callers mutating a snapshot must never
         // alias live state.
         accounts: Object.fromEntries(
@@ -483,6 +561,49 @@ export const useSettingsStore = defineStore("settings", {
       this.density = density;
       persist(this.snapshot());
       this.apply();
+    },
+
+    setUndoSendSeconds(seconds: 0 | 5 | 10) {
+      this.undoSendSeconds = seconds;
+      persist(this.snapshot());
+    },
+
+    syncPushPrefs() {
+      void import("../api").then(({ getBackend }) => {
+        const push = getBackend().push;
+        if (push?.updatePreferences) {
+          void push.updatePreferences(this.pushPrefs);
+        } else if (push?.setRich) {
+          void push.setRich(this.richPush);
+        }
+      });
+    },
+
+    setPushQuiet(enabled: boolean, start?: string, end?: string) {
+      this.pushQuietEnabled = enabled;
+      if (start && /^([01]\d|2[0-3]):([0-5]\d)$/.test(start))
+        this.pushQuietStart = start;
+      if (end && /^([01]\d|2[0-3]):([0-5]\d)$/.test(end))
+        this.pushQuietEnd = end;
+      persist(this.snapshot());
+      this.syncPushPrefs();
+    },
+
+    setPushAccountIds(ids: string[]) {
+      this.pushAccountIds = [...new Set(ids.filter(Boolean))];
+      persist(this.snapshot());
+      this.syncPushPrefs();
+    },
+
+    setListWidth(width: number | null) {
+      this.listWidth =
+        width === null ? null : Math.min(620, Math.max(280, Math.round(width)));
+      persist(this.snapshot());
+    },
+
+    toggleRailCollapsed() {
+      this.railCollapsed = !this.railCollapsed;
+      persist(this.snapshot());
     },
 
     /** W1 organize: mark a freshly opened record as read after a beat. */

@@ -65,17 +65,17 @@ function close() {
   <details
     ref="root"
     v-dismiss
-    class="dropdown"
+    class="dropdown dropdown-end"
     :class="disabled || items.length === 0 ? 'pointer-events-none opacity-40' : ''"
   >
     <summary class="btn btn-ghost btn-sm gap-1 px-2 text-base-content/80">
       <IconGlyph name="bookmark" :size="14" />
-      <span v-if="!compact" :class="compact ? 'sr-only' : ''">Tags</span>
+      <span v-if="!compact" class="hidden xl:inline">Tags</span>
       <IconGlyph name="chevron-down" :size="12" class="opacity-60" />
     </summary>
 
     <div
-      class="dropdown-content z-30 mt-1 w-56 rounded-field border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]"
+      class="dropdown-content right-0 left-auto z-30 mt-1 w-56 rounded-field border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]"
       role="menu"
       aria-label="Tags"
     >

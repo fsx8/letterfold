@@ -13,7 +13,6 @@ import type { CalendarInfo, EventInfo, TaskInfo } from "../api/types";
  * range change), and far ranges cap at +8 weeks so listEvents stays cheap.
  */
 
-const DAY_MS = 86_400_000;
 /** WP 2.19: how far the paging may reach. */
 export const AGENDA_MAX_WEEK_OFFSET = 8;
 
@@ -53,6 +52,7 @@ export const useAgendaStore = defineStore("agenda", {
     tasks: [] as TaskInfo[],
     eventsTruncated: false,
     loading: false,
+    loadSeq: 0,
     error: null as string | null,
     loadedAt: 0,
     /** WP 2.19: 0 = the current week. */
@@ -79,7 +79,8 @@ export const useAgendaStore = defineStore("agenda", {
     weekWindow(state): { start: Date; end: Date } {
       const start = weekStartOf();
       start.setDate(start.getDate() + state.weekOffset * 7);
-      const end = new Date(start.getTime() + 7 * DAY_MS);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 7);
       return { start, end };
     },
     /** WP 2.19: the honest cap — Next disables here (agate note beside it). */
@@ -97,7 +98,8 @@ export const useAgendaStore = defineStore("agenda", {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       for (let i = 0; i < 7; i++) {
-        const day = new Date(start.getTime() + i * DAY_MS);
+        const day = new Date(start);
+        day.setDate(start.getDate() + i);
         buckets.set(day.toDateString(), {
           events: [],
           isToday:
@@ -132,11 +134,12 @@ export const useAgendaStore = defineStore("agenda", {
     async load(force = false) {
       const backend = getBackend();
       if (!backend.listCalendars) return;
-      if (this.loading) return;
+      if (this.loading && !force) return;
       // Refresh at most every five minutes (or on demand — every range
       // change forces, so the TTL never swallows a navigation).
       if (!force && this.loadedAt && Date.now() - this.loadedAt < 5 * 60_000)
         return;
+      const seq = (this.loadSeq = (this.loadSeq ?? 0) + 1);
       this.loading = true;
       this.error = null;
       try {
@@ -149,18 +152,20 @@ export const useAgendaStore = defineStore("agenda", {
           }),
           backend.listTasks(),
         ]);
+        if (seq !== this.loadSeq) return;
         this.calendars = calendars;
         this.events = events;
         this.eventsTruncated = events.length >= 100;
         this.tasks = tasks;
         this.loadedAt = Date.now();
       } catch (cause) {
+        if (seq !== this.loadSeq) return;
         this.error =
           cause instanceof Error
             ? cause.message
             : "The agenda could not be loaded.";
       } finally {
-        this.loading = false;
+        if (seq === this.loadSeq) this.loading = false;
       }
     },
 

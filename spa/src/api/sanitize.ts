@@ -42,10 +42,22 @@ const DANGEROUS_DECLARATION = [
   /expression\s*\(/i,
   /-(?:moz|ms|o|webkit)-binding/i,
   /\bbehaviou?r\s*:/i,
-  // script-ish url targets — only http(s) and in-document anchors may load
-  /url\s*\(\s*["']?\s*(?!["']?(?:https?:|[/#]))[^)]*\)/i,
+  // script-ish or protocol-relative url targets — only http(s), single-slash
+  // relative paths, and in-document #anchors may survive
+  /url\s*\(\s*["']?\s*(?!["']?(?:https?:|\/(?!\/)|#))[^)]*\)/i,
   /javascript\s*:/i,
 ] as const;
+
+/** Normalize CSS comments and backslash escapes before testing dangerous patterns. */
+function normalizeCssForCheck(declaration: string): string {
+  return declaration
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, hex: string) => {
+      const cp = parseInt(hex, 16);
+      return cp === 0 || cp > 0x10ffff ? "\uFFFD" : String.fromCodePoint(cp);
+    })
+    .replace(/\\(.)/g, "$1");
+}
 
 /**
  * Sanitize the CONTENT of one inline style attribute: safe declarations
@@ -58,8 +70,9 @@ export function sanitizeInlineStyle(css: string): string {
     .map((declaration) => declaration.trim())
     .filter((declaration) => {
       if (!declaration) return false;
-      return !DANGEROUS_DECLARATION.some((pattern) =>
-        pattern.test(declaration),
+      const normalized = normalizeCssForCheck(declaration);
+      return !DANGEROUS_DECLARATION.some(
+        (pattern) => pattern.test(declaration) || pattern.test(normalized),
       );
     })
     .join("; ")
@@ -88,7 +101,9 @@ function hardenPass(html: string): string {
     }
     return doc.body.innerHTML;
   } catch {
-    return html;
+    // Fail closed: if post-pass DOM hardening ever throws, strip inline styles
+    // rather than letting unsanitized CSS survive.
+    return html.replace(/\sstyle\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
   }
 }
 
