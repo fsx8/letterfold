@@ -18,6 +18,10 @@ hidden-affordance mode (Tier 3).
 | --- | --- | --- |
 | ![Desktop](docs/screenshots/desktop.png) | ![Mobile list](docs/screenshots/mobile-list.png) | ![Mobile reader](docs/screenshots/mobile-reader.png) |
 
+| Dark mode | Composer | Agenda |
+| --- | --- | --- |
+| ![Desktop dark mode](docs/screenshots/desktop-dark.png) | ![Desktop composer](docs/screenshots/desktop-composer.png) | ![Desktop agenda](docs/screenshots/desktop-agenda.png) |
+
 *(Screenshots use the built-in demo backend — all data shown is fictional.)*
 
 ## How it works
@@ -48,8 +52,10 @@ Thunderbird anywhere near it (`VITE_BACKEND=mock`).
 
 - **Thunderbird 140 ESR or newer** — the addon is an unsigned experiment
   addon; ESR pinning is the supported posture.
-- **commonpost v0.26.1 or newer** with the HTTP server enabled and a
-  **stable token** configured (addon preference
+- **commonpost v0.29.0** (current tested version; the sidecar speaks
+  bridge `0.28.0; packaging=file; ro=0` and handles 0.29's inline-attachment
+  flags and its `pending_user_confirmation` bulk-action state) with the HTTP
+  server enabled and a **stable token** configured (addon preference
   `extensions.commonpost-mcp.stableAuthToken`). See the addon's README:
   <https://github.com/commonpost/thunderbird-mcp>
 - **Node.js 26** for the sidecar, and for building the SPA. Both packages
@@ -116,7 +122,11 @@ Environment contract (all sidecar env vars documented in
 - **Drafts composer** — reply / reply-all / forward / new, rich-text
   editing (inline images and links, plain-text mode, attachments),
   recipient chips with address-book autocomplete, autosave, and
-  discard-to-Trash. The composer carries a probe-gated **Send** button
+  discard-to-Trash. On desktop the composer is a non-blocking floating
+  sheet: it can be minimized to a pill and expanded again without losing
+  the draft, and an opt-in **Undo send delay** (Settings → Reading & mail,
+  5 s or 10 s, off by default) holds outgoing mail briefly in the browser
+  so a send can be cancelled. The composer carries a probe-gated **Send** button
   (WP 7.1): it exists only where the addon lists `sendMail` — the gate is
   flipped live since 2026-11-25 (Tier 3 WP 3.6), so Send sends directly
   (the redundant draft is filed to Trash; the Sent copy is the durable
@@ -132,16 +142,26 @@ Environment contract (all sidecar env vars documented in
   compose, `g`-chords to jump between views and folders, `?` for the map.
 - **Threads** — the conversation renders in the reader (cross-folder via
   `threadOf`); per-message SPF/DKIM/DMARC results read as one quiet
-  "Verified" line with the per-check detail behind a disclosure.
-- **Attachments & export** — per-attachment download and exact `.eml`
-  export, extracted client-side from the RFC 822 source; print stylesheet
-  for a clean paper record.
+  "Verified" line with the per-check detail behind a disclosure. Mailing
+  lists get a dismissible unsubscribe bar (https link, or a mailto leave
+  draft), and you can keep a private device-local note on any message.
+- **Attachments & export** — per-attachment download, a **Save all (.zip)**
+  archive built client-side when a message has 2+ attachments, and exact
+  `.eml` export, all extracted client-side from the RFC 822 source;
+  print stylesheet for a clean paper record.
+- **Resizable register & collapsible rail** — drag the right edge of the
+  message list on desktop (double-click resets), and collapse the rail
+  from the header (a Compose button appears there while it is collapsed).
 - **Contacts** — address-book search, paged results, contact cards, and
   "show their mail" integration.
 - **Agenda** — docked "next 7 days" rail widget plus a full agenda page
   (calendars, expanded recurring events, open tasks badge).
 - **Web push** — self-hosted VAPID notifications on unread-count change; no
-  third-party push service configuration beyond the browser vendors'.
+  third-party push service configuration beyond the browser vendors'. The
+  dedicated Settings → Notifications section carries a per-device on/off
+  toggle with a **Send test** button, the count-only vs sender-and-subject
+  content choice (count-only by default), timezone-aware **quiet hours**,
+  and a per-account delivery filter.
 - **Remote-image consent** — bodies render without remote images; a
   per-message "Load images" consent, with tracking pixels always stripped.
   A per-sender-domain whitelist can remember a sender ("Always allow from

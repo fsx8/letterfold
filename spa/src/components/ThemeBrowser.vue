@@ -91,12 +91,25 @@ function nameOf(id: string): string {
         :aria-pressed="settings.themeId === 'system'"
         @click="pick('system')"
       >
-        <span class="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-base-300">
-          <IconGlyph name="monitor" :size="15" />
+        <!-- half-light / half-dark split swatch matching Day and Night geometry -->
+        <span class="theme-swatch h-10 w-14 !rounded-[4px]" aria-hidden="true">
+          <span
+            class="w-1/2"
+            data-theme="letterfold-light"
+            :style="{ background: 'var(--color-base-100)' }"
+          />
+          <span
+            class="w-1/2"
+            data-theme="letterfold-dark"
+            :style="{ background: 'var(--color-base-100)' }"
+          />
         </span>
         <span class="min-w-0 flex-1">
           <span class="block truncate text-[12.5px] font-semibold">System</span>
-          <span class="agate block">Follows the OS setting</span>
+          <span class="agate flex items-center gap-1">
+            <IconGlyph name="monitor" :size="10" class="flex-none" />
+            <span class="truncate">Follows OS</span>
+          </span>
         </span>
         <IconGlyph v-if="settings.themeId === 'system'" name="check" :size="14" class="flex-none text-primary" />
       </button>

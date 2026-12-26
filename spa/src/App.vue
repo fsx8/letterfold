@@ -482,13 +482,15 @@ onBeforeUnmount(() => {
        screen and nothing under the drawer stays tappable -->
   <PhoneNav v-if="!ui.railDrawerOpen" />
 
-  <!-- the phone compose FAB (2026-12-10): floating bottom-right above the
-       bottom nav, mail list only — in the reader the sheet's own actions
-       own the thumb (part 3), and the composer overlay covers it anyway -->
+  <!-- the phone + tablet compose FAB (2026-12-10, R0-01/R0-03): floating
+       bottom-right below lg (above PhoneNav on phones, tucked into the
+       corner on tablets), mail view only — hidden while reading on phones,
+       in select mode, while the rail drawer is open, or when the composer
+       is already open -->
   <button
-    v-if="compose.entryVisible && !compose.open && ui.activeView === 'mail' && ui.phoneView !== 'reader' && !ui.railDrawerOpen"
+    v-if="compose.entryVisible && !compose.open && ui.activeView === 'mail' && !(ui.isPhone && ui.phoneView === 'reader') && !ui.railDrawerOpen && !mail.selectMode"
     type="button"
-    class="btn btn-primary btn-circle fixed bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] right-4 z-30 h-14 w-14 shadow-[0_8px_24px_var(--sheet-shadow)] md:hidden"
+    class="btn btn-primary btn-circle fixed bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] right-4 z-20 h-14 w-14 shadow-[0_8px_24px_var(--sheet-shadow)] md:bottom-[calc(env(safe-area-inset-bottom)+1.5rem)] md:right-6 lg:hidden"
     aria-label="Compose — new message"
     title="New message — saves as a draft (C)"
     @click="compose.openNew()"

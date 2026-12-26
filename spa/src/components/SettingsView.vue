@@ -526,28 +526,28 @@ const postureLine = computed(() => {
 <template>
   <section class="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Settings">
     <!-- page head -->
-    <div class="flex min-h-12 flex-none items-center gap-2 border-b border-base-300 px-[var(--inset)]">
-      <button
-        type="button"
-        class="btn btn-ghost btn-sm gap-1 px-2 lg:hidden"
-        aria-label="Back to mail"
-        @click="ui.openView('mail')"
-      >
-        <IconGlyph name="arrow-left" :size="14" />
-      </button>
-      <h2 class="flex-none text-[18px] font-semibold tracking-[-0.01em]">Settings</h2>
-      <span class="badge badge-ghost badge-sm agate ml-auto font-normal">
-        v{{ appVersion }}
-      </span>
+    <div class="flex-none border-b border-base-300">
+      <div class="mx-auto flex min-h-12 w-full max-w-[940px] items-center gap-2 px-[var(--inset)]">
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm gap-1 px-2 lg:hidden"
+          aria-label="Back to mail"
+          @click="ui.openView('mail')"
+        >
+          <IconGlyph name="arrow-left" :size="14" />
+        </button>
+        <h2 class="flex-none text-[18px] font-semibold tracking-[-0.01em]">Settings</h2>
+        <span class="badge badge-ghost badge-sm agate ml-auto font-normal">
+          v{{ appVersion }}
+        </span>
+      </div>
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth">
-      <div class="flex w-full gap-4 px-[var(--inset)] pb-10 pt-4 lg:gap-6">
-        <!-- the sticky section nav (second edition): sections are titled
-             panels, the nav answers "where can I what?" at a glance.
-             P5 item 19 (B7): the nav hugs the panel's left padding (no
-             extra 400 px gutter at 1440); content runs ~720px wide. -->
-        <nav class="sticky top-4 hidden h-fit w-40 flex-none flex-col gap-0.5 lg:flex" aria-label="Settings sections">
+      <div class="mx-auto flex w-full max-w-[940px] gap-4 px-[var(--inset)] pb-10 pt-5 lg:gap-8">
+        <!-- sticky section nav + balanced content column inside one centered
+             frame matching the page head (v0.3.0 aligns with content edge) -->
+        <nav class="sticky top-5 hidden h-fit w-40 flex-none flex-col gap-0.5 lg:flex" aria-label="Settings sections">
           <button
             v-for="section in settingsSections"
             :key="section.id"
@@ -559,7 +559,7 @@ const postureLine = computed(() => {
             {{ section.label }}
           </button>
         </nav>
-        <div class="flex w-full min-w-0 max-w-[880px] flex-col">
+        <div class="flex min-w-0 flex-1 flex-col">
         <!-- Appearance — flat section inside the outer Settings panel -->
         <div id="settings-appearance" class="scroll-mt-4 space-y-5 pb-6" data-testid="appearance-group">
           <h3 class="text-[15px] font-semibold">Appearance</h3>
@@ -686,7 +686,7 @@ const postureLine = computed(() => {
             >
               <span class="min-w-0">
                 <span class="block text-[12.5px] font-medium">Unread badge on the app icon</span>
-                <span class="agate block">Mirrors the folio count onto the installed app's icon where the browser supports it. Purely cosmetic.</span>
+                <span class="agate block">Mirrors the unread count onto the installed app's icon where the browser supports it. Purely cosmetic.</span>
               </span>
               <input
                 class="toggle toggle-primary toggle-sm flex-none"
@@ -846,7 +846,7 @@ const postureLine = computed(() => {
                   <span class="agate block" data-testid="composer-toggle-copy">
                     {{
                       capabilities.hasTool("sendMail")
-                        ? "Compose, reply, reply-all and forward — every path saves into the Drafts folder, and Send hands the message to Thunderbird directly (the Sent copy is the durable one). Off hides the compose entry points, Send included."
+                        ? "Compose, reply, reply-all and forward — every path saves into the Drafts folder, and Send hands the message to Thunderbird directly (the Sent copy is the durable one). Off hides the compose buttons, Send included."
                         : "Compose, reply, reply-all and forward — every path saves into the Drafts folder. Sending follows the add-on's capability probe: where sendMail is not listed, the footer says where sending happens instead."
                     }}
                   </span>
@@ -1199,7 +1199,7 @@ const postureLine = computed(() => {
             </label>
             <p class="agate">
               Default: off — messages always come from the server. The cache holds the
-              records as Thunderbird stored them; image consent still applies on every
+              messages as Thunderbird stored them; image consent still applies on every
               render, online and offline.
             </p>
           </div>
@@ -1435,7 +1435,7 @@ const postureLine = computed(() => {
               <IconGlyph name="eye-off" :size="16" class="text-base-content/55" />
               <span class="text-[12.5px]">
                 {{ settings.hiddenAccountIds.length }} of {{ accounts.accounts.length }} accounts hidden.
-                The folio in the top bar counts visible accounts only; the sidecar’s
+                The unread count in the rail includes visible accounts only; the sidecar’s
                 live feed still sees everything.
               </span>
             </div>
@@ -1674,8 +1674,8 @@ const postureLine = computed(() => {
               </span>
               <span v-else class="text-[12.5px]">
                 <strong class="font-semibold">Read-only view.</strong>
-                Every write tool is disabled server-side. Reading, searching and
-                filing views only — compose, move and delete stay in Thunderbird.
+                Every write tool is disabled server-side. Reading and searching only —
+                compose, move and delete stay in Thunderbird.
               </span>
             </div>
 

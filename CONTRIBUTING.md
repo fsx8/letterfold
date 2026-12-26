@@ -32,7 +32,7 @@ PRs and issues are welcome.
 
 **All feature work happens against the mock backend — never against a real
 mailbox.** `spa/src/api/mock-backend.ts` is the in-memory demo register
-(3 fictional accounts, ~75 messages with threads, attachments metadata,
+(3 fictional accounts, ~70 messages with threads, attachments metadata,
 contacts, calendars, tasks, drafts) behind the exact same `MailBackend`
 seam the real sidecar implements. `VITE_BACKEND=mock` is the dev default:
 
@@ -48,7 +48,8 @@ new fixtures belong there, never in component code. New UI behaviors ship
 with their harness assertions in `spa/scripts/`:
 
 - every feature gets a `*-mock-check.mjs` (or extends an existing one) so
-  `npm run ci`-style verification stays offline-deterministic;
+  CI verification (`pnpm test` plus the mock harnesses) stays
+  offline-deterministic;
 - real-mode harnesses (`*-check.mjs` against a live sidecar) exist for
   deployment-level proof — read their headers first, several write to a
   real mailbox;
@@ -82,7 +83,8 @@ node scripts/tier2-mock-check.mjs
 
 CI runs the same list plus `scripts/offline-body-check.mjs` (production
 service worker + a :5176 preview; currently `continue-on-error` — see
-AGENTS.md).
+AGENTS.md) and `scripts/sw-navigation-check.mjs` (the stale-PWA navigation
+contract on its own origin).
 
 The real-mode harnesses need a live sidecar; `stage3-check.mjs` writes test
 drafts to a real mailbox — read its header before running it.

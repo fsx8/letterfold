@@ -7,7 +7,17 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import IconGlyph, { type IconName } from "./IconGlyph.vue";
 import InitialAvatar from "./ui/InitialAvatar.vue";
 import { listDate, parseAddress, selfRecipientKind, senderName } from "../composables/format";
-import { INITIAL_SWIPE, swipeMove, swipeShouldCommit, swipeTravel } from "../composables/swipe";
+import {
+  INITIAL_SWIPE,
+  LONG_PRESS_MS,
+  canArmLongPress,
+  lastRegisterScrollAt,
+  onRegisterScroll,
+  shouldCancelLongPress,
+  swipeMove,
+  swipeShouldCommit,
+  swipeTravel,
+} from "../composables/swipe";
 import type { GroupRow, MessageSummary } from "../api";
 import { useAccountsStore } from "../stores/accounts";
 import { useMailStore } from "../stores/mail";
@@ -41,20 +51,30 @@ const accounts = useAccountsStore();
 const settings = useSettingsStore();
 const ui = useUiStore();
 
-/* ---- WP 2.5/2.20: the row's phone gesture — ONE classifier owns it.
- * Vertical scroll wins (touch-action: pan-y); the long-press owns the
- * sub-8px hold; horizontal travel beyond engages the swipe. Every
- * listener stays passive — no preventDefault needed with pan-y. ---- */
+/* ---- WP 2.5/2.20: the row's touch gesture — ONE classifier owns it.
+ * Vertical scroll wins (touch-action: pan-y); ANY movement ≥8px or ANY
+ * register scroll cancels the long-press timer immediately; braking a
+ * momentum scroll never arms long-press; horizontal travel past 8px (1.2×
+ * dominance) engages swipe; native mobile `contextmenu` is suppressed so
+ * the scroll-aware long-press state machine is the sole mobile trigger. ---- */
 
-const PRESS_MS = 550;
 let pressTimer: ReturnType<typeof setTimeout> | null = null;
 let snapTimer: ReturnType<typeof setTimeout> | null = null;
+let unsubscribeScroll: (() => void) | null = null;
+let lastTouchAt = 0;
+let suppressClickUntil = 0;
 const gestureStart = ref<{ x: number; y: number } | null>(null);
 
+/** Touch gestures (swipe + long-press bottom sheet) govern on phones and
+ *  touch-primary devices (tablets / landscape phones). */
+const touchGesturesEnabled = computed(() => ui.useTouchUx);
+
 /** The swipe tier needs the organize gates: actions visible, not in batch
- *  selection, on the phone. The long-press menu stays outside this gate
- *  (it degrades to copy/search in read-only mode). */
-const swipeActive = computed(() => ui.isPhone && !mail.selectMode && mail.actionsVisible);
+ *  selection, on a touch surface. The long-press sheet stays outside this
+ *  gate (it degrades to copy/search in read-only mode). */
+const swipeActive = computed(
+  () => touchGesturesEnabled.value && !mail.selectMode && mail.actionsVisible,
+);
 
 const swipe = ref(INITIAL_SWIPE);
 const snappingBack = ref(false);
@@ -64,44 +84,70 @@ function cancelPressTimer() {
     clearTimeout(pressTimer);
     pressTimer = null;
   }
+  if (unsubscribeScroll) {
+    unsubscribeScroll();
+    unsubscribeScroll = null;
+  }
 }
 
-function onTouchStart(event: TouchEvent) {
-  cancelPressTimer();
+function cancelSnapTimer() {
   if (snapTimer) {
     clearTimeout(snapTimer);
     snapTimer = null;
   }
+}
+
+function onTouchStart(event: TouchEvent) {
+  lastTouchAt = Date.now();
+  cancelPressTimer();
+  cancelSnapTimer();
   snappingBack.value = false;
   swipe.value = INITIAL_SWIPE;
   gestureStart.value = null;
-  if (!ui.isPhone || event.touches.length !== 1) return;
+  if (!touchGesturesEnabled.value || event.touches.length !== 1) return;
   const touch = event.touches[0]!;
   gestureStart.value = { x: touch.clientX, y: touch.clientY };
+  // Never arm a long-press if the user just put a finger down to brake a
+  // momentum scroll — resting a thumb to read after a flick must stay inert.
+  if (!canArmLongPress(lastTouchAt, lastRegisterScrollAt())) return;
   const target = event.currentTarget as HTMLElement;
+  unsubscribeScroll = onRegisterScroll(cancelPressTimer);
   pressTimer = setTimeout(() => {
-    pressTimer = null;
-    target.focus?.();
+    cancelPressTimer();
+    suppressClickUntil = Date.now() + 500;
+    navigator.vibrate?.(10);
     const rect = target.getBoundingClientRect();
     emit("context", { x: rect.left + rect.width / 2, y: rect.bottom, phone: true });
-  }, PRESS_MS);
+  }, LONG_PRESS_MS);
 }
 
 function onTouchMove(event: TouchEvent) {
-  if (!gestureStart.value || event.touches.length !== 1) return;
+  lastTouchAt = Date.now();
+  if (!gestureStart.value || event.touches.length !== 1) {
+    cancelPressTimer();
+    return;
+  }
   const touch = event.touches[0]!;
   const dx = touch.clientX - gestureStart.value.x;
   const dy = touch.clientY - gestureStart.value.y;
+  // Cancel long-press on ANY movement ≥8px (vertical scroll, diagonal drift,
+  // or horizontal swipe), even when swipe itself is inactive (select/read-only).
+  if (shouldCancelLongPress(dx, dy)) cancelPressTimer();
   if (!swipeActive.value) return;
   const next = swipeMove(swipe.value, dx, dy);
-  if (next.engaged && !swipe.value.engaged) cancelPressTimer(); // the swipe owns the gesture now
+  if (next.engaged && !swipe.value.engaged) {
+    cancelPressTimer();
+    suppressClickUntil = Date.now() + 500;
+  }
   swipe.value = next;
 }
 
 function releaseSwipe(committed: boolean) {
+  lastTouchAt = Date.now();
   const state = swipe.value;
   gestureStart.value = null;
   cancelPressTimer();
+  if (state.engaged) suppressClickUntil = Date.now() + 400;
   if (state.engaged && swipeActive.value && committed && swipeShouldCommit(state.dx)) {
     commitSwipe(state.dx);
   } else if (state.engaged) {
@@ -180,6 +226,20 @@ const swipeHint = computed(() => {
 const swipeArmed = computed(() => swipe.value.engaged && swipeShouldCommit(swipe.value.dx));
 
 function onContextmenu(event: MouseEvent) {
+  // Touch browsers synthesize a native `contextmenu` event (~450 ms) on
+  // touch-hold, racing our scroll-aware long-press classifier and otherwise
+  // opening a floating desktop menu mid-scroll. Always suppress native
+  // touch contextmenu; desktop mouse right-click keeps the pointer menu.
+  const pointerType = (event as PointerEvent).pointerType;
+  if (
+    pointerType === "touch" ||
+    pointerType === "pen" ||
+    touchGesturesEnabled.value ||
+    gestureStart.value !== null ||
+    Date.now() - lastTouchAt < 1_000
+  ) {
+    return;
+  }
   (event.currentTarget as HTMLElement)?.focus?.();
   emit("context", { x: event.clientX, y: event.clientY, phone: false });
 }
@@ -192,7 +252,7 @@ function onRowKeydown(event: KeyboardEvent) {
   const el = event.currentTarget as HTMLElement;
   el?.focus?.();
   const rect = el.getBoundingClientRect();
-  emit("context", { x: rect.left + rect.width / 2, y: rect.bottom, phone: ui.isPhone });
+  emit("context", { x: rect.left + rect.width / 2, y: rect.bottom, phone: touchGesturesEnabled.value });
 }
 
 const isDraft = computed(() =>
@@ -233,10 +293,15 @@ const checked = computed(
   () => !!props.summary && mail.selectMode && mail.checkedIds.includes(props.summary.id),
 );
 
-/** The hover quick-actions overlay is rendered at all? (Drives review
- *  #22's date fade: the date gives way while the cluster is up.) */
+/** The hover quick-actions overlay is desktop-only (fine pointer + hover):
+ *  never mounted on phones or touch-primary devices, where touch taps and
+ *  scrolling otherwise flash sticky hover/focus pills over the row. */
 const showRowActions = computed(
-  () => mail.actionsVisible && !accounts.scopeIsDiscarded && !mail.selectMode,
+  () =>
+    !touchGesturesEnabled.value &&
+    mail.actionsVisible &&
+    !accounts.scopeIsDiscarded &&
+    !mail.selectMode,
 );
 
 /** Row clicks (2026-12-14 selection overhaul):
@@ -247,9 +312,14 @@ const showRowActions = computed(
  *    this row range (the desktop mail-client gestures); a plain click opens.
  *  Shift-click also suppresses the browser's text-range selection. */
 function onRowClick(event: MouseEvent) {
+  if (Date.now() < suppressClickUntil) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
   if (!props.summary) return;
   const id = props.summary.id;
-  const canBatch = mail.selectMode || (mail.actionsVisible && !ui.isPhone);
+  const canBatch = mail.selectMode || (mail.actionsVisible && !touchGesturesEnabled.value);
   if (mail.selectMode) {
     if (event.shiftKey && mail.selectAnchorId) mail.checkRange(id);
     else mail.toggleChecked(id);
@@ -346,7 +416,7 @@ const copiesLabel = computed(() => {
  *  MessageRef pairs as application/x-letterfold-rows with a text/plain
  *  fallback; the rail's drop targets resolve and gate them. ---- */
 function onDragstart(event: DragEvent) {
-  if (!props.summary || ui.isPhone) return;
+  if (!props.summary || touchGesturesEnabled.value) return;
   const draggedChecked = mail.checkedItems.some((item) => item.id === props.summary!.id);
   const items = mail.selectMode && draggedChecked
     ? mail.checkedItems
@@ -381,10 +451,14 @@ function cancelPrefetch() {
     prefetchTimer = null;
   }
 }
-onBeforeUnmount(cancelPrefetch);
+onBeforeUnmount(() => {
+  cancelPrefetch();
+  cancelPressTimer();
+  cancelSnapTimer();
+});
 
 function queuePrefetch(event: PointerEvent | FocusEvent) {
-  if (!props.summary || ui.isPhone) return;
+  if (!props.summary || touchGesturesEnabled.value) return;
   if ("pointerType" in event && event.pointerType === "touch") return;
   if (prefetchTimer) clearTimeout(prefetchTimer);
   const row = { id: props.summary.id, folderPath: props.summary.folderPath };
@@ -427,7 +501,13 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
   <div
     v-else-if="summary"
     class="group/row relative transition-colors"
-    :class="[selected || checked ? 'bg-primary/10' : 'bg-transparent hover:bg-base-200/60']"
+    :class="[
+      selected || checked
+        ? 'bg-primary/10'
+        : touchGesturesEnabled
+          ? 'bg-transparent active:bg-base-200/60'
+          : 'bg-transparent hover:bg-base-200/60',
+    ]"
     role="option"
     :aria-selected="selected"
     :aria-label="rowAriaLabel"
@@ -445,12 +525,11 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
       <span class="text-[12px] font-semibold">{{ swipeHint.label }}</span>
     </span>
     <button
-      class="register-row relative z-[1] grid w-full gap-x-3 px-[var(--inset)] text-left"
-      :class="mail.selectMode ? 'grid-cols-[20px_38px_1fr]' : 'grid-cols-[38px_1fr]'"
+      class="register-row relative z-[1] grid w-full grid-cols-[38px_1fr] gap-x-3 px-[var(--inset)] text-left"
       :data-row-id="summary.id"
       :data-folder-path="summary.folderPath"
       :data-sender-email="parseAddress(summary.author).email"
-      :draggable="!ui.isPhone"
+      :draggable="!touchGesturesEnabled"
       :style="swipeStyle"
       @click="onRowClick"
       @mousedown="onRowMousedown"
@@ -470,16 +549,17 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
            the sender line (bold ink carries the rest — never color alone) -->
       <span v-if="!summary.read" class="unread-dot absolute left-[5px] top-[calc(var(--row-pad-y)+8px)]" aria-hidden="true" />
 
-      <!-- batch checkbox column (selection mode only) — LEADS the row,
-           left of the avatar (2026-12-14 owner request) -->
+      <!-- in select mode, swap the InitialAvatar slot in-place for a
+           circular selection checkbox so row text stays horizontally locked
+           with zero jump and phone rows stay uncrowded -->
       <span
         v-if="mail.selectMode"
-        class="flex justify-center pt-[9px]"
+        class="mt-[2px] flex h-[34px] w-[34px] items-center justify-center justify-self-center"
         @click.stop.prevent="onRowClick"
       >
         <input
           type="checkbox"
-          class="checkbox checkbox-xs"
+          class="checkbox checkbox-sm checkbox-primary !rounded-full"
           :checked="mail.checkedIds.includes(summary.id)"
           :aria-label="mail.checkedIds.includes(summary.id) ? 'Remove from selection' : 'Add to selection'"
           @click.stop="onCheckboxClick"
@@ -490,6 +570,7 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
       <!-- the avatar column: hue-tinted identity disc (clean — the unread
            dot no longer sits on it) -->
       <span
+        v-else
         class="flex justify-center pt-[2px]"
         :data-account-chip="accountChip ? accountChip.id : null"
         :title="accountChip ? `In ${settings.accountLabel(accountChip)}` : undefined"
@@ -518,7 +599,10 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
           >
             Cc me
           </span>
-          <span class="flex flex-none items-center gap-1.5">
+          <span
+            class="flex flex-none items-center gap-1.5"
+            :class="showRowActions ? 'transition-opacity duration-[160ms] [transition-timing-function:var(--ease-product)] group-has-[:focus-visible]/row:opacity-0 group-hover/row:opacity-0' : ''"
+          >
             <!-- 2026-12-14: the change shows at once but is not confirmed
                  by the server yet — say so instead of pretending -->
             <span
@@ -545,15 +629,7 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
               class="text-base-content/55"
               aria-label="Has attachments"
             />
-            <!-- review #22: the date fades out while the quick-action
-                 cluster (pinned over the date slot) is visible on
-                 hover/focus — no more reading "10:17 PM" through three
-                 circular buttons -->
-            <time
-              class="agate"
-              :class="showRowActions ? 'transition-opacity group-focus-within/row:opacity-0 group-hover/row:opacity-0' : ''"
-              :datetime="summary.date"
-            >{{ dateLabel }}</time>
+            <time class="agate" :datetime="summary.date">{{ dateLabel }}</time>
           </span>
         </span>
 
@@ -589,23 +665,20 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
       </span>
     </button>
 
-    <!-- quick actions: hover overlay pinned to the TOP line's right side
-         (P3 item 14, bug A4) on a solid row-colored pill backing
-         (2026-12-10 part 2 — no floating bordered squares) — they swap
-         with the timestamp/paperclip (the date fades, 160 ms,
-         --ease-product), so the subject line never sits under the cluster.
-         Confirmation-free by design — both
-         toggles are reversible, and so is delete (WP 7.2: Trash semantics
-         + undo slip). Hidden entirely in the Discarded scopes (WP 1.7). -->
+    <!-- quick actions: hover overlay pinned to line 1's right side on an
+         opaque surface matching the row's exact ground (no detached cutout
+         ring or drop shadow), swapping cleanly with the faded meta cluster
+         and leaving crisp breathing room above the subject line.
+         Desktop-only (!ui.useTouchUx + coarse-pointer CSS guard). -->
     <div
       v-if="showRowActions"
-      class="row-actions absolute right-[var(--inset)] top-1.5 z-[2] flex items-center gap-0.5 rounded-full p-0.5 opacity-0 backdrop-blur-sm transition-opacity duration-[160ms] [transition-timing-function:var(--ease-product)] group-focus-within/row:opacity-100 group-hover/row:opacity-100"
-      :class="selected || checked ? 'bg-base-100/95 shadow-[0_1px_6px_var(--sheet-shadow)] ring-1 ring-primary/20' : 'bg-base-100/95 shadow-[0_1px_6px_var(--sheet-shadow)] ring-1 ring-base-300/60'"
+      class="row-actions pointer-events-none absolute right-[var(--inset)] top-[max(2px,calc(var(--row-pad-y)-3.5px))] z-[2] flex items-center gap-0.5 rounded-full pl-1.5 opacity-0 transition-opacity duration-[160ms] [transition-timing-function:var(--ease-product)] group-has-[:focus-visible]/row:pointer-events-auto group-has-[:focus-visible]/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100"
+      :class="selected || checked ? 'bg-[color-mix(in_oklab,var(--color-primary)_10%,var(--color-base-100))]' : 'bg-base-100 group-hover/row:bg-[color-mix(in_oklab,var(--color-base-200)_60%,var(--color-base-100))]'"
     >
       <button
         v-if="mail.canDelete"
         type="button"
-        class="btn btn-ghost btn-circle h-8 w-8 touch-target [--hit-inset:-6px] text-base-content/65 hover:text-error"
+        class="btn btn-ghost btn-circle h-7 w-7 min-h-7 touch-target [--hit-inset:-6px] text-base-content/65 hover:text-error"
         title="Delete — moves to Trash (undo from the slip)"
         aria-label="Delete (moves to Trash)"
         @click.stop="mail.deleteItems([{ id: summary.id, folderPath: summary.folderPath }])"
@@ -614,7 +687,7 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
       </button>
       <button
         type="button"
-        class="btn btn-ghost btn-circle h-8 w-8 touch-target [--hit-inset:-6px]"
+        class="btn btn-ghost btn-circle h-7 w-7 min-h-7 touch-target [--hit-inset:-6px]"
         :class="summary.flagged ? 'text-warning' : 'text-base-content/65'"
         :title="summary.flagged ? 'Remove flag' : 'Flag'"
         :aria-label="summary.flagged ? 'Remove flag' : 'Flag'"
@@ -624,7 +697,7 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
       </button>
       <button
         type="button"
-        class="btn btn-ghost btn-circle h-8 w-8 touch-target [--hit-inset:-6px]"
+        class="btn btn-ghost btn-circle h-7 w-7 min-h-7 touch-target [--hit-inset:-6px]"
         :class="summary.read ? 'text-base-content/65' : 'text-primary'"
         :title="summary.read ? 'Mark unread' : 'Mark read'"
         :aria-label="summary.read ? 'Mark unread' : 'Mark read'"

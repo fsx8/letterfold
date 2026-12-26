@@ -275,7 +275,7 @@ components, no `dark:` variants — theming is a token remap.
   desktop rail column; the top bar's wordmark block occupies exactly
   that width at lg+ (`lg:w-[var(--rail-width)]`), so logo and rail share
   one vertical rule. Top bar height 64px at md+, 56px on phones (one row:
-  menu + search pill + gear). Inside a panel, more space above a heading
+  menu + search pill; Settings lives in `PhoneNav`). Inside a panel, more space above a heading
   than below it; tight groups, generous separation. The register head
   (2026-12-10 part 2) follows the same inset: row 1 = selection toggle
   (select-all appears beside it only in select mode, 2026-12-14) + scope
@@ -360,7 +360,7 @@ surfaces speak through these before reaching for one-off classes.
   renders icon-only (with `aria-label` + `title` — both, always).
   Visible text is reserved for controls whose icon alone would be
   ambiguous or whose label carries required information: the rail's
-  solid Compose button (the phone FAB is icon-only with its aria-label),
+  solid Compose button (the phone/tablet `< lg` FAB is icon-only with its aria-label),
   Send and Save draft, the match-all control's scope+count (WP 4.5's
   contract), search-operators help (a trailing button INSIDE the search
   pill at md+), active values (date-range label, tag chips), and phone
@@ -374,16 +374,20 @@ surfaces speak through these before reaching for one-off classes.
   about affordances is worse than empty space). Row hover actions pin
   to the TOP line's right side on a solid row-colored pill, swapping
   with the timestamp (160 ms fade on `--ease-product`) — never over
-  the subject. The register head's filters are labelled chips with
+  the subject — and are **desktop-only** (`!ui.useTouchUx` and
+  `@media (hover: none), (pointer: coarse)` excluded): on phones and
+  touch-primary devices, rows never mount hover pills or sticky hover
+  backgrounds; touch interactions belong to swipe gestures and a
+  scroll-cancelling long-press bottom action sheet (`RowContextMenu`). The register head's filters are labelled chips with
   `aria-pressed` (2026-12-10 part 2); the one View-menu trigger is the
   head's only icon+text overflow, its badge counted in its aria-label. The header stays
   lean (2026-12-10): wordmark block = rail width, ONE search pill
   (placeholder "Search mail", operator help trailing inside the field),
   then the connection pill (desktop, permanent since 2026-12-14) + settings;
   there is no global unread pill (the rail counts), no
-  header Compose/New (rail solid button + phone FAB), and ⌘K/Ctrl K per
+  header Compose/New (rail solid button + phone/tablet FAB), and ⌘K/Ctrl K per
   platform rides inside the field. On phones the header row is exactly
-  menu + search pill + gear. The register metaphor stays in code and
+  menu + search pill (Settings lives in `PhoneNav`). The register metaphor stays in code and
   docs — never in UI copy (pinned by `tests/ui-copy.spec.ts`).
 - Print isolates the reader: chrome drops away (`print:hidden`,
   dedicated print rules).

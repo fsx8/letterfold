@@ -47,18 +47,24 @@ function minimalSummary(id: string, folderPath: string): MessageSummary {
   };
 }
 
-/** Reactive tick bumped whenever the phone-breakpoint media query flips,
- *  so Pinia's cached `isPhone` getter re-evaluates on window resize/rotation. */
+/** Reactive tick bumped whenever the phone-breakpoint or pointer-capability
+ *  media queries flip, so Pinia's cached `isPhone` / `isTouchPrimary` getters
+ *  re-evaluate on window resize, rotation, or input-device change. */
 const viewportTick = ref(0);
 if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-  const mql = window.matchMedia("(max-width: 767px)");
   const bump = () => {
     viewportTick.value += 1;
   };
-  if (typeof mql.addEventListener === "function") {
-    mql.addEventListener("change", bump);
-  } else if (typeof mql.addListener === "function") {
-    mql.addListener(bump);
+  for (const query of [
+    "(max-width: 767px)",
+    "(hover: none), (pointer: coarse)",
+  ]) {
+    const mql = window.matchMedia(query);
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", bump);
+    } else if (typeof mql.addListener === "function") {
+      mql.addListener(bump);
+    }
   }
 }
 
@@ -88,6 +94,19 @@ export const useUiStore = defineStore("ui", {
       void state;
       void viewportTick.value;
       return window.matchMedia("(max-width: 767px)").matches;
+    },
+    /** True when the primary input cannot hover or is coarse (phones, tablets). */
+    isTouchPrimary(state): boolean {
+      void state;
+      void viewportTick.value;
+      return window.matchMedia("(hover: none), (pointer: coarse)").matches;
+    },
+    /** True whenever mobile/touch interaction rules should govern (phone
+     *  viewport OR touch-primary device such as a landscape phone / tablet):
+     *  desktop hover-only quick-action pills stay unmounted and touch gestures
+     *  own row interactions. */
+    useTouchUx(): boolean {
+      return this.isPhone || this.isTouchPrimary;
     },
   },
   actions: {

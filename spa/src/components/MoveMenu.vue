@@ -253,7 +253,8 @@ watch(
               <button
                 v-if="creatingUnder !== folder.path"
                 type="button"
-                class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover:opacity-100 focus:opacity-100"
+                class="btn btn-ghost btn-xs btn-circle"
+                :class="ui.useTouchUx ? 'opacity-65' : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100'"
                 :title="`New folder under ${folder.name}`"
                 :aria-label="`New folder under ${folder.name}`"
                 @click.prevent="openCreateUnder(folder.path)"

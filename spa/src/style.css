@@ -954,8 +954,20 @@ input[type="search"]::-webkit-search-cancel-button {
 .register-row {
   padding-block: var(--row-pad-y);
   /* WP 2.20: the phone gesture contract — vertical pan is the browser's,
-   * horizontal belongs to the swipe classifier (no preventDefault needed). */
+   * horizontal belongs to the swipe classifier (no preventDefault needed).
+   * Disable callouts, text selection and native tap flashes so scrolling
+   * and long-pressing on touch devices feel crisp and never select text. */
   touch-action: pan-y;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Touch-primary devices never show desktop hover quick-action pills. */
+@media (hover: none), (pointer: coarse) {
+  .row-actions {
+    display: none !important;
+  }
 }
 
 /* WP 2.20 (Tier 2) → P4 item 17 (2026-12): the swipe reveal — a coloured

@@ -8,6 +8,7 @@ import { getBackend } from "../api";
 import type { Folder } from "../api/types";
 import AccountIcon from "./AccountIcon.vue";
 import AgendaWidget from "./AgendaWidget.vue";
+import LogoMark from "./ui/LogoMark.vue";
 import SectionHeading from "./ui/SectionHeading.vue";
 import IconGlyph, { type IconName } from "./IconGlyph.vue";
 import { groupCount } from "../composables/format";
@@ -82,6 +83,7 @@ onMounted(() => {
   document.addEventListener("pointerdown", onDocumentPointerdown, true);
 });
 onBeforeUnmount(() => {
+  pressCancel();
   window.removeEventListener("dragend", clearDrag);
   window.removeEventListener("drop", clearDrag);
   document.removeEventListener("pointerdown", onDocumentPointerdown, true);
@@ -337,6 +339,7 @@ const PRESS_MS = 550;
 let pressTimer: ReturnType<typeof setTimeout> | null = null;
 
 function pressStart(id: string) {
+  pressCancel();
   pressTimer = setTimeout(() => {
     pressTimer = null;
     removeSearch(id);
@@ -349,6 +352,12 @@ function pressCancel() {
     pressTimer = null;
   }
 }
+
+function onSearchContextmenu(event: MouseEvent, id: string) {
+  const pointerType = (event as PointerEvent).pointerType;
+  if (pointerType === "touch" || pointerType === "pen" || ui.useTouchUx) return;
+  removeSearch(id);
+}
 </script>
 
 <template>
@@ -356,15 +365,17 @@ function pressCancel() {
     <!-- fixed header areas: compose + switcher + scope + accounts (item 3:
          they stay put while the folder list below scrolls on its own) -->
     <div class="flex-none px-[var(--inset)] pt-4">
-      <!-- review #28: the drawer covers 68% of the phone and its header
-           replaced the top bar — an explicit exit lives IN the drawer -->
-      <!-- P4 item 16: the drawer title (this row) already names the
-           section — the repeated FOLDERS heading below it is gone. The
-           collapse toggle further down still owns the section body. -->
+      <!-- review #28 / R0-09: branded drawer header below lg — matches the
+           desktop top bar wordmark on the left with an explicit close button
+           on the right -->
       <div
         v-if="ui.railDrawerOpen"
-        class="mb-1 flex items-center justify-end px-1 lg:hidden"
+        class="mb-3 flex items-center justify-between gap-2 pl-1 lg:hidden"
       >
+        <div class="flex items-center gap-2.5" aria-hidden="true">
+          <LogoMark :size="24" />
+          <span class="text-[16px] font-bold leading-none tracking-tight">Letterfold</span>
+        </div>
         <button
           type="button"
           class="btn btn-ghost btn-sm btn-circle touch-target"
@@ -372,18 +383,19 @@ function pressCancel() {
           title="Close"
           @click="ui.closeRailDrawer()"
         >
-          <IconGlyph name="close" :size="15" />
+          <IconGlyph name="close" :size="16" />
         </button>
       </div>
 
       <!-- the compose button: the rail's one solid-primary anchor
-           (2026-12-10 — a solid, obvious primary, not a tint) -->
+           (2026-12-10 — a solid, obvious primary, not a tint). Hidden inside
+           the phone drawer (< md) where the Compose FAB owns it (R0-09). -->
       <button
         v-if="compose.entryVisible"
         type="button"
-        class="btn btn-primary mb-3 h-11 w-full gap-2 rounded-[var(--radius-button)] px-3 text-[14px] font-semibold"
+        class="btn btn-primary mb-3 hidden h-11 w-full gap-2 rounded-[var(--radius-button)] px-3 text-[14px] font-semibold md:inline-flex"
         title="New message — saves as a draft (C)"
-        @click="compose.openNew()"
+        @click="compose.openNew(); ui.closeRailDrawer()"
       >
         <IconGlyph name="compose" :size="16" />
         Compose
@@ -392,12 +404,11 @@ function pressCancel() {
       <!-- switcher: Mail / Contacts / Agenda as icon + label rows. The
            active view is QUIET (2026-12-10 part 2 — a neutral tint +
            medium ink, no primary wash, no left rule): the rail's one
-           loud selection belongs to the scope below. Visible at every
-           width the rail renders (in the phone drawer included: App.vue
-           hides the bottom nav while the drawer is open, so the drawer
-           must own its views). No Settings tab (P3 item 11 — phone nav +
-           header gear own it). -->
-      <div role="tablist" aria-label="Views" class="mb-1 flex items-center gap-1">
+           loud selection belongs to the scope below. Shown at md+ (desktop
+           rail and tablet drawer); hidden inside the phone drawer (< md)
+           where PhoneNav owns view switching (R0-09). No Settings tab
+           (P3 item 11 — phone nav + header gear own it). -->
+      <div role="tablist" aria-label="Views" class="mb-1 hidden items-center gap-1 md:flex">
         <button
           v-for="entry in switcher"
           :key="entry.view"
@@ -487,7 +498,7 @@ function pressCancel() {
          this heading duplicates the drawer title — hidden there (lg-). -->
     <div v-if="folders.length" class="mb-2 mt-4 flex min-h-0 flex-1 flex-col px-[var(--inset)]">
       <div class="relative flex-none">
-        <SectionHeading tag="h2" class="pointer-events-none flex-1 py-1 pr-8">Folders</SectionHeading>
+        <SectionHeading tag="h2" class="pointer-events-none flex-1 py-1 pl-3 pr-8">Folders</SectionHeading>
         <button
           type="button"
           class="absolute inset-0 hidden items-center justify-end gap-1 rounded-field px-1.5 text-left transition-colors hover:bg-base-300/40 lg:flex"
@@ -515,25 +526,27 @@ function pressCancel() {
         v-for="folder in folders"
         :key="folder.path"
         class="group/folder flex w-full items-center rounded-[var(--radius-button)] pr-0.5 transition-colors"
-        :class="accounts.scopeFolder === folder.path ? 'bg-primary/10' : ''"
-        :style="folder.depth > 0 ? { paddingLeft: `${Math.min(folder.depth, 4) * 14}px` } : undefined"
+        :class="accounts.scopeFolder === folder.path ? 'bg-primary/10' : 'hover:bg-base-300/50'"
+        :style="folder.depth > 0 ? { paddingLeft: `${Math.min(folder.depth, 4) * 16}px` } : undefined"
       >
-        <!-- collapse chevron (parents only) -->
+        <!-- R0-15: compact 12px (w-3) disclosure gutter so top-level folder
+             icons share the exact 12px column of All mail and account icons -->
         <button
           v-if="accounts.folderHasChildren(folder.path)"
           type="button"
-          class="btn btn-ghost btn-xs btn-circle h-6 w-6 flex-none touch-target [--hit-inset:-5px]"
+          class="flex h-6 w-3 flex-none items-center justify-center rounded-sm text-base-content/65 transition-colors hover:bg-base-300/60 hover:text-base-content touch-target [--hit-inset:-6px]"
           :aria-label="accounts.collapsedPaths.has(folder.path) ? `Expand ${folder.name}` : `Collapse ${folder.name}`"
+          :title="accounts.collapsedPaths.has(folder.path) ? `Expand ${folder.name}` : `Collapse ${folder.name}`"
           :aria-expanded="!accounts.collapsedPaths.has(folder.path)"
           @click.stop="toggleCollapse(folder)"
         >
-          <IconGlyph :name="accounts.collapsedPaths.has(folder.path) ? 'chevron-right' : 'chevron-down'" :size="11" class="text-base-content/55" />
+          <IconGlyph :name="accounts.collapsedPaths.has(folder.path) ? 'chevron-right' : 'chevron-down'" :size="10" />
         </button>
-        <span v-else class="w-6 flex-none" aria-hidden="true" />
+        <span v-else class="w-3 flex-none" aria-hidden="true" />
 
         <button
-          class="flex min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-button)] py-2 text-left text-[14px] transition-colors"
-          :class="[accounts.scopeFolder === folder.path ? 'font-semibold text-base-content' : isDiscarded(folder) ? 'text-base-content/65 hover:bg-base-300/50' : 'text-base-content/75 hover:bg-base-300/50 hover:text-base-content', dragOverPath === folder.path ? 'drop-target arrive-step' : '']"
+          class="flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-button)] py-2 text-left text-[14px] transition-colors"
+          :class="[accounts.scopeFolder === folder.path ? 'font-semibold text-base-content' : isDiscarded(folder) ? 'text-base-content/65' : 'text-base-content/75 group-hover/folder:text-base-content', dragOverPath === folder.path ? 'drop-target arrive-step' : '']"
           :aria-current="accounts.scopeFolder === folder.path ? 'true' : undefined"
           @click="selectScope(folder.path)"
           @dragover="onDragOver($event, folder)"
@@ -557,13 +570,18 @@ function pressCancel() {
           </span>
         </button>
 
-        <!-- per-row quiet controls: Sync now + create subfolder -->
-        <span class="flex flex-none items-center gap-0.5">
+        <!-- per-row quiet controls: Sync now + create subfolder (desktop
+             hover/focus only so mobile drawer taps on a folder's right edge
+             never hit invisible ghost buttons) -->
+        <span
+          v-if="!ui.useTouchUx || accounts.isSyncing(folder.path)"
+          class="flex flex-none items-center gap-0.5"
+        >
           <button
             v-if="canSync"
             type="button"
-            class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100 touch-target [--hit-inset:-5px]"
-            :class="accounts.isSyncing(folder.path) ? 'opacity-100' : ''"
+            class="btn btn-ghost btn-xs btn-circle touch-target [--hit-inset:-5px]"
+            :class="accounts.isSyncing(folder.path) ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/folder:pointer-events-auto group-hover/folder:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100'"
             :disabled="accounts.isSyncing(folder.path)"
             :title="accounts.isSyncing(folder.path) ? `Checking ${folder.name}…` : `Sync now — check ${folder.name} for new mail`"
             :aria-label="`Sync now: ${folder.name}`"
@@ -572,9 +590,9 @@ function pressCancel() {
             <IconGlyph name="refresh" :size="12" :class="accounts.isSyncing(folder.path) ? 'animate-spin' : ''" />
           </button>
           <button
-            v-if="creatingPath !== folder.path"
+            v-if="!ui.useTouchUx && creatingPath !== folder.path"
             type="button"
-            class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100 touch-target [--hit-inset:-5px]"
+            class="btn btn-ghost btn-xs btn-circle pointer-events-none opacity-0 group-hover/folder:pointer-events-auto group-hover/folder:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 touch-target [--hit-inset:-5px]"
             :aria-label="`New folder under ${folder.name}`"
             :title="`New folder under ${folder.name}`"
             @click.stop="openCreate(folder.path)"
@@ -624,7 +642,7 @@ function pressCancel() {
         v-for="i in 8"
         :key="i"
         class="flex items-center gap-2 rounded-field py-1.5"
-        :style="{ paddingLeft: `${8 + ((i - 1) % 3) * 16}px` }"
+        :style="{ paddingLeft: `${12 + ((i - 1) % 3) * 16}px` }"
       >
         <span class="skeleton h-3.5 w-3.5 flex-none" />
         <span class="skeleton h-3 flex-1" :style="{ maxWidth: `${88 + ((i * 23) % 72)}px` }" />
@@ -645,7 +663,7 @@ function pressCancel() {
            Item A: opt-in via Settings → Appearance → Rail (default OFF). -->
       <div v-if="railVirtualVisible && (accounts.savedSearches.length || canCreateSavedSearch)" class="mb-2 mt-1 flex-none px-[var(--inset)] pt-3">
       <div class="relative">
-        <SectionHeading class="pointer-events-none flex-1 py-1 pr-14">Virtual folders</SectionHeading>
+        <SectionHeading class="pointer-events-none flex-1 py-1 pl-3 pr-14">Virtual folders</SectionHeading>
         <button
           type="button"
           class="absolute inset-0 z-10 flex items-center justify-end gap-1 rounded-field pr-7 text-left transition-colors hover:bg-base-300/40"
@@ -677,12 +695,12 @@ function pressCancel() {
         </button>
       </div>
       <div v-show="!sectionCollapsed('virtual')" id="rail-virtual-body">
-      <p class="agate mb-1 px-2 text-base-content/65">Created in Thunderbird</p>
+      <p class="agate mb-1 px-3 text-base-content/65">Created in Thunderbird</p>
       <div class="max-h-40 overflow-y-auto overflow-x-hidden overscroll-contain">
         <button
           v-for="folder in accounts.savedSearches"
           :key="folder.path"
-          class="flex w-full items-center gap-2 rounded-[var(--radius-button)] py-1.5 pr-2 pl-2.5 text-left text-[14px] transition-colors"
+          class="flex w-full items-center gap-2.5 rounded-[var(--radius-button)] py-1.5 pl-3 pr-2 text-left text-[14px] transition-colors"
           :class="accounts.scopeFolder === folder.path ? 'bg-primary/10 font-semibold text-base-content' : 'text-base-content/75 hover:bg-base-300/50 hover:text-base-content'"
           :aria-current="accounts.scopeFolder === folder.path ? 'true' : undefined"
           @click="openSavedSearch(folder.path)"
@@ -745,7 +763,7 @@ function pressCancel() {
          stays visible by default. -->
     <div v-if="searches.sorted.length" class="mt-1 flex-none px-[var(--inset)] pt-3">
       <div class="relative">
-        <SectionHeading class="pointer-events-none flex-1 py-1 pr-8">Searches</SectionHeading>
+        <SectionHeading class="pointer-events-none flex-1 py-1 pl-3 pr-8">Searches</SectionHeading>
         <button
           type="button"
           class="absolute inset-0 flex items-center justify-end gap-1 rounded-field px-1.5 text-left transition-colors hover:bg-base-300/40"
@@ -769,14 +787,14 @@ function pressCancel() {
           :key="entry.id"
           class="group/entry flex w-full items-center gap-0.5 rounded-[var(--radius-button)] pr-0.5"
           :class="mail.searchText.trim() === entry.query ? 'bg-primary/10' : ''"
-          @contextmenu.prevent="removeSearch(entry.id)"
+          @contextmenu.prevent="onSearchContextmenu($event, entry.id)"
           @touchstart.passive="pressStart(entry.id)"
           @touchend.passive="pressCancel"
           @touchmove.passive="pressCancel"
           @touchcancel.passive="pressCancel"
         >
           <button
-            class="flex min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-button)] px-2.5 py-2 text-left text-[14px] text-base-content/75 transition-colors hover:bg-base-300/50 hover:text-base-content"
+            class="flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-button)] px-3 py-2 text-left text-[14px] text-base-content/75 transition-colors hover:bg-base-300/50 hover:text-base-content"
             :class="mail.searchText.trim() === entry.query ? 'font-semibold text-base-content' : ''"
             :aria-current="mail.searchText.trim() === entry.query ? 'true' : undefined"
             :title="`${entry.query} — right-click or long-press to remove${searchSuffixTitle(entry) ? ` · ${searchSuffixTitle(entry)}` : ''}`"

@@ -2,12 +2,20 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   INITIAL_SWIPE,
+  LONG_PRESS_MS,
+  SCROLL_BRAKE_MS,
   SWIPE_COMMIT_PX,
   SWIPE_ENGAGE_PX,
   SWIPE_TRAVEL_PX,
+  canArmLongPress,
+  lastRegisterScrollAt,
+  noteRegisterScroll,
+  onRegisterScroll,
+  resetRegisterScrollForTest,
+  shouldCancelLongPress,
   swipeMove,
   swipeShouldCommit,
   swipeTravel,
@@ -16,6 +24,10 @@ import {
 /** WP 2.20: the pure gesture classifier — vertical wins, the sub-8px hold
  *  belongs to the long-press, horizontal dominance engages, thresholds
  *  decide commit, and the visual travel clamps. */
+
+afterEach(() => {
+  resetRegisterScrollForTest();
+});
 
 describe("swipe classifier (WP 2.20)", () => {
   it("stays undecided under the 8px engage threshold (long-press territory)", () => {
@@ -55,5 +67,33 @@ describe("swipe classifier (WP 2.20)", () => {
     expect(swipeTravel(-30)).toBe(-30);
     expect(swipeTravel(500)).toBe(SWIPE_TRAVEL_PX);
     expect(swipeTravel(-500)).toBe(-SWIPE_TRAVEL_PX);
+  });
+
+  it("cancels long-press on movement ≥8px in any direction (vertical, horizontal, diagonal)", () => {
+    expect(shouldCancelLongPress(0, 0)).toBe(false);
+    expect(shouldCancelLongPress(4, 4)).toBe(false); // hypot ≈ 5.66 < 8
+    expect(shouldCancelLongPress(0, 8)).toBe(true); // vertical scroll
+    expect(shouldCancelLongPress(0, -12)).toBe(true); // upward scroll
+    expect(shouldCancelLongPress(8, 0)).toBe(true); // horizontal swipe
+    expect(shouldCancelLongPress(6, 6)).toBe(true); // diagonal hypot ≈ 8.49 ≥ 8
+  });
+
+  it("refuses to arm long-press immediately after a scroll (momentum brake)", () => {
+    expect(LONG_PRESS_MS).toBe(550);
+    expect(canArmLongPress(1000, 0)).toBe(true);
+    expect(canArmLongPress(1000, 900)).toBe(false);
+    expect(canArmLongPress(1000, 1000 - SCROLL_BRAKE_MS + 1)).toBe(false);
+    expect(canArmLongPress(1000, 1000 - SCROLL_BRAKE_MS)).toBe(true);
+  });
+
+  it("notifies active scroll listeners and tracks the latest scroll timestamp", () => {
+    const cancel = vi.fn();
+    const off = onRegisterScroll(cancel);
+    noteRegisterScroll(4200);
+    expect(lastRegisterScrollAt()).toBe(4200);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    off();
+    noteRegisterScroll(4500);
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 });

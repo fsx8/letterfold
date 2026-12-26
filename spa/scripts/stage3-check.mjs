@@ -286,7 +286,7 @@ result.steps.draftOnlyNotice = SEND_PROBED
       ".compose-sheet >> text=the Sent copy is the durable one",
     )
   : await page.isVisible(
-      "text=Saved to Drafts · sending happens in Thunderbird",
+      "text=Saves to Drafts · sending happens in Thunderbird",
     );
 // WP 7.1: the Send button exists ONLY where the tools/list probe lists
 // sendMail — asserted AGAINST the live probe (Tier 3 flipped it on

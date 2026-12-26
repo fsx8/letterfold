@@ -814,7 +814,7 @@ async function fireArrival(p, options = {}) {
   result.steps["2.14.recentsPersist"] =
     recentsBefore > 0 && recentsAfter === recentsBefore;
   await p.click("#letterfold-search");
-  await p.fill("#letterfold-search", "log");
+  await p.fill("#letterfold-search", "lo");
   await p.waitForSelector('[data-testid="search-suggest"]', { timeout: 6_000 });
   result.steps["2.14.recentsSuggested"] = await p.$$eval(
     '[data-testid="search-suggest"] [role=option]',
@@ -1105,6 +1105,110 @@ async function fireArrival(p, options = {}) {
   result.steps["2.6.phoneNoDraggable"] =
     (await p.$$eval('[role=option][draggable="true"]', (els) => els.length)) ===
     0;
+
+  // Mobile UX contract: desktop hover quick-action pills never mount on touch
+  // devices, native touch contextmenu never opens a desktop popup, vertical
+  // scrolling held past 550 ms never pops the menu, and a stationary
+  // long-press opens the bottom action sheet cleanly.
+  result.steps["mobile.noHoverRowActions"] =
+    (await p.$$eval(".row-actions", (els) => els.length)) === 0;
+
+  // Native contextmenu event on a phone row must be suppressed (no desktop popup)
+  await p.evaluate(() => {
+    const el = document.querySelector("[data-row-id]");
+    el?.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 190,
+        clientY: 260,
+      }),
+    );
+  });
+  await p.waitForTimeout(200);
+  result.steps["mobile.nativeContextMenuSuppressed"] =
+    (await p.$$eval(
+      '[data-testid="row-context-menu"]',
+      (els) => els.length,
+    )) === 0;
+
+  // Vertical touch drag held for >650 ms must cancel long-press (no menu popup)
+  await p.evaluate(async () => {
+    const el = document.querySelector("[data-row-id]");
+    const box = el.getBoundingClientRect();
+    const start = new Touch({
+      identifier: 11,
+      target: el,
+      clientX: box.left + 120,
+      clientY: box.top + 30,
+    });
+    el.dispatchEvent(
+      new TouchEvent("touchstart", {
+        touches: [start],
+        changedTouches: [start],
+        bubbles: true,
+      }),
+    );
+    const moved = new Touch({
+      identifier: 11,
+      target: el,
+      clientX: box.left + 121,
+      clientY: box.top + 10,
+    });
+    el.dispatchEvent(
+      new TouchEvent("touchmove", {
+        touches: [moved],
+        changedTouches: [moved],
+        bubbles: true,
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 700));
+    el.dispatchEvent(
+      new TouchEvent("touchend", { changedTouches: [moved], bubbles: true }),
+    );
+  });
+  result.steps["mobile.verticalHoldNoContextMenu"] =
+    (await p.$$eval(
+      '[data-testid="row-context-menu"]',
+      (els) => els.length,
+    )) === 0;
+
+  // Stationary long-press opens the bottom action sheet anchored to viewport bottom
+  await p.evaluate(async () => {
+    const el = document.querySelector("[data-row-id]");
+    const box = el.getBoundingClientRect();
+    const start = new Touch({
+      identifier: 12,
+      target: el,
+      clientX: box.left + 120,
+      clientY: box.top + 30,
+    });
+    el.dispatchEvent(
+      new TouchEvent("touchstart", {
+        touches: [start],
+        changedTouches: [start],
+        bubbles: true,
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 650));
+    el.dispatchEvent(
+      new TouchEvent("touchend", { changedTouches: [start], bubbles: true }),
+    );
+  });
+  await p.waitForSelector('[data-testid="row-context-menu"]', {
+    timeout: 3_000,
+  });
+  result.steps["mobile.longPressBottomSheet"] = await p.evaluate(() => {
+    const menu = document.querySelector('[data-testid="row-context-menu"]');
+    if (!menu) return false;
+    const rect = menu.getBoundingClientRect();
+    return (
+      rect.width >= window.innerWidth - 2 &&
+      rect.bottom >= window.innerHeight - 2
+    );
+  });
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(200);
 
   // WP 2.20: swipe right = toggle read (state, not pixels)
   const row = p.locator("[data-row-id]").first();

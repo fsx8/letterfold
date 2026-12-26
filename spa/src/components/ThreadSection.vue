@@ -16,6 +16,7 @@ import { useDelayedFlag } from "../composables/pending";
 import { useAccountsStore } from "../stores/accounts";
 import { useComposeStore } from "../stores/compose";
 import { useMailStore } from "../stores/mail";
+import { useUiStore } from "../stores/ui";
 
 /**
  * The conversation panel of the record sheet: every message of the thread,
@@ -29,6 +30,7 @@ import { useMailStore } from "../stores/mail";
 const mail = useMailStore();
 const accounts = useAccountsStore();
 const compose = useComposeStore();
+const ui = useUiStore();
 
 /* The pending vocabulary: the transcript's skeleton is earned (a cached,
  * instant thread never flashes one), and the section itself now renders
@@ -78,6 +80,9 @@ function retryThread() {
 /* ---- WP 2.6: per-row actions + reply-to-newest ---- */
 
 const rowActionsVisible = computed(() => mail.actionsVisible);
+/** Floating hover-action pills are desktop-only; on touch surfaces thread
+ *  actions render cleanly in-flow inside the expanded entry instead. */
+const rowHoverActionsVisible = computed(() => mail.actionsVisible && !ui.useTouchUx);
 
 /** Reply-to-newest offers itself when the composer exists and some row
  *  other than the open one is a valid target (the store re-checks). */
@@ -222,7 +227,7 @@ function listStamp(iso: string): string {
           <span v-if="!entry.summary.read" class="unread-dot flex-none" aria-label="unread" />
           <span
             class="agate flex-none tabular transition-opacity duration-[160ms]"
-            :class="!entry.isCurrent && rowActionsVisible ? 'group-focus-within/entry:opacity-0 group-hover/entry:opacity-0' : ''"
+            :class="!entry.isCurrent && rowHoverActionsVisible ? 'group-has-[:focus-visible]/entry:opacity-0 group-hover/entry:opacity-0' : ''"
           >{{ listStamp(entry.summary.date) }}</span>
           <IconGlyph
             v-if="!entry.isCurrent"
@@ -233,12 +238,12 @@ function listStamp(iso: string): string {
           <span v-if="entry.isCurrent" class="agate flex-none font-medium text-base-content/70">this message</span>
         </button>
 
-        <!-- WP 2.6 / P3 item 14: the per-row quiet actions — pinned to the
-             line's right side; the date fades while the cluster is up
-             (160 ms swap) so it never sits under the buttons. -->
+        <!-- WP 2.6 / P3 item 14: the per-row quiet actions — desktop-only
+             hover pill pinned to the line's right side; the date fades while
+             the cluster is up (160 ms swap) so it never sits under the buttons. -->
         <div
-          v-if="!entry.isCurrent && rowActionsVisible"
-          class="row-actions absolute right-2 top-1.5 flex items-center gap-0.5 rounded-full bg-base-100 p-0.5 opacity-0 shadow-[0_1px_4px_var(--sheet-shadow)] transition-opacity duration-[160ms] [transition-timing-function:var(--ease-product)] group-focus-within/entry:opacity-100 group-hover/entry:opacity-100"
+          v-if="!entry.isCurrent && rowHoverActionsVisible"
+          class="row-actions pointer-events-none absolute right-2 top-1.5 flex items-center gap-0.5 rounded-full bg-base-100 p-0.5 opacity-0 shadow-[0_1px_4px_var(--sheet-shadow)] transition-opacity duration-[160ms] [transition-timing-function:var(--ease-product)] group-has-[:focus-visible]/entry:pointer-events-auto group-has-[:focus-visible]/entry:opacity-100 group-hover/entry:pointer-events-auto group-hover/entry:opacity-100"
         >
           <button
             type="button"
@@ -269,6 +274,40 @@ function listStamp(iso: string): string {
 
         <!-- expanded body -->
         <div v-if="entry.isCurrent ? false : isOpen(entry.summary.id) && entry.detail" class="px-2 pb-2">
+          <!-- touch surfaces: in-flow actions inside the expanded entry
+               instead of a floating desktop hover pill -->
+          <div
+            v-if="ui.useTouchUx && rowActionsVisible"
+            class="mb-2 flex items-center gap-1 border-b border-base-300/70 pb-1.5"
+          >
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs h-8 gap-1 px-2"
+              :class="entry.summary.read ? 'text-base-content/70' : 'text-primary'"
+              :title="entry.summary.read ? 'Mark unread' : 'Mark read'"
+              :aria-label="`${entry.summary.read ? 'Mark unread' : 'Mark read'}: ${entry.summary.subject}`"
+              @click.stop="toggleRowRead({ id: entry.summary.id, folderPath: entry.summary.folderPath, read: entry.summary.read })"
+            >
+              <IconGlyph :name="entry.summary.read ? 'mail' : 'mail-open'" :size="13" />
+              <span>{{ entry.summary.read ? "Unread" : "Read" }}</span>
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs h-8 gap-1 px-2"
+              :class="entry.summary.flagged ? 'text-warning' : 'text-base-content/70'"
+              :title="entry.summary.flagged ? 'Remove flag' : 'Flag'"
+              :aria-label="`${entry.summary.flagged ? 'Remove flag' : 'Flag'}: ${entry.summary.subject}`"
+              @click.stop="toggleRowFlag({ id: entry.summary.id, folderPath: entry.summary.folderPath, flagged: entry.summary.flagged })"
+            >
+              <IconGlyph name="flag" :size="13" />
+              <span>{{ entry.summary.flagged ? "Unflag" : "Flag" }}</span>
+            </button>
+            <MoveMenu
+              :items="rowRef(entry.detail, { id: entry.summary.id, folderPath: entry.summary.folderPath })"
+              label=""
+              :shortcut-target="false"
+            />
+          </div>
           <p class="agate mb-1">
             To {{ entry.summary.recipients || "(unrecorded)" }}
             <template v-if="entry.summary.ccList"> · Cc {{ entry.summary.ccList }}</template>

@@ -322,64 +322,58 @@ defineProps<{ name: IconName; size?: number }>();
       <circle cx="12" cy="12" r="1.1" />
       <circle cx="12" cy="19" r="1.1" />
     </template>
-    <!-- provider logos: crisp, multicolor, favicon-like bundled SVGs (zero
-         external requests; stroke="none" overrides the parent stroke) -->
+    <!-- provider marks: bundled monochrome currentColor SVGs in the 24×24 /
+         1.6-stroke discipline (zero external requests, zero raw hex) -->
     <template v-else-if="name === 'provider-gmail'">
-      <!-- Gmail 4-color M -->
-      <path stroke="none" fill="#4285F4" d="M3.5 18.8V9.2l4 3v7.3H5a1.5 1.5 0 0 1-1.5-1.5z" />
-      <path stroke="none" fill="#34A853" d="M20.5 18.8V9.2l-4 3v7.3H19a1.5 1.5 0 0 0 1.5-1.5z" />
-      <path stroke="none" fill="#FBBC04" d="M16.5 12.2V6.6l2.4-1.8a1.5 1.5 0 0 1 1.6 1.2v3.2z" />
-      <path stroke="none" fill="#EA4335" d="M7.5 12.2V6.6l4.5 3.4 4.5-3.4v5.6L12 15.6z" />
-      <path stroke="none" fill="#C5221F" d="M3.5 9.2V6a1.5 1.5 0 0 1 2.4-1.2l1.6 1.8v5.6z" />
+      <!-- Gmail monochrome M -->
+      <path d="M3.8 18.5V7.2a1.6 1.6 0 0 1 2.6-1.3L12 10.3l5.6-4.4a1.6 1.6 0 0 1 2.6 1.3v11.3h-3.6v-7.7L12 14.3l-4.6-3.5v7.7z" />
     </template>
     <template v-else-if="name === 'provider-outlook'">
-      <!-- Outlook blue envelope + O tile -->
-      <rect stroke="none" fill="#0A2767" x="11" y="4" width="10" height="7" rx="1.2" />
-      <path stroke="none" fill="#28A8EA" d="M11 8.5 16 11.8l5-3.3V18a1.5 1.5 0 0 1-1.5 1.5H11z" />
-      <path stroke="none" fill="#0078D4" d="M11 11.5 16 14.8l5-3.3V18a1.5 1.5 0 0 1-1.5 1.5H11z" />
-      <rect stroke="none" fill="#0364B8" x="2.5" y="6.5" width="11" height="11" rx="2" />
-      <circle stroke="#FFFFFF" stroke-width="1.9" fill="none" cx="8" cy="12" r="2.9" />
+      <!-- Outlook monochrome O tile + envelope -->
+      <rect x="3.5" y="6.5" width="9.5" height="11" rx="1.6" />
+      <circle cx="8.25" cy="12" r="2.3" />
+      <path d="M13 6.5h6a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-6" />
+      <path d="m13 9.5 3.75 2.7 3.75-2.7" />
     </template>
     <template v-else-if="name === 'provider-yahoo'">
-      <!-- Yahoo / Ymail purple y! badge -->
-      <rect stroke="none" fill="#6001D2" x="2.5" y="2.5" width="19" height="19" rx="4.5" />
-      <path stroke="none" fill="#FFFFFF" d="M6.4 8.2h2.3l2 4.6 2-4.6h2.2l-3.9 8.6H8.9l1-2.2z" />
-      <path stroke="none" fill="#FFFFFF" d="M15.8 7.6h2.1l-.5 4.8h-1.1z" />
-      <circle stroke="none" fill="#FFFFFF" cx="16.85" cy="14.3" r="1.15" />
+      <!-- Yahoo / Ymail monochrome y! -->
+      <path d="m4.5 7.5 4.2 6.8L12.9 7.5" />
+      <path d="M8.7 14.3 6.5 19" />
+      <path d="M17.8 6.5 16.4 14" />
+      <circle stroke="none" fill="currentColor" cx="15.9" cy="17.5" r="1" />
     </template>
     <template v-else-if="name === 'provider-apple'">
-      <!-- iCloud blue cloud -->
-      <path stroke="none" fill="#369CF5" d="M7.2 18.5h9.8a4.2 4.2 0 0 0 .5-8.35 5.6 5.6 0 0 0-10.9-1.1 4.4 4.4 0 0 0 .6 9.45z" />
+      <!-- iCloud monochrome cloud -->
+      <path d="M17.2 18H7.2a3.8 3.8 0 0 1-.4-7.58 5.1 5.1 0 0 1 9.8-.1A3.9 3.9 0 0 1 17.2 18z" />
     </template>
     <template v-else-if="name === 'provider-proton'">
-      <!-- Proton Mail purple envelope -->
-      <rect stroke="none" fill="#6D4AFF" x="3" y="5" width="18" height="14" rx="2.5" />
-      <path stroke="none" fill="#C4B5FD" d="M3 7.5 12 14l9-6.5V7.5A2.5 2.5 0 0 0 18.5 5h-13A2.5 2.5 0 0 0 3 7.5z" />
-      <path stroke="none" fill="#8B6EFF" d="M3 7.5 12 14l-9 5z" />
+      <!-- Proton Mail monochrome folded envelope -->
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+      <path d="m4.2 7.2 7.8 5.8 7.8-5.8" />
+      <path d="M16 10.2V18.5" />
     </template>
     <template v-else-if="name === 'provider-gmx'">
-      <!-- GMX royal blue badge -->
-      <rect stroke="none" fill="#1C449B" x="2.5" y="4.5" width="19" height="15" rx="3" />
-      <text stroke="none" fill="#FFFFFF" x="12" y="14.6" text-anchor="middle" font-size="7.2" font-weight="800" font-family="system-ui, sans-serif" letter-spacing="-0.3">GMX</text>
+      <!-- GMX monochrome badge -->
+      <rect x="2.8" y="5" width="18.4" height="14" rx="2.5" />
+      <text stroke="none" fill="currentColor" x="12" y="14.5" text-anchor="middle" font-size="6.8" font-weight="750" font-family="system-ui, sans-serif" letter-spacing="-0.2">GMX</text>
     </template>
     <template v-else-if="name === 'provider-webde'">
-      <!-- WEB.DE yellow + blue badge -->
-      <rect stroke="none" fill="#FFCC00" x="2.5" y="4.5" width="19" height="15" rx="3" />
-      <rect stroke="none" fill="#004B93" x="2.5" y="15.5" width="19" height="4" rx="1.5" />
-      <text stroke="none" fill="#004B93" x="12" y="13.2" text-anchor="middle" font-size="7.4" font-weight="800" font-family="system-ui, sans-serif" letter-spacing="-0.3">WEB</text>
+      <!-- WEB.DE monochrome badge -->
+      <rect x="2.8" y="5" width="18.4" height="14" rx="2.5" />
+      <path d="M3.2 15.5h17.6" />
+      <text stroke="none" fill="currentColor" x="12" y="13.2" text-anchor="middle" font-size="6.8" font-weight="750" font-family="system-ui, sans-serif" letter-spacing="-0.2">WEB</text>
     </template>
     <template v-else-if="name === 'provider-fastmail'">
-      <!-- Fastmail blue + gold ribbon -->
-      <rect stroke="none" fill="#23408F" x="2.5" y="4.5" width="19" height="15" rx="3" />
-      <path stroke="none" fill="#F6A623" d="M5.5 16.5 11.2 8.2h6.8l-5.7 8.3z" />
-      <path stroke="none" fill="#FFFFFF" d="M8.5 16.5 13 10h4.5L13 16.5z" />
+      <!-- Fastmail monochrome ribbon badge -->
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <path d="M7 16 11.5 8.5h5.5L12.5 16z" />
     </template>
     <template v-else-if="name === 'provider-zoho'">
-      <!-- Zoho 4-color tiles -->
-      <rect stroke="none" fill="#E42527" x="3" y="4" width="8.2" height="7.2" rx="1.4" />
-      <rect stroke="none" fill="#089949" x="12.8" y="4" width="8.2" height="7.2" rx="1.4" />
-      <rect stroke="none" fill="#226DB4" x="3" y="12.8" width="8.2" height="7.2" rx="1.4" />
-      <rect stroke="none" fill="#F9B21D" x="12.8" y="12.8" width="8.2" height="7.2" rx="1.4" />
+      <!-- Zoho monochrome 4-tile grid -->
+      <rect x="3.5" y="4.5" width="7.2" height="6.4" rx="1.4" />
+      <rect x="13.3" y="4.5" width="7.2" height="6.4" rx="1.4" />
+      <rect x="3.5" y="13.1" width="7.2" height="6.4" rx="1.4" />
+      <rect x="13.3" y="13.1" width="7.2" height="6.4" rx="1.4" />
     </template>
     <template v-else-if="name === 'provider-local'">
       <!-- Local Folders: the folder itself -->

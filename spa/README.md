@@ -8,9 +8,13 @@ themes incl. two Letterfold identities), a **Settings page** (`/settings`), the
 **account-label mode**, and the performance work (bootstrap endpoint, TTL cache,
 localStorage snapshot). Round 3 (2026-11-24) added the **write tiers**: W1
 organize (read/flag/move/batch/folder-create), W2 **drafts composer** (rich
-text, recipient chips, autosave, discard-to-Trash — no send), plus keyboard
+text, recipient chips, autosave, discard-to-Trash), plus keyboard
 navigation, saved searches, `.eml` export, attachment download, print styles,
-and the remote-image consent gate.
+and the remote-image consent gate. Tier 3 (2026-11-25) then flipped the
+send/delete gates live (double-gated — see "Honest limitations"); the
+2026-12-15 polish added the non-blocking floating composer (minimize/expand,
+opt-in Undo Send), a resizable message list, per-message notes, Save-all
+`.zip`, and the dedicated push-notification settings.
 
 **License: MPL-2.0** (see `LICENSE`). Clean-room: no code from Bulwark, plMail or
 MailFlow (all AGPL) — interface patterns only. daisyUI is MIT.
@@ -23,7 +27,7 @@ src/
     types.ts               domain types (Account, Folder, MessageSummary, Contact…)
     backend-interface.ts   the MailBackend contract (+ optional PushBackend)
     real-backend.ts        the sidecar: POST /api/tools/call + SSE /events + /push/*
-    mock-backend.ts        seeded demo register (3 accounts, ~75 messages, threads,
+    mock-backend.ts        seeded demo register (3 accounts, ~70 messages, threads,
                            contacts, calendars, tasks)
     mime.ts                client-side MIME extraction for .eml export +
                            attachment download (RFC 2047, base64/QP decode)
@@ -35,14 +39,18 @@ src/
                 ui (views + /settings route sync), accounts (rail, visibility),
                 mail (list+reader+threads+organize), compose (draft tiers),
                 contacts, searches (client-side saved searches),
-                agenda (7-day events + open tasks), toast (marginalia)
+                agenda (7-day events + open tasks), toast (marginalia),
+                notes (device-local per-message notes), write-intents
+                (optimistic-write confirmation), connection (health/stale state),
+                capabilities (live tools/list probe)
   components/   TopBar (+ ThemeMenu, compose, search + SaveSearchControl, folio,
                 PushControl, gear), SidebarPane (+ docked agenda widget, saved
-                searches), MessageListPane (virtualized, batch bar), MessageRow,
-                ReaderPane (+ ThreadSection, MoveMenu, export/print/consent),
+                searches), MessageListPane (virtualized, batch bar, resizable),
+                MessageRow, ReaderPane (+ ThreadSection, MoveMenu, RowContextMenu,
+                export/print/consent, unsubscribe bar, notes),
                 ComposerSheet (+ RecipientField), ContactsView, AgendaView,
                 AgendaWidget, SettingsView (+ ThemePicker), ShortcutsHelp,
-                PhoneNav, ToastOutlet, IconGlyph
+                PhoneNav, ConnectionBanner, ToastOutlet, IconGlyph
   composables/  format.ts (names, dates, sizes)
   style.css     daisyUI plugin + letterfold-light/letterfold-dark theme definitions,
                 app tokens mapped onto semantic vars, shell layout, prose rules
@@ -62,10 +70,12 @@ scripts/        regression harnesses (Playwright): real-check, w1-check,
   `info/success/warning/error`) — no hand-rolled colors left, so every theme
   restyles the whole app with zero component changes.
 - `letterfold-light` / `letterfold-dark` (registered via `@plugin "daisyui/theme"`)
-  carry the Thunderbird-adjacent blue identity: primary `#0a6ce0` (light) /
-  `#2f8bff` (dark) in the `#0a84ff` family, bright `#0a84ff` as the accent for
-  masthead rule + unread marks, cool blue-paper grounds, and the old registrar
-  red surviving only as `error`.
+  carry the Thunderbird-adjacent blue identity on **neutral** surfaces
+  (2026-12-10 overhaul — color means something): primary `#0a6ce0` (light) /
+  `#4b97f7` (dark, with dark ink), accent `#0a84ff` (light) / `#5ea8ff` (dark)
+  for the masthead rule + unread marks, near-white light grounds and flat
+  graphite dark grounds (canvas `#0e0f10`, base-100 `#17181a`), and the old
+  registrar red surviving only as `error`.
 - The picker (ThemeMenu dropdown in the top bar + swatch grid on the Settings
   page) offers **system** plus all 37 themes, grouped Letterfold / Light / Dark /
   Colorful, each entry annotated with its color-scheme. Selection persists in
@@ -80,25 +90,30 @@ scripts/        regression harnesses (Playwright): real-check, w1-check,
 
 - **Appearance**: theme picker (live swatches render each theme's real tokens
   via nested `data-theme` scopes), account-label mode, list density.
-- **Actions**: mark-as-read-on-open, organize controls, drafts composer
-  visibility (the posture chip states the active tier).
+- **Reading & mail**: mark-as-read-on-open, organize controls, drafts composer
+  visibility, Undo send delay (off / 5 s / 10 s).
+- **Notifications**: per-device push toggle + Send test, sender/subject
+  content opt-in, quiet hours, per-account push filter.
 - **Search**: result scope (all mail / current account / current folder).
-- **Privacy**: remote-image defaults (always load / never ask).
+- **Privacy**: remote-image defaults (always load / never ask), the
+  per-sender-domain image whitelist, and the opt-in offline body cache.
 - **Accounts**: per-account visibility (the rail never goes blank).
-- **About & status**: app version, sidecar/commonpost health (name, version,
-  port), SSE/poll cadence, uptime, the posture notice.
+- **Diagnostics**: app version, sidecar/commonpost health (name, version,
+  port, bridge status), SSE/poll cadence, uptime, the "Session posture"
+  line stating what this session may do, and the Reset-app-shell repair.
 - Routed through history API (`pushState` + `popstate`) — the sidecar's SPA
   fallback serves `/settings` directly; no router dependency.
 
 ## Commands
 
 ```sh
-npm install
-npm run dev        # mock backend; proxies /api,/events → http://thunderbird:8942
+pnpm install --frozen-lockfile
+pnpm dev           # mock backend; proxies /api,/events → http://thunderbird:8942
                    #   (override the proxy target with LETTERFOLD_ORIGIN=http://host:port)
-npm run build      # vue-tsc --noEmit && vp build → ../sidecar/public (deployed in place)
-npm run icons      # regenerate the PWA PNGs from the authored mark
-npm run shots      # Playwright screenshots (dev server must be running)
+pnpm run build     # vue-tsc --noEmit && vp build → ../sidecar/public (deployed in place)
+pnpm test          # vitest unit suite (spa/tests/)
+pnpm icons         # regenerate the PWA PNGs from the authored mark
+pnpm shots         # Playwright screenshots → ../../docs/screenshots (dev server must be running)
 ```
 
 ## Backend modes
@@ -112,14 +127,20 @@ npm run shots      # Playwright screenshots (dev server must be running)
   same-origin. `POST /api/tools/call` for tools, `GET /events` for live
   unread changes, `GET /api/health` for the status dot in the rail footer.
 
-## Honest limitations (drafts, not send)
+## Honest limitations (send/delete are live, double-gated)
 
 - The write tiers: **W1 organize** (read/unread, flag, move, folder creation) and
   **W2 drafts** (compose, reply, reply-all, forward — every path saves into the
-  identity's Drafts folder). `sendMail` is disabled server-side and the UI has no
-  send affordance anywhere; sending happens in Thunderbird or on the phone.
-  The add-on's skipReview block additionally refuses direct send behind the
-  reply/forward tools. The posture chip in the top bar states the active tier.
+  identity's Drafts folder). Since the Tier 3 flip (2026-11-25), `sendMail`
+  and the delete tools are enabled server-side and the UI renders send/delete
+  affordances **only where the live `tools/list` probe lists the tool** (the
+  seam's safety tests pin that the default mock probe never lists them);
+  rolling either server gate back re-hides the affordances. Delete-to-Trash
+  is undoable; permanence (empty Trash/Junk) stays behind a confirm dialog.
+  Settings → Diagnostics states the active session posture. Bulk changes
+  above the add-on's confirm threshold surface its
+  `pending_user_confirmation` state plainly ("approve the dialog in
+  Thunderbird").
 - Forward drafts are composed **client-side** (quoted original from the reader's
   sanitized body; attachments are not copied — Thunderbird does that on send).
   Reply drafts are client-side too (2026-11-24: the add-on's `replyToMessage
@@ -129,11 +150,13 @@ npm run shots      # Playwright screenshots (dev server must be running)
   `forwardDraft` for when the add-on fixes them upstream. Consequence: reply
   drafts carry the quote in the body but no In-Reply-To/References headers,
   so mail clients may not auto-thread them to the original.
-- Attachment downloads and `.eml` export are extracted **client-side** from
-  the message's raw source (`api/mime.ts`; ≤25 MB guard) — no third party
-  involved. Deleting mail stays impossible; cleanup happens in Thunderbird.
+- Attachment downloads, Save-all `.zip`, and `.eml` export are extracted
+  **client-side** from the message's raw source (`api/mime.ts`, `api/zip.ts`;
+  ≤25 MB guard) — no third party involved.
 - Remote images in bodies are stripped (DOMPurify) — no tracking pixels;
-  per-message "Load images" consent plus the Settings → Privacy switches.
+  per-message "Load images" consent plus the Settings → Privacy switches
+  (including the per-sender-domain whitelist and the opt-in offline body
+  cache, which keeps up to 100 record texts in browser storage).
 - Per-row attachment indicators are **cache-derived** (Phase 4): rows show a
   paperclip once a full record for that message passed through a cache
   (opened, preloaded, or thread batch) — unknown rows show nothing.
@@ -143,7 +166,8 @@ npm run shots      # Playwright screenshots (dev server must be running)
   pair with their summary.
 - Web push needs HTTPS (secure context): the production origin behind
   your authenticating proxy qualifies; on a plain-http hostname the bell
-  stays inert and tooltips say why. Subscriptions are stored server-side
-  under `../sidecar/data/` (gitignored; reset on `--force-recreate`).
+  stays inert and tooltips say why. Subscriptions (with their rich-content,
+  quiet-hours, and account-filter prefs) are stored server-side under
+  `../sidecar/data/` (gitignored; reset on `--force-recreate`).
 - Calendar colors are not exposed by the API — agenda chips use a stable
   per-calendar hue from the account palette (legend on the agenda page).

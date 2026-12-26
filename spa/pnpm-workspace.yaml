@@ -1,5 +1,5 @@
-# Vite+ toolchain pins (template-cf frontier): force every vite/vitest
-# resolution onto the versions the installed vite-plus bundles.
+# Vite+ toolchain alias: keep ONE vite/vitest copy in the graph aligned
+# with vite-plus (floating — the lockfile pins the resolution; bump via
+# `pnpm up vite@* vitest@*`).
 overrides:
-  vite@*: "npm:@voidzero-dev/vite-plus-core@8.4.2000"
-  vitest@*: "5.1.2"
+  vite@*: "npm:@voidzero-dev/vite-plus-core@latest"

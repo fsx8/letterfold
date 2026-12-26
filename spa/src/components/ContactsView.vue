@@ -5,7 +5,8 @@
 
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import IconGlyph from "./IconGlyph.vue";
-import { groupCount, initials } from "../composables/format";
+import InitialAvatar from "./ui/InitialAvatar.vue";
+import { groupCount } from "../composables/format";
 import { useDelayedFlag } from "../composables/pending";
 import { downloadVcard } from "../composables/vcard";
 import { useComposeStore } from "../stores/compose";
@@ -59,18 +60,45 @@ const initialFilter = ref<string | null>(null);
  *  (an index, not a scratch pad of the letters that happen to exist). */
 const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 
+function contactSortKey(contact: { displayName: string; email: string }): string {
+  return contact.displayName.trim() || contact.email.trim();
+}
+
+function contactInitial(contact: { displayName: string; email: string }): string {
+  return contactSortKey(contact).charAt(0).toUpperCase();
+}
+
+/** Deterministic hue index 0–5 for InitialAvatar (--acct-0..5), keyed on
+ *  email (falling back to id) so each contact keeps a stable tint. */
+function contactHue(contact: { email?: string; id: string }): number {
+  const seed = (contact.email || contact.id).toLowerCase();
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) % 6;
+}
+
 const availableInitials = computed(() => {
   const set = new Set<string>();
   for (const contact of contacts.contacts) {
-    const initial = contact.displayName.trim().charAt(0).toUpperCase();
+    const initial = contactInitial(contact);
     if (initial) set.add(initial);
   }
   return [...set].sort((a, b) => a.localeCompare(b));
 });
 
+const sortedContacts = computed(() =>
+  [...contacts.contacts].sort((a, b) =>
+    contactSortKey(a).localeCompare(contactSortKey(b), undefined, { sensitivity: "base" }),
+  ),
+);
+
 const visibleContacts = computed(() => {
-  if (!initialFilter.value) return contacts.contacts;
-  return contacts.contacts.filter((c) => c.displayName.trim().charAt(0).toUpperCase() === initialFilter.value);
+  const list = sortedContacts.value;
+  if (!initialFilter.value) return list;
+  return list.filter((c) => contactInitial(c) === initialFilter.value);
 });
 
 function toggleInitial(initial: string) {
@@ -135,7 +163,7 @@ function composeTo() {
 <template>
   <section class="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Contacts">
     <!-- page head -->
-    <div class="flex min-h-12 flex-none flex-wrap items-center gap-2 border-b border-base-300 px-[var(--inset)] py-1.5">
+    <div class="flex min-h-12 flex-none flex-wrap items-center gap-2.5 border-b border-base-300 px-[var(--inset)] py-2">
       <h2 class="flex-none text-[18px] font-semibold tracking-[-0.01em]">Contacts</h2>
       <!-- the re-search line rides the tally's slot (nothing inside the
            300 ms window) -->
@@ -145,8 +173,8 @@ function composeTo() {
       <span v-else-if="!contacts.loading" class="agate flex-none">{{ groupCount(contacts.totalKnown) }}</span>
       <!-- min-w-0 + flex-1: the field yields to narrow phones instead of
            pushing the head past the viewport (review #1 discipline) -->
-      <div class="relative ml-auto h-7 w-full max-w-[300px] min-w-0 flex-1 sm:flex-none">
-        <label class="input input-sm h-7 w-full items-center gap-0 pl-1.5 pr-0.5">
+      <div class="relative ml-auto w-full max-w-[300px] min-w-0 flex-1 sm:flex-none">
+        <label class="search-pill flex h-8 w-full items-center gap-1 rounded-full border border-base-300/80 bg-base-200/70 pl-2.5 pr-1 transition-colors duration-[160ms]">
           <IconGlyph
             name="search"
             :size="14"
@@ -155,7 +183,7 @@ function composeTo() {
           <input
             ref="searchInput"
             type="search"
-            class="grow bg-transparent px-1.5 text-[12.5px]"
+            class="search-input min-w-0 grow bg-transparent px-1 text-[12.5px] placeholder:text-base-content/65"
             placeholder="Search name, address, organization…"
             aria-label="Search contacts"
             :value="contacts.query"
@@ -164,6 +192,7 @@ function composeTo() {
           />
           <button
             v-if="contacts.query"
+            type="button"
             class="btn btn-ghost btn-xs btn-circle"
             aria-label="Clear contact search"
             @click="clearSearch"
@@ -179,13 +208,13 @@ function composeTo() {
            over the loaded page; the search field covers everything beyond) -->
       <div
         v-if="contacts.books.length > 1 || availableInitials.length > 0"
-        class="flex flex-none flex-wrap items-center gap-1 border-b border-base-300 px-[var(--inset)] py-1.5"
+        class="flex flex-none flex-wrap items-center gap-x-1.5 gap-y-1.5 border-b border-base-300 px-[var(--inset)] py-2"
       >
         <button
           v-if="contacts.books.length > 1"
           type="button"
-          class="badge h-6 cursor-pointer px-2 agate"
-          :class="contacts.activeBook === null ? 'bg-primary/10 !text-current font-medium' : 'badge-ghost text-base-content/70'"
+          class="inline-flex h-7 cursor-pointer items-center rounded-full px-2.5 text-[12px] leading-none transition-colors duration-[160ms]"
+          :class="contacts.activeBook === null ? 'bg-primary/10 font-semibold text-primary' : 'text-base-content/70 hover:bg-base-200/80 hover:text-base-content'"
           :aria-pressed="contacts.activeBook === null"
           @click="contacts.setBook(null)"
         >
@@ -196,8 +225,8 @@ function composeTo() {
           v-show="contacts.books.length > 1"
           :key="book.id"
           type="button"
-          class="badge h-6 cursor-pointer px-2 agate"
-          :class="contacts.activeBook === book.id ? 'bg-primary/10 !text-current font-medium' : 'badge-ghost text-base-content/70'"
+          class="inline-flex h-7 cursor-pointer items-center rounded-full px-2.5 text-[12px] leading-none transition-colors duration-[160ms]"
+          :class="contacts.activeBook === book.id ? 'bg-primary/10 font-semibold text-primary' : 'text-base-content/70 hover:bg-base-200/80 hover:text-base-content'"
           :aria-pressed="contacts.activeBook === book.id"
           :title="book.name"
           @click="contacts.setBook(book.id)"
@@ -207,21 +236,19 @@ function composeTo() {
         <span v-if="contacts.books.length > 1 && availableInitials.length > 0" class="mx-1 h-4 w-px bg-base-300 max-sm:hidden" aria-hidden="true" />
         <!-- review #25: the full alphabet — present letters jump, absent
              letters sit muted. Round-2 finding 4: below sm the letters take
-             their OWN full-width line (26 narrow cells never fit beside the
-             book chips — they wrapped to two rows and sat under the 44 px
-             touch floor); every cell keeps the ≥44 px touch ring. On sm+
-             they flow inline after the books as before. -->
-        <div class="order-last flex w-full items-center sm:order-none sm:contents">
+             their OWN full-width line (26 narrow cells stay on one row and
+             keep the ≥44 px touch ring); on sm+ they expand to crisp pills. -->
+        <div class="order-last flex w-full items-center justify-between sm:order-none sm:w-auto sm:flex-wrap sm:justify-start sm:gap-0.5">
           <button
             v-for="letter in ALPHABET"
             :key="letter"
             type="button"
-            class="inline-flex h-7 w-[13px] cursor-pointer items-center justify-center rounded-sm agate touch-target [--hit-inset:-8px]"
+            class="inline-flex h-7 w-[13px] cursor-pointer items-center justify-center rounded-md text-[12px] leading-none tabular transition-colors duration-[160ms] touch-target [--hit-inset:-8px] sm:w-[22px]"
             :class="initialFilter === letter
-              ? 'bg-primary/10 !text-current font-medium'
+              ? 'bg-primary/10 font-semibold text-primary'
               : availableInitials.includes(letter)
-                ? 'text-base-content/70 hover:bg-base-300/50'
-                : 'pointer-events-none opacity-30'"
+                ? 'font-medium text-base-content/75 hover:bg-base-200/80 hover:text-base-content'
+                : 'pointer-events-none text-base-content/35'"
             :aria-pressed="initialFilter === letter"
             :aria-label="availableInitials.includes(letter) ? `Jump to names starting with ${letter}` : `No loaded name starts with ${letter}`"
             :aria-disabled="!availableInitials.includes(letter)"
@@ -244,15 +271,16 @@ function composeTo() {
       <div class="flex min-h-0 flex-1">
       <!-- the contacts register page -->
       <div
-        class="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        class="min-h-0 flex-1 overflow-y-auto overscroll-contain md:w-[320px] md:flex-none lg:w-[380px]"
         :class="contacts.selectedId ? 'max-md:hidden' : ''"
       >
         <!-- loading skeleton (delayed: earned only past the 300 ms window) -->
-        <div v-if="listPending && contacts.contacts.length === 0" class="space-y-3 px-3 py-3" aria-hidden="true" data-testid="contacts-skeleton">
-          <div v-for="i in 8" :key="i" class="flex items-center gap-3 py-1">
-            <div class="skeleton h-7 w-7 rounded-full" />
+        <div v-if="listPending && contacts.contacts.length === 0" class="space-y-2.5 px-3 py-3" aria-hidden="true" data-testid="contacts-skeleton">
+          <div v-for="i in 8" :key="i" class="flex items-center gap-3 px-1.5 py-1.5">
+            <div class="skeleton h-[34px] w-[34px] flex-none rounded-full" />
             <div class="space-y-1.5" :style="{ width: `${40 + ((i * 11) % 35)}%` }">
-              <div class="skeleton h-3" />
+              <div class="skeleton h-3 w-full" />
+              <div class="skeleton h-2.5 w-3/4" />
             </div>
           </div>
           <span class="sr-only">Loading contacts…</span>
@@ -285,27 +313,29 @@ function composeTo() {
           </button>
         </div>
 
-        <!-- rows -->
-        <div v-else-if="visibleContacts.length > 0" role="listbox" aria-label="Contacts">
+        <!-- rows (rule-free list rhythm matching the message list) -->
+        <div v-else-if="visibleContacts.length > 0" role="listbox" aria-label="Contacts" class="space-y-0.5 px-2 py-2">
           <button
             v-for="contact in visibleContacts"
             :key="contact.id"
-            class="grid w-full grid-cols-[32px_1fr] items-center gap-x-2 border-b border-base-300 px-3 py-2 text-left"
-            :class="contacts.selectedId === contact.id ? 'bg-primary/10' : 'hover:bg-base-300/50'"
+            type="button"
+            class="grid w-full cursor-pointer grid-cols-[34px_1fr] items-center gap-x-3 rounded-lg px-2.5 py-2 text-left transition-colors duration-[160ms]"
+            :class="contacts.selectedId === contact.id ? 'bg-primary/10' : 'hover:bg-base-200/70'"
             role="option"
             :aria-selected="contacts.selectedId === contact.id"
             @click="contacts.select(contact.id)"
           >
-            <span
-              class="col-span-1 flex h-7 w-7 items-center justify-center rounded-full bg-base-300 text-[10px] font-bold text-base-content/70"
-              aria-hidden="true"
-            >
-              {{ initials(contact.displayName) }}
-            </span>
+            <InitialAvatar
+              :name="contact.displayName || contact.email || '?'"
+              :hue="contactHue(contact)"
+              size="md"
+            />
             <span class="min-w-0">
-              <span class="block truncate text-[13px] font-semibold">{{ contact.displayName }}</span>
+              <span class="block truncate text-[13.5px] font-semibold leading-snug">
+                {{ contact.displayName || contact.email || "—" }}
+              </span>
               <span class="block truncate agate">
-                {{ contact.email || "—"}}<template v-if="contact.organization"> · {{ contact.organization }}</template>
+                {{ contact.email || "—" }}<template v-if="contact.organization"> · {{ contact.organization }}</template>
               </span>
             </span>
           </button>
@@ -335,13 +365,14 @@ function composeTo() {
 
       <!-- the contact card -->
       <div
-        class="min-h-0 w-full overflow-y-auto border-l border-base-300 md:flex-1"
+        class="min-h-0 w-full overflow-y-auto md:flex-1 md:border-l md:border-base-300"
         :class="contacts.selectedId ? '' : 'max-md:hidden md:flex'"
       >
         <!-- phone back row -->
-        <div v-if="contacts.selectedId" class="flex h-10 items-center gap-1 border-b border-base-300 px-2 md:hidden">
+        <div v-if="contacts.selectedId" class="flex h-11 items-center gap-1 border-b border-base-300 px-2 md:hidden">
           <button
-            class="btn btn-ghost btn-sm gap-0.5 px-2"
+            type="button"
+            class="btn btn-ghost btn-sm gap-1 px-2"
             @click="backToList"
           >
             <IconGlyph name="arrow-left" :size="14" /> Contacts
@@ -349,114 +380,124 @@ function composeTo() {
         </div>
 
         <!-- the contact card skeleton (delayed: earned past 300 ms) -->
-        <div v-if="detailPending" class="space-y-4 px-6 py-6" aria-hidden="true" data-testid="contact-detail-skeleton">
-          <div class="skeleton h-4 w-1/2" />
-          <div class="skeleton h-3 w-1/3" />
-          <div class="space-y-2 pt-4">
+        <div v-if="detailPending" class="max-w-[600px] space-y-4 p-5 md:p-6" aria-hidden="true" data-testid="contact-detail-skeleton">
+          <div class="flex items-center gap-3.5">
+            <div class="skeleton h-11 w-11 rounded-full" />
+            <div class="space-y-2">
+              <div class="skeleton h-4 w-44" />
+              <div class="skeleton h-3 w-32" />
+            </div>
+          </div>
+          <div class="space-y-2.5 pt-3">
             <div class="skeleton h-3 w-2/3" />
             <div class="skeleton h-3 w-1/2" />
           </div>
         </div>
 
-        <div v-else-if="contacts.detailError" class="px-6 py-6">
+        <div v-else-if="contacts.detailError" class="p-6">
           <p class="text-[13px] text-base-content/70">{{ contacts.detailError }}</p>
         </div>
 
-        <article v-else-if="contacts.selectedDetail" class="record-sheet mx-2 my-2 rounded-[var(--radius-box)] border border-base-300 px-5 py-4 md:mx-2">
-          <div class="flex items-center gap-3">
-            <span
-              class="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-base-300 text-[14px] font-bold text-base-content/70"
-              aria-hidden="true"
-            >
-              {{ initials(contacts.selectedDetail.displayName) }}
-            </span>
-            <div class="min-w-0">
-              <h2 class="truncate text-[17px] font-semibold leading-snug tracking-[-0.01em]">
-                {{ contacts.selectedDetail.displayName }}
-              </h2>
-              <p v-if="contacts.selectedDetail.organization || contacts.selectedDetail.title" class="truncate text-[12.5px] text-base-content/70">
-                <template v-if="contacts.selectedDetail.title">{{ contacts.selectedDetail.title }}, </template>
-                {{ contacts.selectedDetail.organization }}
-              </p>
+        <div v-else-if="contacts.selectedDetail" class="p-4 md:p-6">
+          <article class="record-sheet max-w-[600px] rounded-[var(--radius-box)] border border-base-300/80 px-5 py-5 sm:px-6">
+            <div class="flex items-center gap-3.5">
+              <InitialAvatar
+                :name="contacts.selectedDetail.displayName || contacts.selectedDetail.email || '?'"
+                :hue="contactHue(contacts.selectedDetail)"
+                size="lg"
+              />
+              <div class="min-w-0">
+                <h2 class="truncate text-[18px] font-semibold leading-snug tracking-[-0.01em]">
+                  {{ contacts.selectedDetail.displayName || contacts.selectedDetail.email || "—" }}
+                </h2>
+                <p v-if="contacts.selectedDetail.organization || contacts.selectedDetail.title" class="mt-0.5 truncate text-[12.5px] text-base-content/70">
+                  <template v-if="contacts.selectedDetail.title">{{ contacts.selectedDetail.title }}<template v-if="contacts.selectedDetail.organization">, </template></template>
+                  {{ contacts.selectedDetail.organization }}
+                </p>
+              </div>
             </div>
-          </div>
 
-          <hr class="my-4 border-base-300" />
+            <hr class="my-4 border-base-300/80" />
 
-          <dl class="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1.5">
-            <template v-for="line in contacts.selectedDetail.emails" :key="`e-${line.value}`">
-              <dt class="w-14 text-right agate">{{ line.type }}</dt>
-              <dd class="min-w-0 truncate text-[13px]">{{ line.value }}</dd>
-            </template>
-            <template v-for="line in contacts.selectedDetail.phones" :key="`p-${line.value}`">
-              <dt class="w-14 text-right agate">{{ line.type }}</dt>
-              <dd class="min-w-0 truncate text-[13px] tabular">{{ line.value }}</dd>
-            </template>
-            <template v-for="line in contacts.selectedDetail.addresses" :key="`a-${line.value}`">
-              <dt class="w-14 text-right agate">{{ line.type }}</dt>
-              <dd class="text-[13px]">{{ line.value }}</dd>
-            </template>
-            <template v-if="contacts.selectedDetail.birthday">
-              <dt class="w-14 text-right agate">Birthday</dt>
-              <dd class="text-[13px] tabular">{{ birthdayLabel(contacts.selectedDetail.birthday) }}</dd>
-            </template>
-          </dl>
+            <dl class="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-2">
+              <template v-for="line in contacts.selectedDetail.emails" :key="`e-${line.value}`">
+                <dt class="w-16 text-right agate">{{ line.type }}</dt>
+                <dd class="min-w-0 truncate select-text text-[13px]">{{ line.value }}</dd>
+              </template>
+              <template v-for="line in contacts.selectedDetail.phones" :key="`p-${line.value}`">
+                <dt class="w-16 text-right agate">{{ line.type }}</dt>
+                <dd class="min-w-0 truncate select-text text-[13px] tabular">{{ line.value }}</dd>
+              </template>
+              <template v-for="line in contacts.selectedDetail.addresses" :key="`a-${line.value}`">
+                <dt class="w-16 text-right agate">{{ line.type }}</dt>
+                <dd class="select-text text-[13px]">{{ line.value }}</dd>
+              </template>
+              <template v-if="contacts.selectedDetail.birthday">
+                <dt class="w-16 text-right agate">Birthday</dt>
+                <dd class="select-text text-[13px] tabular">{{ birthdayLabel(contacts.selectedDetail.birthday) }}</dd>
+              </template>
+            </dl>
 
-          <p v-if="contacts.selectedDetail.note" class="mt-4 border-t border-base-300 pt-3 text-[12.5px] leading-relaxed text-base-content/70">
-            {{ contacts.selectedDetail.note }}
-          </p>
+            <p v-if="contacts.selectedDetail.note" class="mt-4 border-t border-base-300/80 pt-3.5 text-[12.5px] leading-relaxed text-base-content/75">
+              {{ contacts.selectedDetail.note }}
+            </p>
 
-          <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-base-300 pt-3">
-            <!-- the full-width line above the buttons: a long book name
-                 must never wrap three lines inside the squeezed flex box -->
-            <span class="agate w-full min-w-0 truncate sm:w-auto sm:max-w-[60%] sm:flex-1" :title="contacts.selectedDetail.addressBookName">In {{ contacts.selectedDetail.addressBookName }}</span>
-            <!-- WP 2.18: compose-to (the sheet's Send stays probe-gated) -->
-            <button
-              v-if="compose.entryVisible && (contacts.selectedDetail.emails.length > 0 || contacts.selectedDetail.email)"
-              class="btn btn-outline btn-sm h-7 gap-1 px-2.5"
-              title="New draft addressed to this contact"
-              data-testid="compose-to"
-              @click="composeTo"
-            >
-              <IconGlyph name="compose" :size="13" />
-              Compose to
-            </button>
-            <button
-              v-if="contacts.selectedDetail.emails.length > 0"
-              class="btn btn-outline btn-sm h-7 gap-1 px-2.5"
-              title="Show all mail from this contact"
-              @click="showMail"
-            >
-              <IconGlyph name="search" :size="13" />
-              Show mail
-            </button>
-            <button
-              v-if="domainOf"
-              class="btn btn-ghost btn-sm h-7 gap-1 px-2.5 text-base-content/70"
-              :title="`Search every message from @${domainOf}`"
-              @click="searchDomain"
-            >
-              <IconGlyph name="people" :size="13" />
-              @{{ domainOf }}
-            </button>
-            <button
-              class="btn btn-ghost btn-sm h-7 gap-1 px-2.5 text-base-content/70"
-              title="Export the card as a vCard (.vcf)"
-              aria-label="Export as vCard"
-              data-testid="vcard-export"
-              @click="downloadVcard(contacts.selectedDetail)"
-            >
-              <IconGlyph name="download" :size="13" />
-              vCard
-            </button>
-            <span class="agate" title="The address book is managed in Thunderbird">read-only</span>
-          </div>
-        </article>
+            <div class="mt-5 flex flex-wrap items-center gap-2 border-t border-base-300/80 pt-3.5">
+              <!-- the full-width line above the buttons: a long book name
+                   must never wrap three lines inside the squeezed flex box -->
+              <span class="agate w-full min-w-0 truncate sm:w-auto sm:max-w-[60%] sm:flex-1" :title="contacts.selectedDetail.addressBookName">In {{ contacts.selectedDetail.addressBookName }}</span>
+              <!-- WP 2.18: compose-to (the sheet's Send stays probe-gated) -->
+              <button
+                v-if="compose.entryVisible && (contacts.selectedDetail.emails.length > 0 || contacts.selectedDetail.email)"
+                type="button"
+                class="btn btn-outline btn-sm h-7 gap-1 px-2.5"
+                title="New draft addressed to this contact"
+                data-testid="compose-to"
+                @click="composeTo"
+              >
+                <IconGlyph name="compose" :size="13" />
+                Compose to
+              </button>
+              <button
+                v-if="contacts.selectedDetail.emails.length > 0"
+                type="button"
+                class="btn btn-outline btn-sm h-7 gap-1 px-2.5"
+                title="Show all mail from this contact"
+                @click="showMail"
+              >
+                <IconGlyph name="search" :size="13" />
+                Show mail
+              </button>
+              <button
+                v-if="domainOf"
+                type="button"
+                class="btn btn-ghost btn-sm h-7 gap-1 px-2.5 text-base-content/70"
+                :title="`Search every message from @${domainOf}`"
+                @click="searchDomain"
+              >
+                <IconGlyph name="people" :size="13" />
+                @{{ domainOf }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm h-7 gap-1 px-2.5 text-base-content/70"
+                title="Export the card as a vCard (.vcf)"
+                aria-label="Export as vCard"
+                data-testid="vcard-export"
+                @click="downloadVcard(contacts.selectedDetail)"
+              >
+                <IconGlyph name="download" :size="13" />
+                vCard
+              </button>
+              <span class="agate" title="The address book is managed in Thunderbird">read-only</span>
+            </div>
+          </article>
+        </div>
 
         <!-- nothing selected (desktop) -->
-        <div v-else-if="!contacts.selectedId" class="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-          <IconGlyph name="people" :size="28" class="text-base-content/55" />
-          <p class="text-[13px] font-semibold">Choose a contact</p>
+        <div v-else-if="!contacts.selectedId" class="flex h-full w-full flex-col items-center justify-center gap-2.5 px-6 text-center">
+          <IconGlyph name="people" :size="28" class="text-base-content/40" />
+          <p class="text-[13.5px] font-semibold">Choose a contact</p>
           <p class="max-w-[34ch] text-[12.5px] text-base-content/65">
             The card opens here — addresses, phones and notes, exactly as Thunderbird files them.
           </p>

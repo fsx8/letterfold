@@ -6,6 +6,7 @@ import {
   buildEnrichedPayload,
   deltaSearchArgs,
   isInQuietHours,
+  normalizeQuietHours,
   shouldDeliverPush,
   subscriptionRecord,
 } from "../../sidecar/src/push-payload.js";
@@ -229,5 +230,96 @@ describe("push quiet hours and account filtering", () => {
         now: quietNow,
       }),
     ).toBe(true);
+  });
+
+  it("normalizeQuietHours rejects garbage but keeps the window on a bad timeZone", () => {
+    expect(normalizeQuietHours(null)).toBeUndefined();
+    expect(normalizeQuietHours("22:00-07:00")).toBeUndefined();
+    expect(
+      normalizeQuietHours({ start: "22:00", end: "22:00" }),
+    ).toBeUndefined();
+    expect(
+      normalizeQuietHours({ start: "24:00", end: "07:00" }),
+    ).toBeUndefined();
+    expect(
+      normalizeQuietHours({ start: "22:60", end: "07:00" }),
+    ).toBeUndefined();
+    expect(
+      normalizeQuietHours({ start: "9:00", end: "07:00" }),
+    ).toBeUndefined();
+    expect(normalizeQuietHours({ end: "07:00" })).toBeUndefined();
+    // Whitespace is trimmed; an unparseable IANA zone drops the zone only.
+    expect(
+      normalizeQuietHours({
+        start: " 22:00 ",
+        end: "07:00",
+        timeZone: "Europe/Berlin",
+      }),
+    ).toEqual({ start: "22:00", end: "07:00", timeZone: "Europe/Berlin" });
+    expect(
+      normalizeQuietHours({
+        start: "22:00",
+        end: "07:00",
+        timeZone: "Marketing/Zone",
+      }),
+    ).toEqual({ start: "22:00", end: "07:00" });
+    expect(isInQuietHours(undefined)).toBe(false);
+    expect(
+      isInQuietHours(
+        { start: "07:00", end: "07:00" },
+        new Date("2026-12-15T07:00:00Z"),
+      ),
+    ).toBe(false);
+  });
+
+  it("shouldDeliverPush delivers when the caller cannot name changed accounts", () => {
+    const sub = { accountIds: ["acc-work"] };
+    const activeNow = new Date("2026-12-15T10:00:00Z");
+    // No changedAccountIds (count-only poll path): the filter must not
+    // silently swallow every notification.
+    expect(shouldDeliverPush(sub, { now: activeNow })).toBe(true);
+    expect(
+      shouldDeliverPush(sub, { changedAccountIds: [], now: activeNow }),
+    ).toBe(true);
+    // Any overlap delivers.
+    expect(
+      shouldDeliverPush(sub, {
+        changedAccountIds: ["acc-other", "acc-work"],
+        now: activeNow,
+      }),
+    ).toBe(true);
+    // A subscription without a filter always delivers.
+    expect(
+      shouldDeliverPush(
+        {},
+        { changedAccountIds: ["acc-other"], now: activeNow },
+      ),
+    ).toBe(true);
+    expect(shouldDeliverPush(undefined, { now: activeNow })).toBe(true);
+  });
+
+  it("anyAccountFilteredSubscriptions tolerates garbage input", () => {
+    expect(anyAccountFilteredSubscriptions(null)).toBe(false);
+    expect(anyAccountFilteredSubscriptions(undefined)).toBe(false);
+    expect(anyAccountFilteredSubscriptions([])).toBe(false);
+    expect(anyAccountFilteredSubscriptions([{ rich: true }, {}])).toBe(false);
+    expect(anyAccountFilteredSubscriptions([{ accountIds: ["a"] }])).toBe(true);
+    expect(anyRichSubscriptions(null)).toBe(false);
+    expect(anyRichSubscriptions([{ accountIds: ["a"] }])).toBe(false);
+  });
+
+  it("subscriptionRecord drops empty/garbage accountIds and non-true rich", () => {
+    const rec = subscriptionRecord(
+      {
+        endpoint: "https://push.example/sub",
+        keys: { p256dh: "p", auth: "a" },
+        rich: 1,
+        accountIds: [" ", 42, null],
+      },
+      BASE.ts,
+    );
+    expect(rec.rich).toBeUndefined();
+    expect(rec.accountIds).toBeUndefined();
+    expect(rec.endpoint).toBe("https://push.example/sub");
   });
 });

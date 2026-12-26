@@ -88,7 +88,7 @@ await page.waitForSelector('[aria-label="Drafts composer"]', {
 });
 result.steps.composerOpens = true;
 result.steps.draftOnlyNotice = await page.isVisible(
-  "text=Saved to Drafts · sending happens in Thunderbird",
+  "text=Saves to Drafts · sending happens in Thunderbird",
 );
 // WP 7.1: pre-flip (the DEFAULT mock probe mirrors the live deployment),
 // no Send button exists. Post-flip the probe lists sendMail and the

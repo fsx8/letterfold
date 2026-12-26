@@ -626,8 +626,11 @@ if (MODE === "mock") {
   const m2 = { page: m2Page, context };
   await m2.page.goto(BASE, { waitUntil: "domcontentloaded" });
   await m2.page.waitForSelector("header", { timeout: 60_000 });
-  await m2.page.getByRole("button", { name: "Open folders" }).click();
-  await m2.page.getByRole("tab", { name: "Contacts" }).first().click();
+  await m2.page
+    .locator('nav[aria-label="Phone navigation"] button', {
+      hasText: "Contacts",
+    })
+    .click();
   // The drawer's contacts list is its own bespoke list (buttons in the
   // drawer scroller), NOT the register listbox the original assertion
   // targeted — that selector never matched and the step was never run
@@ -648,8 +651,9 @@ if (MODE === "mock") {
     { timeout: 60_000 },
   );
   await shot(m2.page, "real-contacts-mobile");
-  await m2.page.getByRole("button", { name: "Open folders" }).click();
-  await m2.page.getByRole("tab", { name: "Agenda" }).first().click();
+  await m2.page
+    .locator('nav[aria-label="Phone navigation"] button', { hasText: "Agenda" })
+    .click();
   await m2.page.waitForFunction(
     () =>
       document.body.innerText.includes("Today") ||

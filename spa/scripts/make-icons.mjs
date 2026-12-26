@@ -60,7 +60,12 @@ if (geometry(MARK) !== geometry(FAVICON)) {
   );
   process.exit(1);
 }
-const MARK_SQUARE = MARK;
+// Always rasterize from the transparent FAVICON adaptation (verified above to
+// share identical wing geometry with logo_letterfold.svg, without its baked-in
+// white artboard <rect>). Rasterizing logo_letterfold.svg inside a padded
+// dark maskable canvas previously produced a white square inside Android's
+// adaptive icon circle/squircle.
+const MARK_TRANSPARENT = FAVICON;
 
 function htmlFor(w, h, scale) {
   return `<!doctype html><html><head><style>
@@ -103,43 +108,50 @@ const browser = await chromium.launch({
 });
 
 try {
+  // Standard ("any") icons: transparent wing with light breathing margin so
+  // desktop taskbars, install dialogs and dark surfaces show no boxed edge.
   await shoot(browser, {
     size: 512,
-    svg: MARK_SQUARE,
+    svg: MARK_TRANSPARENT,
     background: "transparent",
-    padding: 0,
+    padding: 16,
     out: "pwa-512.png",
   });
+  // Maskable icons: full-bleed white ground edge-to-edge (matches the owner
+  // artwork's intended contrast for the #1a2940 navy wing and #cedff0 shadow)
+  // with ~17.2% safe-zone padding so Android's circular/squircle adaptive
+  // mask clips cleanly with no inner square border.
   await shoot(browser, {
     size: 512,
-    svg: MARK_SQUARE,
-    background: "#10161E",
-    padding: 96,
+    svg: MARK_TRANSPARENT,
+    background: "#FFFFFF",
+    padding: 88,
     out: "pwa-512-maskable.png",
   });
   // 192 is the same mark at its own viewport for crispness at size.
   await shoot(browser, {
     size: 192,
-    svg: MARK_SQUARE,
+    svg: MARK_TRANSPARENT,
     background: "transparent",
-    padding: 0,
+    padding: 6,
     out: "pwa-192.png",
   });
   // Maskable at launch density too: Android picks the closest-size maskable
-  // for the home screen; a 192 maskable avoids upscaling from 512. Same
-  // 18.75% safe-zone padding as the 512 maskable (96/512 → 36/192).
+  // for the home screen; same 17.2% safe-zone padding (88/512 → 33/192).
   await shoot(browser, {
     size: 192,
-    svg: MARK_SQUARE,
-    background: "#10161E",
-    padding: 36,
+    svg: MARK_TRANSPARENT,
+    background: "#FFFFFF",
+    padding: 33,
     out: "pwa-192-maskable.png",
   });
+  // iOS apple-touch-icon fills transparency with black, so it carries the
+  // same solid white ground with 10% breathing padding.
   await shoot(browser, {
     size: 180,
-    svg: MARK,
-    background: "#F3F2EE",
-    padding: 0,
+    svg: MARK_TRANSPARENT,
+    background: "#FFFFFF",
+    padding: 18,
     out: "apple-touch-icon.png",
   });
 } finally {

@@ -5,7 +5,7 @@
 
 import { computed, nextTick, ref, watch } from "vue";
 import IconGlyph from "./IconGlyph.vue";
-import { parseAddress } from "../composables/format";
+import { parseAddress, senderName } from "../composables/format";
 import { createFocusTrap } from "../composables/focusTrap";
 import { moveTargets } from "../composables/moveTargets";
 import type { Folder } from "../api/types";
@@ -24,7 +24,14 @@ import { useToastStore } from "../stores/toast";
  */
 
 export interface ContextTarget {
-  summary: { id: string; folderPath: string; author: string; read: boolean; flagged: boolean };
+  summary: {
+    id: string;
+    folderPath: string;
+    author: string;
+    subject?: string;
+    read: boolean;
+    flagged: boolean;
+  };
   x: number;
   y: number;
   phone: boolean;
@@ -44,7 +51,15 @@ const moveOpen = ref(false);
 
 const summary = computed(() => props.target?.summary ?? null);
 const senderEmail = computed(() => parseAddress(summary.value?.author ?? "").email);
+const senderLabel = computed(() => (summary.value ? senderName(summary.value.author) : ""));
 const selectAllowed = computed(() => mail.actionsVisible && !accounts.scopeIsDiscarded);
+const isPhoneSheet = computed(() => !!props.target?.phone);
+const itemClass = computed(() =>
+  isPhoneSheet.value
+    ? "flex min-h-[44px] w-full items-center gap-3 rounded-[var(--radius-button)] px-3 py-2.5 text-left text-[14px] active:bg-base-200"
+    : "flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60",
+);
+const iconSize = computed(() => (isPhoneSheet.value ? 16 : 13));
 
 /** Desktop: clamp the pointer menu inside the viewport. */
 const menuStyle = computed(() => {
@@ -66,7 +81,12 @@ watch(
     }
     await nextTick();
     if (menuRef.value) {
-      const first = menuRef.value.querySelector<HTMLElement>("[role='menuitem']");
+      // On touch bottom sheets, focus the sheet container so Android/iOS does
+      // not paint a keyboard focus outline around the first action row; on
+      // desktop right-click/keyboard menus, focus the first menuitem directly.
+      const first = target.phone
+        ? menuRef.value
+        : menuRef.value.querySelector<HTMLElement>("[role='menuitem']");
       trap.engage(menuRef.value, first);
     }
   },
@@ -147,47 +167,65 @@ function onMenuKeydown(event: KeyboardEvent) {
     <div
       v-if="target"
       class="fixed inset-0 z-50 print:hidden"
+      :class="isPhoneSheet ? 'bg-[rgba(8,14,22,0.45)]' : ''"
       @click.self="emit('close')"
       @contextmenu.prevent="emit('close')"
     >
-      <!-- desktop: menu at the pointer · phone: bottom sheet (the long-press
-           target zone) -->
+      <!-- desktop: menu at the pointer · phone: full-width bottom action sheet -->
       <div
         ref="menuRef"
-        class="absolute w-[232px] rounded-field border border-base-300 bg-base-100 p-1 shadow-[0_8px_28px_var(--sheet-shadow)]"
-        :class="target.phone ? 'bottom-2 left-1/2 -translate-x-1/2' : ''"
-        :style="target.phone ? {} : menuStyle"
+        tabindex="-1"
+        class="focus:outline-none"
+        :class="
+          isPhoneSheet
+            ? 'flip-step fixed inset-x-0 bottom-0 max-h-[82dvh] w-full overflow-y-auto overscroll-contain rounded-t-[var(--panel-radius)] border-t border-base-300 bg-base-100 px-2 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_32px_var(--sheet-shadow)]'
+            : 'absolute w-[232px] rounded-field border border-base-300 bg-base-100 p-1 shadow-[0_8px_28px_var(--sheet-shadow)]'
+        "
+        :style="isPhoneSheet ? {} : menuStyle"
         role="menu"
         aria-label="Row actions"
         data-testid="row-context-menu"
         @keydown="onMenuKeydown"
       >
+        <!-- phone sheet grab handle + message identity header -->
+        <template v-if="isPhoneSheet && summary">
+          <div class="mx-auto mb-2 h-1 w-9 rounded-full bg-base-300" aria-hidden="true" />
+          <div class="mb-1.5 border-b border-base-300 px-3 pb-2.5">
+            <p class="truncate text-[13px] font-semibold text-base-content">{{ senderLabel }}</p>
+            <p v-if="summary.subject" class="truncate text-[12.5px] text-base-content/65">
+              {{ summary.subject }}
+            </p>
+          </div>
+        </template>
+
         <!-- the compact move list (Move… swap) -->
         <template v-if="moveOpen">
           <button
             type="button"
-            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] text-base-content/70 hover:bg-base-300/60"
+            :class="[itemClass, 'text-base-content/70']"
             role="menuitem"
             @click="moveOpen = false"
           >
-            <IconGlyph name="arrow-left" :size="13" />
+            <IconGlyph name="arrow-left" :size="iconSize" />
             Back to actions
           </button>
           <div class="my-1 border-t border-base-300" role="presentation" />
-          <div class="max-h-[280px] overflow-y-auto overscroll-contain">
+          <div
+            class="overflow-y-auto overscroll-contain"
+            :class="isPhoneSheet ? 'max-h-[50dvh]' : 'max-h-[280px]'"
+          >
             <template v-for="group in moveTargets()" :key="group.accountId">
-              <p class="agate px-2 pb-0.5 pt-1 font-semibold uppercase tracking-[0.08em] text-base-content/65">{{ group.label }}</p>
+              <p class="agate px-3 pb-0.5 pt-1.5 font-semibold uppercase tracking-[0.08em] text-base-content/65">{{ group.label }}</p>
               <button
                 v-for="folder in group.folders"
                 :key="folder.path"
                 type="button"
-                class="flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
-                :class="folder.path === summary?.folderPath ? 'text-base-content/40' : ''"
+                :class="[itemClass, folder.path === summary?.folderPath ? 'text-base-content/40' : '']"
                 :disabled="folder.path === summary?.folderPath"
                 role="menuitem"
                 @click="run(() => pickMove(folder))"
               >
-                <IconGlyph name="folder" :size="13" class="text-base-content/55" />
+                <IconGlyph name="folder" :size="iconSize" class="text-base-content/55" />
                 <span class="min-w-0 flex-1 truncate">{{ folder.name }}</span>
               </button>
             </template>
@@ -199,46 +237,45 @@ function onMenuKeydown(event: KeyboardEvent) {
           <button
             v-if="mail.actionsVisible"
             type="button"
-            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
+            :class="itemClass"
             role="menuitem"
             data-testid="ctx-read"
             @click="run(actRead)"
           >
-            <IconGlyph :name="summary?.read ? 'mail' : 'mail-open'" :size="13" class="text-base-content/55" />
+            <IconGlyph :name="summary?.read ? 'mail' : 'mail-open'" :size="iconSize" class="text-base-content/55" />
             {{ summary?.read ? "Mark unread" : "Mark read" }}
           </button>
           <button
             v-if="mail.actionsVisible"
             type="button"
-            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
+            :class="[itemClass, summary?.flagged ? 'text-warning' : '']"
             role="menuitem"
-            :class="summary?.flagged ? 'text-warning' : ''"
             data-testid="ctx-flag"
             @click="run(actFlag)"
           >
-            <IconGlyph name="flag" :size="13" />
+            <IconGlyph name="flag" :size="iconSize" />
             {{ summary?.flagged ? "Remove flag" : "Flag" }}
           </button>
           <button
             v-if="mail.actionsVisible"
             type="button"
-            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
+            :class="itemClass"
             role="menuitem"
             data-testid="ctx-move"
             @click="moveOpen = true"
           >
-            <IconGlyph name="folder-in" :size="13" class="text-base-content/55" />
+            <IconGlyph name="folder-in" :size="iconSize" class="text-base-content/55" />
             Move…
           </button>
           <button
             v-if="selectAllowed"
             type="button"
-            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
+            :class="itemClass"
             role="menuitem"
             data-testid="ctx-select"
             @click="run(actSelect)"
           >
-            <IconGlyph name="check" :size="13" class="text-base-content/55" />
+            <IconGlyph name="check" :size="iconSize" class="text-base-content/55" />
             {{ mail.checkedIds.includes(summary?.id ?? "") ? "Uncheck row" : "Select row" }}
           </button>
           <!-- WP 2.8: the honest scope — this page; escalation stays the
@@ -246,12 +283,12 @@ function onMenuKeydown(event: KeyboardEvent) {
           <button
             v-if="selectAllowed && senderEmail"
             type="button"
-            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
+            :class="itemClass"
             role="menuitem"
             data-testid="ctx-select-sender"
             @click="run(() => mail.checkAllFrom(senderEmail))"
           >
-            <IconGlyph name="check" :size="13" class="text-base-content/55" />
+            <IconGlyph name="check" :size="iconSize" class="text-base-content/55" />
             Select all from this sender (on this page)
           </button>
           <!-- WP 7.2 discipline: delete reads the capability probe like
@@ -259,12 +296,12 @@ function onMenuKeydown(event: KeyboardEvent) {
           <button
             v-if="mail.canDelete && !accounts.scopeIsDiscarded"
             type="button"
-            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] text-base-content/70 hover:bg-base-300/60 hover:text-error"
+            :class="[itemClass, 'text-base-content/70 hover:text-error']"
             role="menuitem"
             data-testid="ctx-delete"
             @click="run(actDelete)"
           >
-            <IconGlyph name="trash" :size="13" />
+            <IconGlyph name="trash" :size="iconSize" />
             Delete — moves to Trash
           </button>
           <div
@@ -274,22 +311,22 @@ function onMenuKeydown(event: KeyboardEvent) {
           />
           <button
             type="button"
-            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
+            :class="itemClass"
             role="menuitem"
             data-testid="ctx-copy"
             @click="run(actCopy)"
           >
-            <IconGlyph name="people" :size="13" class="text-base-content/55" />
+            <IconGlyph name="people" :size="iconSize" class="text-base-content/55" />
             Copy sender address
           </button>
           <button
             type="button"
-            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-base-300/60"
+            :class="itemClass"
             role="menuitem"
             data-testid="ctx-search-sender"
             @click="run(actSearchSender)"
           >
-            <IconGlyph name="search" :size="13" class="text-base-content/55" />
+            <IconGlyph name="search" :size="iconSize" class="text-base-content/55" />
             Search from this sender
           </button>
         </template>

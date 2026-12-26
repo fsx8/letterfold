@@ -24,8 +24,8 @@ const reading = computed(() => ui.activeView === "mail" && ui.phoneView === "rea
 
 const views: Array<{ view: ActiveView; icon: "mail" | "people" | "calendar" | "gear"; label: string }> = [
   { view: "mail", icon: "mail", label: "Mail" },
-  { view: "agenda", icon: "calendar", label: "Agenda" },
   { view: "contacts", icon: "people", label: "Contacts" },
+  { view: "agenda", icon: "calendar", label: "Agenda" },
   { view: "settings", icon: "gear", label: "Settings" },
 ];
 </script>

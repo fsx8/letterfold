@@ -822,15 +822,20 @@ function fromMore(action: () => void) {
 
 <template>
   <section class="flex min-h-0 min-w-0 flex-1" aria-label="Message reader">
-    <!-- nothing selected: an empty header row keeps the pane's geometry
-         (the real toolbar row below is the same height — opening a message
-         never reflows the pane); no fake ghost buttons (P3 item 13) -->
-    <div v-if="!mail.selectedDetail && !mail.detailLoading && !mail.detailError" class="flex h-full w-full flex-col">
-      <div class="min-h-[49px] flex-none border-b border-base-300/70 px-[var(--inset)]" aria-hidden="true" />
-      <div class="flex flex-1 flex-col items-center justify-center gap-2 px-[var(--inset)] text-center">
-        <IconGlyph name="mail" :size="28" class="text-base-content/30" />
-        <p class="text-[14px] font-medium text-base-content/70">Select a message to read</p>
-        <p class="agate hidden text-base-content/65 md:block">Press <kbd class="kbd kbd-xs font-sans">C</kbd> to compose or <kbd class="kbd kbd-xs font-sans">/</kbd> to search</p>
+    <!-- nothing selected: a single calm, centered sheet (no empty bordered
+         toolbar strip and no fake ghost buttons) -->
+    <div
+      v-if="!mail.selectedDetail && !mail.detailLoading && !mail.detailError"
+      class="flex h-full w-full flex-col items-center justify-center gap-3 px-[var(--inset)] text-center"
+    >
+      <span class="flex h-12 w-12 items-center justify-center rounded-full border border-base-300/60 bg-base-200/70" aria-hidden="true">
+        <IconGlyph name="mail" :size="22" class="text-base-content/45" />
+      </span>
+      <div class="space-y-1">
+        <p class="text-[14px] font-medium text-base-content/75">Select a message to read</p>
+        <p class="agate hidden text-base-content/65 md:block">
+          Press <kbd class="kbd kbd-xs font-sans">C</kbd> to compose or <kbd class="kbd kbd-xs font-sans">/</kbd> to search
+        </p>
       </div>
     </div>
 
@@ -859,14 +864,27 @@ function fromMore(action: () => void) {
     <!-- the record sheet -->
     <article v-else-if="mail.selectedDetail" ref="sheetRef" class="record-sheet flex min-h-0 min-w-0 flex-1 flex-col">
       <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <!-- toolbar (2026-12-10 part 3): grouped — archive/delete/move |
-             read/flag/tags | more — with the position counter + prev/next
-             together on the right. Desktop/tablet only: on phones the
-             TopBar app bar (back/archive/delete/more) and the labelled
-             bottom bar below own these actions. Every icon-only control
-             carries .touch-target. Reply/Forward live as labelled buttons
-             under the body now, not as toolbar glyphs. -->
+        <!-- toolbar (2026-12-10 part 3 + R0-12): grouped — reply |
+             archive/delete/move | read/flag/tags | more — with the position
+             counter + prev/next together on the right. Desktop/tablet only:
+             on phones the TopBar app bar (back/archive/delete/more) and the
+             labelled bottom bar below own these actions. Every icon-only
+             control carries .touch-target. Labelled Reply/Reply all/Forward
+             outline buttons remain below the body as well. -->
         <div data-testid="reader-toolbar" class="sticky top-0 z-20 hidden items-center gap-0.5 border-b border-base-300/70 bg-base-100 px-[var(--inset)] py-1.5 print:hidden md:flex">
+          <template v-if="canCompose && !isDraftRecord">
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm gap-1 px-1.5 touch-target [--hit-inset:-6px] text-base-content/70 hover:text-base-content"
+              title="Reply"
+              aria-label="Reply"
+              data-testid="reader-toolbar-reply"
+              @click="compose.openReply(false)"
+            >
+              <IconGlyph name="reply" :size="15" />
+            </button>
+            <span v-if="mail.actionsVisible" class="mx-1 h-5 w-px flex-none bg-base-300" aria-hidden="true" />
+          </template>
           <template v-if="mail.actionsVisible">
             <!-- group 1: file it away -->
             <button
@@ -913,7 +931,7 @@ function fromMore(action: () => void) {
             >
               <IconGlyph name="flag" :size="15" />
             </button>
-            <TagPicker :items="currentRef" :disabled="mail.writeBusy" />
+            <TagPicker :items="currentRef" :disabled="mail.writeBusy" :compact="true" />
           </template>
 
           <!-- kebab: export / source / print (every width that shows this
@@ -985,7 +1003,7 @@ function fromMore(action: () => void) {
 
         <div class="px-[var(--inset)] pb-8 pt-4 md:pt-5">
         <!-- subject (printed once — the phone app bar carries no subject) -->
-        <h2 class="min-w-0 text-[20px] font-semibold leading-snug tracking-[-0.01em] md:text-[22px]">
+        <h2 class="min-w-0 text-[20px] font-semibold leading-[1.3] tracking-[-0.015em] text-base-content md:text-[22px]">
           {{ mail.selectedDetail.subject }}
         </h2>
 
@@ -1050,7 +1068,7 @@ function fromMore(action: () => void) {
               </span>
             </div>
           </div>
-          <time class="agate ml-auto flex-none whitespace-nowrap pt-1 tabular" :datetime="mail.selectedDetail.date"><span class="md:hidden">{{ shortDate }}</span><span class="hidden md:inline">{{ fullDate(mail.selectedDetail.date) }}</span></time>
+          <time class="agate ml-auto flex-none whitespace-nowrap pt-0.5 tabular" :datetime="mail.selectedDetail.date"><span class="md:hidden">{{ shortDate }}</span><span class="hidden md:inline">{{ fullDate(mail.selectedDetail.date) }}</span></time>
         </div>
 
         <!-- WP 2.2: a dismissible mailing-list bar under the sender block
@@ -1135,7 +1153,7 @@ function fromMore(action: () => void) {
           </details>
         </div>
 
-        <hr class="my-5 border-base-300" />
+        <hr class="my-5 border-base-300/70" />
 
         <!-- Stage 2 + item 7: the remote-image consent card. Two offers:
              load once for this record, or remember the sender's domain

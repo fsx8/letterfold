@@ -62,7 +62,7 @@ export function actionItems(): PaletteItem[] {
     {
       section: "Actions",
       label: "Toggle the unread filter",
-      hint: "Register",
+      hint: "Filter",
       icon: "mail",
       run: () => {
         ui.openView("mail");
@@ -146,7 +146,7 @@ export function folderItems(): PaletteItem[] {
     {
       section: "Folders",
       label: "All mail",
-      hint: "The whole register",
+      hint: "All accounts",
       icon: "book",
       run: () => void accounts.selectScope("all"),
     },
@@ -215,7 +215,7 @@ export function fallbackItems(needle: string): PaletteItem[] {
     {
       section: "Search",
       label: `Search mail for “${trimmed}”`,
-      hint: "Register",
+      hint: "Mail",
       icon: "search",
       run: () => {
         ui.openView("mail");

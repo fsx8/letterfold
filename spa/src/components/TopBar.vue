@@ -199,7 +199,12 @@ const suggestions = computed<Suggestion[]>(() => {
   }
   for (const recent of searches.recentQueries) {
     if (out.length >= 8) break;
-    if (recent.toLowerCase().includes(needle) && !out.some((s) => s.insert === recent)) {
+    const recentLower = recent.trim().toLowerCase();
+    if (
+      recentLower !== needle &&
+      recentLower.includes(needle) &&
+      !out.some((s) => s.insert === recent)
+    ) {
       out.push({ kind: "recent", label: recent, detail: "recent", insert: recent });
     }
   }
@@ -302,10 +307,8 @@ function onFocusSearchField() {
 
 function onBlurSearchField() {
   // Picks use @mousedown.prevent, so a click lands before the blur closes.
-  suggestOpen.value = false;
   searchActive.value = false;
-  suggestContacts.value = [];
-  suggestIndex.value = -1;
+  closeSuggest();
 }
 
 /** WP 2.14: any pointerdown outside the search field closes the panel —
@@ -315,8 +318,8 @@ function onDocumentPointerdown(event: PointerEvent) {
   if (!searchActive.value) return;
   const target = event.target as HTMLElement | null;
   if (target?.closest('[aria-label="Search mail"], [data-testid="search-suggest"]')) return;
-  closeSuggest();
   searchActive.value = false;
+  closeSuggest();
 }
 
 onMounted(() => {
@@ -325,12 +328,21 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", onDocumentPointerdown, true);
+  if (suggestTimer) {
+    clearTimeout(suggestTimer);
+    suggestTimer = null;
+  }
 });
 
 function closeSuggest() {
   suggestOpen.value = false;
   suggestIndex.value = -1;
   suggestContacts.value = [];
+  if (suggestTimer) {
+    clearTimeout(suggestTimer);
+    suggestTimer = null;
+  }
+  suggestSeq += 1;
 }
 
 function pickSuggestion(suggestion: Suggestion) {
@@ -360,14 +372,26 @@ function onSearchKeydown(event: KeyboardEvent) {
     }
     if (event.key === "Escape") {
       event.preventDefault();
+      searchActive.value = false;
       closeSuggest();
       return;
     }
   }
-  // Enter COMMITS the search (review fix): the suggest panel closes with
-  // the commit instead of floating over the results.
-  if (event.key === "Enter") closeSuggest();
-  if (event.key === "Escape") clearSearch();
+  // Enter COMMITS the search (R0-04): close the suggest panel and drop
+  // active suggestion ownership so the committed query (or any delayed
+  // contact completion / searchText update) cannot reopen it over the
+  // register header.
+  if (event.key === "Enter") {
+    event.preventDefault();
+    searchActive.value = false;
+    closeSuggest();
+    return;
+  }
+  if (event.key === "Escape") {
+    searchActive.value = false;
+    closeSuggest();
+    clearSearch();
+  }
 }
 
 /* ---- WP 1.9: the "new since last visit" digest (marginalia popover) ---- */
@@ -605,6 +629,7 @@ function toggleBodySearchFromMenu(event: Event) {
       <button
         class="btn btn-ghost btn-sm btn-circle touch-target flex-none lg:hidden"
         :aria-label="ui.railDrawerOpen ? 'Close folders' : 'Open folders'"
+        :title="ui.railDrawerOpen ? 'Close folders' : 'Open folders'"
         @click="ui.toggleRailDrawer()"
       >
         <IconGlyph :name="ui.railDrawerOpen ? 'close' : 'menu'" :size="18" class="text-base-content/70" />
@@ -612,7 +637,7 @@ function toggleBodySearchFromMenu(event: Event) {
 
       <!-- the wordmark block occupies the rail's width at lg+ (--rail-width),
            so the header and the shell's left column share one vertical
-           rule. Hidden on phones: the row there is menu + search + gear. -->
+           rule. Hidden on phones: the row there is menu + search pill. -->
       <div class="hidden flex-none items-center gap-2 md:flex lg:w-[var(--rail-width)]">
         <button
           type="button"
@@ -772,13 +797,14 @@ function toggleBodySearchFromMenu(event: Event) {
         </div>
       </div>
 
-      <!-- right cluster: theme + settings are the permanent residents;
-           everything else here is conditional (the digest only when new
-           mail arrived since the last visit, the late-arrival stamp for
-           12 s). The body-search toggle lives as a labelled chip in the
-           list head while a query is active (P3 item 12); on phones its
-           overflow rides inside the search pill instead. -->
-      <div class="ml-auto flex min-w-0 flex-none items-center gap-1.5 md:gap-2">
+      <!-- right cluster (md+ only — on phones PhoneNav owns Settings, so the
+           phone header stays cleanly menu + search pill): theme + settings are
+           the permanent residents; everything else here is conditional (the
+           digest only when new mail arrived since the last visit, the
+           late-arrival stamp for 12 s). The body-search toggle lives as a
+           labelled chip in the list head while a query is active (P3 item 12);
+           on phones its overflow rides inside the search pill instead. -->
+      <div class="ml-auto hidden min-w-0 flex-none items-center gap-1.5 md:flex md:gap-2">
         <!-- item C: the connection status pill — permanent on desktop since
              2026-12-14 (it was conditional 2026-12-10…14): green with the
              probe's age while healthy, red with the named state otherwise.
@@ -854,11 +880,10 @@ function toggleBodySearchFromMenu(event: Event) {
         <!-- P3 item 11: the theme button is desktop-only chrome —
              phones reach Theme in Settings (and the palette). -->
         <ThemeMenu class="hidden md:block" />
-        <!-- the gear: on phones it is the row's third resident (menu +
-             search + gear); at md+ it shares the cluster with Theme. -->
+        <!-- the gear: desktop & tablet (md+); on phones PhoneNav owns Settings (R0-09). -->
         <button
           type="button"
-          class="btn btn-ghost btn-sm btn-square touch-target inline-flex h-9 w-9 flex-none rounded-full [--hit-inset:-4px]"
+          class="btn btn-ghost btn-sm btn-square touch-target hidden h-9 w-9 flex-none rounded-full [--hit-inset:-4px] md:inline-flex"
           :class="ui.activeView === 'settings' ? 'bg-primary/10 text-primary' : 'text-base-content/70'"
           :aria-current="ui.activeView === 'settings' ? 'page' : undefined"
           aria-label="Settings"

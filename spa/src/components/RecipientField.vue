@@ -210,7 +210,7 @@ defineExpose({
         ref="input"
         v-model="draft"
         type="text"
-        class="min-w-[12ch] flex-1 grow bg-transparent px-1 py-0.5 text-[12.5px] outline-none placeholder:text-base-content/40"
+        class="recipient-input min-w-[12ch] flex-1 grow bg-transparent px-1 py-0.5 text-[13.5px] outline-none placeholder:text-base-content/40"
         :placeholder="modelValue.length === 0 ? placeholder : ''"
         :aria-label="accessibleLabel"
         autocomplete="off"
@@ -243,3 +243,13 @@ defineExpose({
     </ul>
   </div>
 </template>
+
+<style scoped>
+/* Suppress the global unlayered :focus-visible box on the inline text input
+ * so the field row's bottom hairline accent carries focus cleanly (chip
+ * remove buttons keep their standard :focus-visible ring). */
+.recipient-input:focus,
+.recipient-input:focus-visible {
+  outline: none;
+}
+</style>

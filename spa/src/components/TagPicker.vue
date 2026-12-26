@@ -68,9 +68,14 @@ function close() {
     class="dropdown dropdown-end"
     :class="disabled || items.length === 0 ? 'pointer-events-none opacity-40' : ''"
   >
-    <summary class="btn btn-ghost btn-sm gap-1 px-2 text-base-content/80">
+    <summary
+      class="btn btn-ghost btn-sm text-base-content/80"
+      :class="compact ? 'gap-0.5 px-1.5 touch-target [--hit-inset:-6px]' : 'gap-1 px-2.5'"
+      title="Tags"
+      aria-label="Tags"
+    >
       <IconGlyph name="bookmark" :size="14" />
-      <span v-if="!compact" class="hidden xl:inline">Tags</span>
+      <span :class="compact ? 'sr-only' : 'text-[12.5px] font-medium'">Tags</span>
       <IconGlyph name="chevron-down" :size="12" class="opacity-60" />
     </summary>
 

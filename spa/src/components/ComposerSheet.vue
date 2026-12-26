@@ -319,6 +319,17 @@ const savedDot = computed(() =>
   compose.saving ? "status-warning" : compose.saveError ? "status-error" : "status-success",
 );
 
+/** Honest draft-only footer posture (when !compose.canSend): never claims
+ *  "Saved to Drafts" before a save has actually happened. */
+const draftFooterNote = computed(() => {
+  if (compose.saving) return "Saving to Drafts · sending happens in Thunderbird";
+  if (compose.saveError) return "Not saved · sending happens in Thunderbird";
+  if (compose.savedAt) {
+    return `Draft saved · ${clockTime(new Date(compose.savedAt).toISOString())} · sending happens in Thunderbird`;
+  }
+  return "Saves to Drafts · sending happens in Thunderbird";
+});
+
 function saveDraft() {
   void compose.save({ manual: true });
 }
@@ -362,7 +373,7 @@ function onSubjectInput(event: Event) {
     <!-- Minimized floating pill (desktop): click anywhere to restore -->
     <div
       v-if="compose.open && compose.minimized"
-      class="fixed bottom-4 right-6 z-50 hidden items-center gap-2 rounded-full border border-base-300 bg-base-100 py-2 pl-4 pr-2 shadow-[0_12px_36px_var(--sheet-shadow)] md:flex print:hidden"
+      class="fixed bottom-4 right-5 z-50 hidden items-center gap-2 rounded-full border border-base-300 bg-base-100 py-2 pl-4 pr-2 shadow-[0_12px_36px_var(--sheet-shadow)] md:flex print:hidden"
       role="region"
       aria-label="Minimized draft"
     >
@@ -404,7 +415,7 @@ function onSubjectInput(event: Event) {
       class="compose-overlay fixed inset-0 z-50 flex flex-col items-stretch justify-end bg-[rgba(8,14,22,0.45)] flip-step print:hidden"
       :class="compose.expanded
         ? 'md:items-center md:justify-center md:bg-[rgba(8,14,22,0.35)] md:p-6'
-        : 'md:pointer-events-none md:items-end md:justify-end md:bg-transparent md:p-6'"
+        : 'md:pointer-events-none md:items-end md:justify-end md:bg-transparent md:px-5 md:pb-4 md:pt-6'"
       role="dialog"
       :aria-modal="compose.expanded ? 'true' : undefined"
       aria-label="Drafts composer"
@@ -412,13 +423,13 @@ function onSubjectInput(event: Event) {
       @keydown="onSheetKeydown"
     >
       <div
-        class="compose-sheet pointer-events-auto flex h-[92dvh] w-full flex-col overflow-hidden border border-base-300 bg-base-100 md:rounded-2xl md:shadow-[0_24px_64px_var(--sheet-shadow)]"
+        class="compose-sheet pointer-events-auto flex h-[92dvh] w-full flex-col overflow-hidden border border-base-300 bg-base-100 md:rounded-2xl md:shadow-[0_12px_32px_var(--sheet-shadow),0_24px_64px_var(--sheet-shadow)]"
         :class="compose.expanded
           ? 'md:h-[min(86vh,860px)] md:w-[min(92vw,920px)]'
-          : 'md:h-auto md:max-h-[min(80vh,720px)] md:w-[680px]'"
+          : 'md:h-auto md:max-h-[min(78vh,680px)] md:w-[min(580px,calc(100vw-2.5rem))]'"
       >
         <!-- head (part 3): what this sheet is + where the last save stands + window controls -->
-        <header class="flex flex-none items-center gap-2 px-[var(--inset)] py-3">
+        <header class="flex flex-none items-center gap-2 border-b border-base-300/60 px-[var(--inset)] py-3">
           <h2 class="text-[14px] font-semibold">{{ compose.title }}</h2>
           <span v-if="compose.mode !== 'new'" class="agate hidden min-w-0 truncate md:inline" :title="compose.targetSubject">
             {{ compose.targetSubject }}
@@ -469,11 +480,11 @@ function onSubjectInput(event: Event) {
              backgrounds, so the rounded corners stay clean without it (the
              sheet's own overflow-hidden still guards its corners). -->
         <div class="compose-fields flex flex-none flex-col px-[var(--inset)]">
-          <div class="flex items-center gap-2 border-b border-base-300/70">
-            <label class="w-12 flex-none text-[12.5px] text-base-content/65" for="compose-from">From</label>
+          <div class="compose-field-row flex items-center gap-2 border-b border-base-300/70 transition-colors">
+            <label class="w-12 flex-none text-[12.5px] text-base-content/65 transition-colors" for="compose-from">From</label>
             <select
               id="compose-from"
-              class="h-11 w-full min-w-0 flex-1 border-0 bg-transparent pl-0 text-[13.5px] focus:outline-hidden"
+              class="compose-field-control h-11 w-full min-w-0 flex-1 border-0 bg-transparent pl-0 text-[13.5px] focus:outline-hidden"
               :value="compose.from"
               @change="onFromChange"
             >
@@ -486,8 +497,8 @@ function onSubjectInput(event: Event) {
             </select>
           </div>
 
-          <div class="flex items-start gap-2 border-b border-base-300/70 py-1">
-            <label class="w-12 flex-none pt-[9px] text-[12.5px] text-base-content/65">To</label>
+          <div class="compose-field-row flex items-start gap-2 border-b border-base-300/70 py-1 transition-colors">
+            <label class="w-12 flex-none pt-[9px] text-[12.5px] text-base-content/65 transition-colors">To</label>
             <div class="flex min-w-0 flex-1 items-center gap-1">
               <RecipientField
                 class="min-w-0 flex-1"
@@ -518,8 +529,8 @@ function onSubjectInput(event: Event) {
             </div>
           </div>
 
-          <div v-if="showCc" class="flex items-start gap-2 border-b border-base-300/70 py-1">
-            <label class="w-12 flex-none pt-[9px] text-[12.5px] text-base-content/65">Cc</label>
+          <div v-if="showCc" class="compose-field-row flex items-start gap-2 border-b border-base-300/70 py-1 transition-colors">
+            <label class="w-12 flex-none pt-[9px] text-[12.5px] text-base-content/65 transition-colors">Cc</label>
             <RecipientField
               class="min-w-0 flex-1"
               :model-value="compose.cc"
@@ -530,8 +541,8 @@ function onSubjectInput(event: Event) {
             />
           </div>
 
-          <div v-if="showBcc" class="flex items-start gap-2 border-b border-base-300/70 py-1">
-            <label class="w-12 flex-none pt-[9px] text-[12.5px] text-base-content/65">Bcc</label>
+          <div v-if="showBcc" class="compose-field-row flex items-start gap-2 border-b border-base-300/70 py-1 transition-colors">
+            <label class="w-12 flex-none pt-[9px] text-[12.5px] text-base-content/65 transition-colors">Bcc</label>
             <RecipientField
               class="min-w-0 flex-1"
               :model-value="compose.bcc"
@@ -542,12 +553,12 @@ function onSubjectInput(event: Event) {
             />
           </div>
 
-          <div class="flex items-center gap-2 border-b border-base-300/70">
-            <label class="w-12 flex-none text-[12.5px] text-base-content/65" for="compose-subject">Subject</label>
+          <div class="compose-field-row flex items-center gap-2 border-b border-base-300/70 transition-colors">
+            <label class="w-12 flex-none text-[12.5px] text-base-content/65 transition-colors" for="compose-subject">Subject</label>
             <input
               id="compose-subject"
               type="text"
-              class="h-11 w-full min-w-0 flex-1 border-0 bg-transparent pl-0 text-[14px] placeholder:text-base-content/40 focus:outline-hidden"
+              class="compose-field-control h-11 w-full min-w-0 flex-1 border-0 bg-transparent pl-0 text-[14px] placeholder:text-base-content/40 focus:outline-hidden"
               placeholder="Subject"
               :value="compose.subject"
               @input="onSubjectInput"
@@ -814,9 +825,9 @@ function onSubjectInput(event: Event) {
               Sending hands the message to Thunderbird's outbox — the Sent copy is the durable one.
             </p>
           </template>
-          <p v-else class="agate flex items-center gap-1.5">
+          <p v-else class="agate flex items-center gap-1.5" aria-live="polite">
             <IconGlyph name="mail" :size="12" class="flex-none text-base-content/55" />
-            Saved to Drafts · sending happens in Thunderbird
+            <span :class="compose.saveError ? 'text-error' : ''">{{ draftFooterNote }}</span>
           </p>
 
           <div class="flex flex-wrap items-center gap-1.5">
@@ -958,3 +969,23 @@ function onSubjectInput(event: Event) {
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+/* Unified focus-within hairline across the composer field stack: replaces
+ * the global unlayered :focus-visible box on field inputs/selects with a
+ * clear 2px primary bottom accent across the full row, while buttons and
+ * recipient chips retain their normal :focus-visible ring. */
+.compose-field-row:focus-within {
+  border-bottom-color: var(--color-primary);
+  box-shadow: inset 0 -1px 0 0 var(--color-primary);
+}
+
+.compose-field-row:focus-within > label {
+  color: var(--color-primary);
+}
+
+.compose-field-control:focus,
+.compose-field-control:focus-visible {
+  outline: none;
+}
+</style>
