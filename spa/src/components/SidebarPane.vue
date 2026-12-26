@@ -141,11 +141,13 @@ function syncFolder(path: string) {
 
 function selectScope(scope: "all" | string) {
   void accounts.selectScope(scope);
+  if (ui.isPhone) ui.backToList();
   ui.closeRailDrawer();
 }
 
 function selectAccount(id: string) {
   void accounts.selectAccount(id);
+  if (ui.isPhone) ui.backToList();
   ui.closeRailDrawer();
 }
 

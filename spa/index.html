@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <title>Letterfold — mail register</title>
     <meta
@@ -13,11 +13,10 @@
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <!-- iOS standalone (Add to Home Screen): Safari on older iOS ignores the
-         manifest's display member, these metas cover it. Status bar stays
-         "default" — the media-scoped theme-color tints iOS 15+ chrome for
-         both themes, and black-translucent would need safe-area padding on
-         every screen. -->
+    <!-- Standalone PWA metas (iOS Safari + Android Chrome): status bar stays
+         "default" so light/dark status-bar ink follows the live theme-color
+         meta synced for all 37 themes. -->
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Letterfold" />
@@ -34,8 +33,8 @@
     <script>
       // Resolve the theme before first paint (anti-FOUC). Reads the settings
       // store's key directly; "system" (or nothing) resolves through the OS
-      // preference onto the Letterfold identity. The settings store applies the
-      // same logic once mounted — this script only covers the pre-paint gap.
+      // preference onto the Letterfold identity. Also syncs theme-color
+      // immediately so standalone PWAs never flash a mismatched status bar.
       // Legacy fallback: the Round-1 key held "light"|"dark"|"system".
       (function () {
         var theme = null;
@@ -64,6 +63,31 @@
             : "letterfold-light";
         }
         document.documentElement.dataset.theme = theme;
+        var darkThemes = {
+          "letterfold-dark": "#0e0f10",
+          dark: "#0b1220",
+          black: "#0b1220",
+          business: "#0b1220",
+          coffee: "#0b1220",
+          dim: "#0b1220",
+          forest: "#0b1220",
+          halloween: "#0b1220",
+          luxury: "#0b1220",
+          night: "#0b1220",
+          sunset: "#0b1220",
+          synthwave: "#0b1220",
+          abyss: "#0b1220",
+          aqua: "#0b1220",
+          dracula: "#0b1220",
+        };
+        var color = darkThemes[theme] || "#f4f4f5";
+        document.documentElement.style.colorScheme = darkThemes[theme]
+          ? "dark"
+          : "light";
+        var metas = document.querySelectorAll('meta[name="theme-color"]');
+        for (var i = 0; i < metas.length; i++) {
+          metas[i].setAttribute("content", color);
+        }
       })();
     </script>
   </head>

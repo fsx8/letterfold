@@ -45,41 +45,43 @@ function openNewTab() {
 <template>
   <div
     v-if="connection.sessionExpired"
-    class="flex flex-none items-center gap-2 border-b border-base-300 bg-base-200 px-[var(--inset)] py-1"
+    class="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 border-b border-base-300 bg-base-200 px-[var(--inset)] py-1.5"
     role="status"
     aria-live="polite"
     data-testid="connection-banner-session"
   >
-    <span class="status status-error" aria-hidden="true" />
-    <span class="agate flex-1 truncate">{{ SESSION_BANNER_TEXT }}</span>
-    <button
-      type="button"
-      class="btn btn-ghost btn-xs agate h-6 flex-none gap-1"
-      :aria-label="`${SESSION_NEW_TAB_LABEL} — sign in, then this tab recovers on its own`"
-      @click="openNewTab"
-    >
-      <IconGlyph name="external" :size="12" />
-      {{ SESSION_NEW_TAB_LABEL }}
-    </button>
-    <button
-      type="button"
-      class="btn btn-ghost btn-xs agate h-6 flex-none gap-1"
-      aria-label="Retry — serves as the post-sign-in check"
-      @click="connection.retryAll()"
-    >
-      <IconGlyph name="refresh" :size="12" />
-      Retry
-    </button>
+    <span class="status status-error flex-none" aria-hidden="true" />
+    <span class="agate min-w-[180px] flex-1 sm:truncate">{{ SESSION_BANNER_TEXT }}</span>
+    <div class="flex flex-none items-center gap-1">
+      <button
+        type="button"
+        class="btn btn-ghost btn-xs agate h-6 flex-none gap-1"
+        :aria-label="`${SESSION_NEW_TAB_LABEL} — sign in, then this tab recovers on its own`"
+        @click="openNewTab"
+      >
+        <IconGlyph name="external" :size="12" />
+        {{ SESSION_NEW_TAB_LABEL }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-ghost btn-xs agate h-6 flex-none gap-1"
+        aria-label="Retry — serves as the post-sign-in check"
+        @click="connection.retryAll()"
+      >
+        <IconGlyph name="refresh" :size="12" />
+        Retry
+      </button>
+    </div>
   </div>
   <div
     v-else-if="connection.degraded"
-    class="flex flex-none items-center gap-2 border-b border-base-300 bg-base-200 px-[var(--inset)] py-1"
+    class="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 border-b border-base-300 bg-base-200 px-[var(--inset)] py-1.5"
     role="status"
     aria-live="polite"
     data-testid="connection-banner"
   >
-    <span class="status status-error" aria-hidden="true" />
-    <span class="agate flex-1 truncate">Live updates lost — retrying…</span>
+    <span class="status status-error flex-none" aria-hidden="true" />
+    <span class="agate min-w-[180px] flex-1 sm:truncate">Live updates lost — retrying…</span>
     <button
       type="button"
       class="btn btn-ghost btn-xs agate h-6 flex-none gap-1"
@@ -94,12 +96,12 @@ function openNewTab() {
        session states outrank it; it clears when the store clears it). -->
   <div
     v-else-if="staleTime"
-    class="flex flex-none items-center gap-2 border-b border-base-300 bg-base-200 px-[var(--inset)] py-1"
+    class="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 border-b border-base-300 bg-base-200 px-[var(--inset)] py-1.5"
     role="status"
     aria-live="polite"
     data-testid="stale-read-banner"
   >
-    <span class="status status-warning" aria-hidden="true" />
-    <span class="agate flex-1 truncate">Showing saved data from {{ staleTime }} — Thunderbird isn't answering right now.</span>
+    <span class="status status-warning flex-none" aria-hidden="true" />
+    <span class="agate min-w-[180px] flex-1 sm:truncate">Showing saved data from {{ staleTime }} — Thunderbird isn't answering right now.</span>
   </div>
 </template>

@@ -423,13 +423,13 @@ function onSubjectInput(event: Event) {
       @keydown="onSheetKeydown"
     >
       <div
-        class="compose-sheet pointer-events-auto flex h-[92dvh] w-full flex-col overflow-hidden border border-base-300 bg-base-100 md:rounded-2xl md:shadow-[0_12px_32px_var(--sheet-shadow),0_24px_64px_var(--sheet-shadow)]"
+        class="compose-sheet pointer-events-auto flex h-[100dvh] w-full flex-col overflow-hidden bg-base-100 md:rounded-2xl md:border md:border-base-300 md:shadow-[0_12px_32px_var(--sheet-shadow),0_24px_64px_var(--sheet-shadow)]"
         :class="compose.expanded
           ? 'md:h-[min(86vh,860px)] md:w-[min(92vw,920px)]'
           : 'md:h-auto md:max-h-[min(78vh,680px)] md:w-[min(580px,calc(100vw-2.5rem))]'"
       >
         <!-- head (part 3): what this sheet is + where the last save stands + window controls -->
-        <header class="flex flex-none items-center gap-2 border-b border-base-300/60 px-[var(--inset)] py-3">
+        <header class="flex flex-none items-center gap-2 border-b border-base-300/60 pb-3 pl-[max(var(--inset),env(safe-area-inset-left))] pr-[max(var(--inset),env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] md:px-[var(--inset)] md:py-3">
           <h2 class="text-[14px] font-semibold">{{ compose.title }}</h2>
           <span v-if="compose.mode !== 'new'" class="agate hidden min-w-0 truncate md:inline" :title="compose.targetSubject">
             {{ compose.targetSubject }}
@@ -568,7 +568,7 @@ function onSubjectInput(event: Event) {
 
         <!-- format bar: the things email needs (+ WP 5.2 link/image, WP 5.3
              plain-text mode; the format locks at first save) -->
-        <div class="flex flex-none items-center gap-0.5 px-[var(--inset)] py-1.5">
+        <div class="flex flex-none flex-wrap items-center gap-0.5 px-[var(--inset)] py-1.5">
           <template v-if="!compose.plainText">
             <button
               type="button"
@@ -745,7 +745,7 @@ function onSubjectInput(event: Event) {
         </div>
 
         <!-- the writing surface (WP 5.3: plain mode = an honest textarea) -->
-        <div class="min-h-0 flex-1 overflow-y-auto px-[var(--inset)]">
+        <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[var(--inset)]">
           <textarea
             v-if="compose.plainText"
             class="h-full min-h-[240px] w-full resize-none border-0 bg-transparent py-3 font-mono text-[13.5px] leading-[1.6] text-base-content outline-none"
@@ -808,7 +808,7 @@ function onSubjectInput(event: Event) {
 
         <!-- footer (part 3): the honest note on its own line, the primary
              action bottom-LEFT, then the quiet attach/discard glyphs -->
-        <footer class="flex flex-none flex-col gap-2 border-t border-base-300 px-[var(--inset)] py-3">
+        <footer class="flex flex-none flex-col gap-2 border-t border-base-300 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(var(--inset),env(safe-area-inset-left))] pr-[max(var(--inset),env(safe-area-inset-right))] pt-3 md:px-[var(--inset)] md:py-3">
           <template v-if="compose.canSend">
             <p v-if="sendLabel" class="agate flex items-center gap-1.5" aria-live="polite">
               <span class="status" :class="sendDot" aria-hidden="true" />

@@ -106,3 +106,94 @@ export function resolveThemeId(preference: string): string {
     ? "letterfold-dark"
     : "letterfold-light";
 }
+
+/** Exact ground colors for Letterfold's identity themes (also used as
+ *  pre-paint fallbacks before computed styles are available). */
+export const LETTERFOLD_THEME_COLORS: Readonly<Record<string, string>> = {
+  "letterfold-light": "#f4f4f5",
+  "letterfold-dark": "#0e0f10",
+};
+
+const DEFAULT_LIGHT_GROUND = "#f4f4f5";
+const DEFAULT_DARK_GROUND = "#0b1220";
+
+/** True when a CSS color string is usable for `<meta name="theme-color">`
+ *  (non-empty and not transparent). */
+function isUsableColor(value: string): boolean {
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed || trimmed === "transparent") return false;
+  if (
+    trimmed === "rgba(0, 0, 0, 0)" ||
+    trimmed === "rgb(0 0 0 / 0)" ||
+    trimmed === "rgba(0,0,0,0)"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** Resolve the best status-bar / system-chrome color for an active theme.
+ *  Prefers the live painted canvas color (when available) so every one of
+ *  the 37 themes blends cleanly with Android/iOS system bars, falling back
+ *  deterministically by theme identity and color scheme. */
+export function resolveThemeColor(
+  themeId: string,
+  readComputedColor?: () => string,
+): string {
+  if (readComputedColor) {
+    try {
+      const computed = readComputedColor().trim();
+      if (isUsableColor(computed)) return computed;
+    } catch {
+      /* fall through to deterministic fallback */
+    }
+  }
+  const exact = LETTERFOLD_THEME_COLORS[themeId];
+  if (exact) return exact;
+  return themeEntry(themeId)?.scheme === "dark"
+    ? DEFAULT_DARK_GROUND
+    : DEFAULT_LIGHT_GROUND;
+}
+
+/** Read the active ground color from the live document (computed body
+ *  background first so CSS variables / color-mix resolve to standard rgb(),
+ *  then `--color-canvas` / `--color-base-200`). */
+function readDocumentGroundColor(doc: Document): string {
+  const win = doc.defaultView;
+  if (!win || typeof win.getComputedStyle !== "function") return "";
+  if (doc.body) {
+    const bodyBg = win.getComputedStyle(doc.body).backgroundColor?.trim() ?? "";
+    if (isUsableColor(bodyBg)) return bodyBg;
+  }
+  const rootStyles = win.getComputedStyle(doc.documentElement);
+  return (
+    rootStyles.getPropertyValue("--color-canvas").trim() ||
+    rootStyles.getPropertyValue("--color-base-200").trim()
+  );
+}
+
+/** Sync `<meta name="theme-color">` and root `color-scheme` to the active
+ *  theme so Android status/nav bars, iOS Safari chrome, and native mobile
+ *  keyboards match Letterfold Day, Letterfold Night, or any custom theme. */
+export function syncThemeColor(
+  themeId: string,
+  doc: Document = document,
+): string {
+  const scheme = themeEntry(themeId)?.scheme;
+  if (scheme) {
+    doc.documentElement.style.colorScheme = scheme;
+  }
+  const color = resolveThemeColor(themeId, () => readDocumentGroundColor(doc));
+  const metas = doc.querySelectorAll('meta[name="theme-color"]');
+  if (metas.length > 0) {
+    for (const meta of metas) {
+      meta.setAttribute("content", color);
+    }
+  } else if (doc.head) {
+    const meta = doc.createElement("meta");
+    meta.name = "theme-color";
+    meta.content = color;
+    doc.head.appendChild(meta);
+  }
+  return color;
+}

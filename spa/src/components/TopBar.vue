@@ -44,11 +44,18 @@ const phoneReaderChrome = computed(
   () => ui.isPhone && ui.phoneView === "reader" && ui.activeView === "mail",
 );
 
-/** P4 item 15: Back mirrors PhoneNav's history-aware walk. */
+/** P4 item 15: Back mirrors PhoneNav's history-aware walk. Deep-linked
+ *  entries without `viaMessage` return cleanly to the list URL so reopening
+ *  the same message pushes a fresh history entry. */
 function readerBack() {
   const state = window.history.state as { viaMessage?: boolean } | null;
-  if (state?.viaMessage) window.history.back();
-  else ui.backToList();
+  if (state?.viaMessage) {
+    window.history.back();
+  } else {
+    ui.backToList();
+    mail.clearSelection();
+    ui.syncRoute("replace", { messageId: undefined, viaMessage: undefined });
+  }
 }
 
 /** The app bar's compact position ("2 / 33"). */
@@ -482,7 +489,7 @@ function toggleBodySearchFromMenu(event: Event) {
 </script>
 
 <template>
-  <header class="relative z-40" role="banner">
+  <header class="relative z-40 pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]" role="banner">
     <!-- P4 item 15 (B8): the slim reader app bar (phone reader only) —
          Back · truncated subject · the existing reader ⋯ overflow lives in
          the sheet, so this bar stays a pure navigation chrome. -->
@@ -596,7 +603,7 @@ function toggleBodySearchFromMenu(event: Event) {
               {{ phoneIsFlagged ? "Remove flag" : "Flag" }}
             </button>
             <div class="flex items-center px-1 py-0.5">
-              <MoveMenu :items="phoneCurrentRef" label="Move" />
+              <MoveMenu :items="phoneCurrentRef" label="Move" align="end" />
             </div>
             <div class="flex items-center px-1 py-0.5">
               <TagPicker :items="phoneCurrentRef" :disabled="mail.writeBusy" />
@@ -692,7 +699,7 @@ function toggleBodySearchFromMenu(event: Event) {
               v-if="mail.searchText"
               ref="searchBackdrop"
               aria-hidden="true"
-              class="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre pl-8 pr-1 text-[14px]"
+              class="search-backdrop pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre pl-8 pr-1 text-[14px]"
             >
               <template v-for="(tok, idx) in searchTokens" :key="idx">
                 <span

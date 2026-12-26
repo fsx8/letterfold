@@ -149,7 +149,7 @@ function listStamp(iso: string): string {
     class="mt-8 border-t border-base-300 pt-4"
     aria-label="Conversation"
   >
-    <div class="flex items-baseline gap-2">
+    <div class="flex flex-wrap items-baseline gap-2">
       <h3 v-if="mail.threadSummaries.length > 0" class="text-[12px] font-semibold">
         Thread <span class="font-normal text-base-content/65">· {{ mail.threadSummaries.length }} messages</span>
       </h3>

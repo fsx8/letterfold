@@ -165,6 +165,17 @@ export function parseUrl(pathname: string, search: string): ParsedRoute {
   return { view: "mail", folderToken: null, messageId: null, q: null };
 }
 
+/** Parse PWA app-icon shortcut query intents (`/?action=compose`,
+ *  `/?filter=unread`) without changing `ParsedRoute`'s shape. */
+export type ShortcutIntent = "compose" | "unread";
+
+export function parseShortcutIntent(search: string): ShortcutIntent | null {
+  const params = new URLSearchParams(search);
+  if (params.get("action") === "compose") return "compose";
+  if (params.get("filter") === "unread") return "unread";
+  return null;
+}
+
 /** Validated read of `history.state` (external tools can push anything). */
 export function normalizeRouteState(value: unknown): RouteState | null {
   if (typeof value !== "object" || value === null) return null;

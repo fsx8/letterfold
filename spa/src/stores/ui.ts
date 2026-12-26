@@ -6,8 +6,10 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 import { backendKind } from "../api";
 import type { MessageSummary } from "../api/types";
+import { OverlayBackStack, type OverlayKind } from "../composables/backStack";
 import {
   normalizeRouteState,
+  parseShortcutIntent,
   parseUrl,
   resolveFolderToken,
   urlForState,
@@ -15,6 +17,7 @@ import {
   type RouteView,
 } from "../composables/links";
 import { useAccountsStore } from "./accounts";
+import { useComposeStore } from "./compose";
 import { useMailStore } from "./mail";
 
 /**
@@ -66,6 +69,28 @@ if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
       mql.addListener(bump);
     }
   }
+}
+
+/** Single module-level overlay back-stack + popstate listener guard so
+ *  initViewRouting() is safely idempotent (main.ts and App.vue both call it). */
+const overlayBackStack = new OverlayBackStack(
+  () => (typeof window !== "undefined" ? window.history : null),
+  () =>
+    typeof window !== "undefined"
+      ? window.location.pathname + window.location.search
+      : "/",
+);
+let viewRoutingReady = false;
+let popstateHandler: (() => void) | null = null;
+
+/** Test helper: detach the module-level popstate listener and reset the stack. */
+export function resetViewRoutingForTest(): void {
+  if (typeof window !== "undefined" && popstateHandler) {
+    window.removeEventListener("popstate", popstateHandler);
+  }
+  popstateHandler = null;
+  viewRoutingReady = false;
+  overlayBackStack.reset();
 }
 
 export const useUiStore = defineStore("ui", {
@@ -149,16 +174,77 @@ export const useUiStore = defineStore("ui", {
       };
       const url = urlForState(state);
       if (window.location.pathname + window.location.search === url) return;
-      if (mode === "push") window.history.pushState(state, "", url);
+      // When navigating to a real route while an overlay sentinel sits on top
+      // of history (e.g. tapping a folder inside the rail drawer), replace the
+      // sentinel instead of leaving a dead overlay entry behind.
+      const effectiveMode =
+        mode === "push" && overlayBackStack.consumeTopForNavigation()
+          ? "replace"
+          : mode;
+      if (effectiveMode === "push") window.history.pushState(state, "", url);
       else window.history.replaceState(state, "", url);
     },
 
+    /** Push a same-URL history sentinel for a transient overlay so Android
+     *  hardware/gesture Back pops the layer cleanly instead of exiting. */
+    pushOverlay(kind: OverlayKind) {
+      if (!viewRoutingReady) return;
+      overlayBackStack.push(kind);
+    },
+
+    /** Unwind an overlay's history sentinel when closed programmatically. */
+    dismissOverlay(kind: OverlayKind) {
+      if (!viewRoutingReady) return;
+      overlayBackStack.dismiss(kind);
+    },
+
+    /** Close the overlay popped by hardware Back without disturbing the route. */
+    applyPoppedOverlay(kind: OverlayKind) {
+      const mail = useMailStore();
+      const compose = useComposeStore();
+      switch (kind) {
+        case "drawer":
+          this.railDrawerOpen = false;
+          break;
+        case "palette":
+          this.paletteOpen = false;
+          break;
+        case "shortcuts":
+          this.shortcutsOpen = false;
+          break;
+        case "select":
+          mail.exitSelectMode();
+          break;
+        case "composer":
+          if (compose.open && !compose.minimized) {
+            if (compose.confirm) {
+              compose.cancelConfirm();
+              overlayBackStack.push("composer");
+            } else {
+              void compose.attemptClose().then(() => {
+                if (compose.open && !compose.minimized) {
+                  overlayBackStack.push("composer");
+                }
+              });
+            }
+          }
+          break;
+      }
+    },
+
     /** Deep-link + back/forward support. The sidecar's SPA fallback serves
-     *  index.html for extension-less paths. `popstate` reads the RESOLVED
-     *  route from history.state; only entries without one (external nav)
-     *  fall back to parsing the URL. */
+     *  index.html for extension-less paths. `popstate` checks transient
+     *  overlays first, then reads the RESOLVED route from history.state;
+     *  only entries without one (external nav) fall back to parsing the URL. */
     initViewRouting() {
-      window.addEventListener("popstate", () => {
+      if (viewRoutingReady) return;
+      viewRoutingReady = true;
+      popstateHandler = () => {
+        const popped = overlayBackStack.handlePopstate(window.history.state);
+        if (popped.handled) {
+          if (popped.closed) this.applyPoppedOverlay(popped.closed);
+          return;
+        }
         const state = normalizeRouteState(window.history.state);
         if (state) {
           void this.applyRouteState(state);
@@ -178,7 +264,8 @@ export const useUiStore = defineStore("ui", {
           messageId: parsed.messageId ?? undefined,
           q: parsed.q ?? undefined,
         });
-      });
+      };
+      window.addEventListener("popstate", popstateHandler);
     },
 
     /** Apply a route onto the stores — popstate and boot restore share this
@@ -230,6 +317,7 @@ export const useUiStore = defineStore("ui", {
      *  itself (the caller skips its own first fetch then). */
     async restoreFromLocation(): Promise<boolean> {
       const accounts = useAccountsStore();
+      const shortcut = parseShortcutIntent(window.location.search);
       const parsed = parseUrl(window.location.pathname, window.location.search);
       const folderPath = parsed.folderToken
         ? resolveFolderToken(accounts.folderTokenMap, parsed.folderToken)
@@ -242,19 +330,29 @@ export const useUiStore = defineStore("ui", {
         messageId: parsed.messageId ?? undefined,
         q: parsed.q ?? undefined,
       };
-      window.history.replaceState(
-        state,
-        "",
-        window.location.pathname + window.location.search,
-      );
+      // Strip one-shot PWA shortcut query params (?action=compose, ?filter=unread)
+      // so reloads stay clean.
+      const cleanUrl = shortcut
+        ? urlForState(state)
+        : window.location.pathname + window.location.search;
+      window.history.replaceState(state, "", cleanUrl);
       const mail = useMailStore();
+      const applyUnreadShortcut = shortcut === "unread" && !mail.unreadOnly;
+      if (applyUnreadShortcut) mail.unreadOnly = true;
       const willRefresh =
         state.view === "mail" &&
-        ((state.folderPath !== undefined &&
-          state.folderPath !== accounts.scopeFolder) ||
+        (applyUnreadShortcut ||
+          (state.folderPath !== undefined &&
+            state.folderPath !== accounts.scopeFolder) ||
           (state.q ?? "") !== mail.searchText ||
           state.messageId !== undefined);
       await this.applyRouteState(state);
+      if (applyUnreadShortcut) await mail.refresh();
+      if (shortcut === "compose") {
+        const compose = useComposeStore();
+        if (compose.capability === null) await compose.probeCapability();
+        if (compose.entryVisible) compose.openNew();
+      }
       return willRefresh;
     },
 
@@ -274,6 +372,9 @@ export const useUiStore = defineStore("ui", {
     },
     toggleRailDrawer() {
       this.railDrawerOpen = !this.railDrawerOpen;
+    },
+    openRailDrawer() {
+      this.railDrawerOpen = true;
     },
     closeRailDrawer() {
       this.railDrawerOpen = false;

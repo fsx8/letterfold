@@ -242,22 +242,31 @@ const daySections = computed<Array<DaySection | RunSection>>(() => {
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <!-- loading skeleton (delayed: earned only past the 300 ms window) -->
+      <!-- loading skeleton: immediate when paging to a different week so
+           stale/empty-looking days never flash; delayed 300 ms on cold boot.
+           The honest pending line still renders past 300 ms during slow loads. -->
       <div
-        v-if="loadPending && agenda.events.length === 0 && agenda.tasks.length === 0"
-        class="mx-auto grid w-full max-w-[760px] grid-cols-1 gap-8 px-[var(--inset)] py-5 xl:max-w-none xl:grid-cols-[minmax(0,1fr)_320px]"
-        aria-hidden="true"
+        v-if="(agenda.switching && agenda.loading) || (loadPending && agenda.events.length === 0 && agenda.tasks.length === 0)"
+        class="mx-auto w-full max-w-[760px] px-[var(--inset)] py-5 xl:max-w-none"
         data-testid="agenda-skeleton"
       >
-        <div class="space-y-3">
-          <div class="skeleton h-3.5 w-40" />
-          <div class="skeleton h-12 w-full rounded-[var(--radius-box)]" />
-          <div class="skeleton h-12 w-full rounded-[var(--radius-box)]" />
-          <div class="skeleton h-12 w-3/4 rounded-[var(--radius-box)]" />
-        </div>
-        <div class="hidden space-y-3 xl:block">
-          <div class="skeleton h-3.5 w-28" />
-          <div class="skeleton h-28 w-full rounded-[var(--radius-box)]" />
+        <p v-if="loadPending" class="pending-line mb-3" role="status" data-testid="agenda-pending">
+          Consulting the calendar…
+        </p>
+        <div
+          class="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_320px]"
+          aria-hidden="true"
+        >
+          <div class="space-y-3">
+            <div class="skeleton h-3.5 w-40" />
+            <div class="skeleton h-12 w-full rounded-[var(--radius-box)]" />
+            <div class="skeleton h-12 w-full rounded-[var(--radius-box)]" />
+            <div class="skeleton h-12 w-3/4 rounded-[var(--radius-box)]" />
+          </div>
+          <div class="hidden space-y-3 xl:block">
+            <div class="skeleton h-3.5 w-28" />
+            <div class="skeleton h-28 w-full rounded-[var(--radius-box)]" />
+          </div>
         </div>
         <span class="sr-only">Loading agenda…</span>
       </div>

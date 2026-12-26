@@ -4,13 +4,24 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  DRAWER_CLOSE_COMMIT_PX,
+  DRAWER_EDGE_MIN_PX,
+  DRAWER_OPEN_COMMIT_PX,
+  DRAWER_WIDTH_PX,
   INITIAL_SWIPE,
   LONG_PRESS_MS,
+  ROW_SWIPE_EDGE_RATIO,
   SCROLL_BRAKE_MS,
   SWIPE_COMMIT_PX,
   SWIPE_ENGAGE_PX,
   SWIPE_TRAVEL_PX,
   canArmLongPress,
+  drawerEdgeZonePx,
+  drawerSwipeMove,
+  drawerSwipeShouldCommit,
+  initialDrawerSwipe,
+  isInDrawerEdgeZone,
+  isInRowSwipeZone,
   lastRegisterScrollAt,
   noteRegisterScroll,
   onRegisterScroll,
@@ -62,11 +73,64 @@ describe("swipe classifier (WP 2.20)", () => {
     expect(SWIPE_ENGAGE_PX).toBe(8);
   });
 
-  it("clamps the visual travel to ±48px", () => {
+  it("clamps the visual travel to ±SWIPE_TRAVEL_PX", () => {
+    expect(SWIPE_TRAVEL_PX).toBeGreaterThanOrEqual(SWIPE_COMMIT_PX);
     expect(swipeTravel(30)).toBe(30);
     expect(swipeTravel(-30)).toBe(-30);
     expect(swipeTravel(500)).toBe(SWIPE_TRAVEL_PX);
     expect(swipeTravel(-500)).toBe(-SWIPE_TRAVEL_PX);
+  });
+
+  it("restricts row swipe start to the center 75% of the viewport width", () => {
+    expect(ROW_SWIPE_EDGE_RATIO).toBe(0.125);
+    // 400px viewport → center 75% is [50, 350]
+    expect(isInRowSwipeZone(0, 400)).toBe(false);
+    expect(isInRowSwipeZone(49.9, 400)).toBe(false);
+    expect(isInRowSwipeZone(50, 400)).toBe(true);
+    expect(isInRowSwipeZone(200, 400)).toBe(true);
+    expect(isInRowSwipeZone(350, 400)).toBe(true);
+    expect(isInRowSwipeZone(350.1, 400)).toBe(false);
+    expect(isInRowSwipeZone(399, 400)).toBe(false);
+    // 390px phone → edge is 48.75px (left edge at 20px rejected, right edge at 365px rejected)
+    expect(isInRowSwipeZone(20, 390)).toBe(false);
+    expect(isInRowSwipeZone(195, 390)).toBe(true);
+    expect(isInRowSwipeZone(365, 390)).toBe(false);
+  });
+
+  it("reserves the left viewport edge for the sidebar drawer swipe", () => {
+    expect(drawerEdgeZonePx(390)).toBeCloseTo(48.75, 2);
+    expect(drawerEdgeZonePx(200)).toBe(DRAWER_EDGE_MIN_PX);
+    expect(isInDrawerEdgeZone(0, 390)).toBe(true);
+    expect(isInDrawerEdgeZone(24, 390)).toBe(true);
+    expect(isInDrawerEdgeZone(48, 390)).toBe(true);
+    expect(isInDrawerEdgeZone(60, 390)).toBe(false);
+    expect(isInDrawerEdgeZone(-1, 390)).toBe(false);
+  });
+
+  it("tracks drawer swipe-open (right) and swipe-close (left) without fighting vertical scroll", () => {
+    const open0 = initialDrawerSwipe("open");
+    // Leftward drag when closed is immediately abandoned
+    expect(drawerSwipeMove(open0, -20, 0).abandoned).toBe(true);
+    // Vertical drag is abandoned
+    expect(drawerSwipeMove(open0, 4, 24).abandoned).toBe(true);
+    // Rightward drag engages and clamps to DRAWER_WIDTH_PX
+    const open1 = drawerSwipeMove(open0, 20, 2);
+    expect(open1.engaged).toBe(true);
+    expect(drawerSwipeShouldCommit(open1)).toBe(false);
+    const open2 = drawerSwipeMove(open1, DRAWER_OPEN_COMMIT_PX, 10);
+    expect(drawerSwipeShouldCommit(open2)).toBe(true);
+    expect(drawerSwipeMove(open1, 500, 0).dx).toBe(DRAWER_WIDTH_PX);
+
+    const close0 = initialDrawerSwipe("close");
+    // Rightward drag when open is abandoned
+    expect(drawerSwipeMove(close0, 20, 0).abandoned).toBe(true);
+    // Leftward drag engages and commits past DRAWER_CLOSE_COMMIT_PX
+    const close1 = drawerSwipeMove(close0, -20, 2);
+    expect(close1.engaged).toBe(true);
+    expect(drawerSwipeShouldCommit(close1)).toBe(false);
+    const close2 = drawerSwipeMove(close1, -DRAWER_CLOSE_COMMIT_PX, 5);
+    expect(drawerSwipeShouldCommit(close2)).toBe(true);
+    expect(drawerSwipeMove(close1, -500, 0).dx).toBe(-DRAWER_WIDTH_PX);
   });
 
   it("cancels long-press on movement ≥8px in any direction (vertical, horizontal, diagonal)", () => {

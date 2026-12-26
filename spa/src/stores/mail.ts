@@ -348,6 +348,10 @@ export const useMailStore = defineStore("mail", {
     hasMore: false,
     pageSize: PAGE_SIZE,
     listLoading: false,
+    /** True while a scope/account/folder/query switch is in flight (as opposed
+     *  to a same-key background refresh) so the UI swaps to skeleton rows
+     *  immediately instead of showing stale rows from the previous scope. */
+    listSwitching: false,
     listAppending: false,
     listError: null as string | null,
     failedSelectTarget: null as { id: string; via?: MessageSummary } | null,
@@ -717,8 +721,26 @@ export const useMailStore = defineStore("mail", {
       // P2 item 7: capture the query identity this refresh serves, and
       // remember whether the page currently on screen is the same query.
       const key = queryKeyOf(this.buildArgs({}));
-      const sameQuery = key === this.shownQueryKey || this.shownQueryKey === "";
+      const switching =
+        (this.shownQueryKey !== "" && key !== this.shownQueryKey) ||
+        (this.listSwitching &&
+          this.messages.length === 0 &&
+          this.groupRows.length === 0);
+      const sameQuery = !switching;
       this.refreshQueryKey = key;
+      this.listSwitching = switching;
+      if (switching) {
+        // Scope/account/folder/query changed: clear stale rows immediately so
+        // the previous scope never lingers under the new scope's heading.
+        this.messages = [];
+        this.groupRows = [];
+        this.totalMatches = 0;
+        this.hasMore = false;
+        this.listIncomplete = false;
+        this.pendingNewIds = [];
+        this.shownQueryKey = "";
+        if (this.selectMode) this.exitSelectMode();
+      }
       // WP 2.1: a search commit lands its URL with the debounced refresh —
       // not per keystroke, and never from SSE/move/settle refreshes.
       if (this.urlCommitPending) {
@@ -800,6 +822,7 @@ export const useMailStore = defineStore("mail", {
       } finally {
         if (seq === this.refreshSeq) {
           this.listLoading = false;
+          this.listSwitching = false;
           this.listAppending = false;
         }
       }
@@ -1008,7 +1031,11 @@ export const useMailStore = defineStore("mail", {
           this.detailById.get(id)?.folderPath ??
           null;
         if (folderPath)
-          useUiStore().syncRoute(route, { messageId: id, folderPath });
+          useUiStore().syncRoute(route, {
+            messageId: id,
+            folderPath,
+            ...(route === "push" ? { viaMessage: true } : {}),
+          });
       }
       if (!this.detailById.has(id)) {
         // The register (entries), a group row (conversations mode) or an
@@ -2574,6 +2601,7 @@ export const useMailStore = defineStore("mail", {
       this.listIncomplete = result.incomplete === true;
       this.listError = null;
       this.listLoading = false;
+      this.listSwitching = false;
       this.listAppending = false;
       // Boot/snapshot hydration renders in place at the top — no banner.
       // The page's query identity is the boot query (the default recent
@@ -2636,6 +2664,7 @@ export const useMailStore = defineStore("mail", {
       this.hasMore = false;
       this.selectedId = null;
       this.listError = null;
+      this.listSwitching = false;
       this.listIncomplete = false;
       this.attachmentType = null;
       this.tagFilter = null;

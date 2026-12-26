@@ -33,19 +33,20 @@ const views: Array<{ view: ActiveView; icon: "mail" | "people" | "calendar" | "g
 <template>
   <nav
     v-if="!reading"
-    class="flex min-h-14 flex-none items-stretch border-t border-base-300/70 bg-base-100/90 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+    class="flex min-h-14 flex-none items-stretch border-t border-base-300/70 bg-base-100/95 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] backdrop-blur-md md:hidden"
     aria-label="Phone navigation"
   >
     <!-- review #27: views only, the active one a tint pill -->
     <button
       v-for="entry in views"
       :key="entry.view"
-      class="flex flex-1 items-center justify-center"
+      type="button"
+      class="group flex flex-1 items-center justify-center"
       :aria-current="ui.activeView === entry.view ? 'page' : undefined"
       @click="ui.openView(entry.view)"
     >
       <span
-        class="flex flex-col items-center gap-0.5 rounded-full px-4 py-1 text-[12px] font-medium transition-colors"
+        class="flex flex-col items-center gap-0.5 rounded-full px-4 py-1 text-[12px] font-medium transition-[background-color,color,transform] duration-100 group-active:scale-[0.94]"
         :class="ui.activeView === entry.view ? 'bg-primary/10 text-primary' : 'text-base-content/70'"
       >
         <IconGlyph :name="entry.icon" :size="17" />

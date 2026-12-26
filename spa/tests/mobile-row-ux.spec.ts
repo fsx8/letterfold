@@ -181,27 +181,85 @@ describe("Mobile vs desktop message row UX", () => {
     wrapper.unmount();
   });
 
-  it("opens the phone bottom sheet on stationary long-press and suppresses the trailing tap click", async () => {
+  it("enters Gmail-style selection mode on stationary long-press, checks the row, vibrates, and suppresses the trailing tap click", async () => {
     mockMedia({
       "(max-width: 767px)": true,
       "(hover: none), (pointer: coarse)": true,
     });
+    const vibrate = vi.fn();
+    Object.defineProperty(navigator, "vibrate", {
+      value: vibrate,
+      configurable: true,
+    });
+    const mail = useMailStore();
+    mail.messages = [sampleSummary];
+
     const wrapper = mount(MessageRow, {
       props: { summary: sampleSummary, selected: false },
       global: { stubs: { IconGlyph: true } },
     });
     const btn = wrapper.find("button.register-row");
 
-    await btn.trigger("touchstart", { touches: [makeTouch(120, 200)] });
+    await btn.trigger("touchstart", { touches: [makeTouch(180, 200)] });
     vi.advanceTimersByTime(LONG_PRESS_MS);
+    await wrapper.vm.$nextTick();
 
-    const emitted = wrapper.emitted("context");
-    expect(emitted).toHaveLength(1);
-    expect(emitted![0]![0]).toMatchObject({ phone: true });
+    expect(vibrate).toHaveBeenCalledWith(15);
+    expect(mail.selectMode).toBe(true);
+    expect(mail.checkedIds).toEqual([sampleSummary.id]);
+    expect(wrapper.emitted("context")).toBeUndefined();
 
+    // Trailing finger-lift click (both on row and on newly-mounted checkbox) must be suppressed
     await btn.trigger("touchend");
     await btn.trigger("click");
     expect(wrapper.emitted("open")).toBeUndefined();
+    expect(mail.checkedIds).toEqual([sampleSummary.id]);
+
+    const checkbox = wrapper.find('input[type="checkbox"]');
+    expect(checkbox.exists()).toBe(true);
+    await checkbox.trigger("click");
+    expect(mail.checkedIds).toEqual([sampleSummary.id]);
+    wrapper.unmount();
+  });
+
+  it("ignores row swipe when touchstart is in the left or right 12.5% viewport edge zones, and uses an opaque foreground over the clipped reveal layer", async () => {
+    mockMedia({
+      "(max-width: 767px)": true,
+      "(hover: none), (pointer: coarse)": true,
+    });
+    Object.defineProperty(window, "innerWidth", {
+      value: 390,
+      configurable: true,
+    });
+
+    const wrapper = mount(MessageRow, {
+      props: { summary: sampleSummary, selected: false },
+      global: { stubs: { IconGlyph: true } },
+    });
+    const outer = wrapper.find('[role="option"]');
+    const btn = wrapper.find("button.register-row");
+    expect(outer.classes()).toContain("overflow-hidden");
+    expect(outer.classes()).toContain("select-none");
+    expect(btn.classes()).toContain("bg-base-100");
+
+    // Left edge (20px < 48.75px): row swipe must NOT engage (reserved for sidebar drawer)
+    await btn.trigger("touchstart", { touches: [makeTouch(20, 200)] });
+    await btn.trigger("touchmove", { touches: [makeTouch(140, 200)] });
+    expect(wrapper.find('[data-testid="swipe-reveal"]').exists()).toBe(false);
+    await btn.trigger("touchend");
+
+    // Right edge (370px > 341.25px): row swipe must NOT engage (reserved for OS back gesture)
+    await btn.trigger("touchstart", { touches: [makeTouch(370, 200)] });
+    await btn.trigger("touchmove", { touches: [makeTouch(250, 200)] });
+    expect(wrapper.find('[data-testid="swipe-reveal"]').exists()).toBe(false);
+    await btn.trigger("touchend");
+
+    // Center 75% (200px): row swipe engages and shows the static reveal behind the opaque row
+    await btn.trigger("touchstart", { touches: [makeTouch(200, 200)] });
+    await btn.trigger("touchmove", { touches: [makeTouch(130, 200)] });
+    expect(wrapper.find('[data-testid="swipe-reveal"]').exists()).toBe(true);
+    expect(btn.classes()).toContain("bg-base-100");
+    await btn.trigger("touchend");
     wrapper.unmount();
   });
 

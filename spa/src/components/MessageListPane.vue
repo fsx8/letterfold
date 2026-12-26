@@ -4,7 +4,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { useVirtualizer } from "@tanstack/vue-virtual";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import IconGlyph from "./IconGlyph.vue";
 import MessageRow from "./MessageRow.vue";
 import MoveMenu from "./MoveMenu.vue";
@@ -12,9 +12,16 @@ import RowContextMenu from "./RowContextMenu.vue";
 import TagPicker from "./TagPicker.vue";
 import { groupCount } from "../composables/format";
 import { vDismiss } from "../composables/dismiss";
+import {
+  INITIAL_PULL,
+  pullMove,
+  pullProgress,
+  pullShouldCommit,
+  type PullToRefreshState,
+} from "../composables/pullToRefresh";
 import { filterPage, quickFilterActive, type QuickFilterState } from "../composables/quickFilter";
 import { groupedRegisterRows, type RegisterRow } from "../composables/registerRows";
-import { noteRegisterScroll } from "../composables/swipe";
+import { isInDrawerEdgeZone, noteRegisterScroll } from "../composables/swipe";
 import { useDelayedFlag } from "../composables/pending";
 import type { DateRange, GroupRow, MessageSummary } from "../api/types";
 import { getBackend } from "../api";
@@ -59,6 +66,163 @@ const footNoun = computed(() =>
 );
 
 const scrollRef = ref<HTMLElement | null>(null);
+
+/* ---- Native-feeling pull-to-refresh (touch devices, scrollTop === 0) ----
+ * Attaches a non-passive touchmove listener ONLY while a top-of-list pull
+ * candidate is active (removed immediately on abandon/end/cancel) so normal
+ * scrolling stays 100% passive and zero-latency. Zero flow height so WP 2.11
+ * virtualizer scroll stability is completely untouched. */
+const ptrState = ref<PullToRefreshState>(INITIAL_PULL);
+const ptrRefreshing = ref(false);
+const ptrSnapping = ref(false);
+let ptrStart: { x: number; y: number } | null = null;
+let ptrSnapTimer: ReturnType<typeof setTimeout> | null = null;
+let ptrActiveEl: HTMLElement | null = null;
+
+const PTR_RING_R = 9;
+const PTR_RING_CIRCUMFERENCE = 2 * Math.PI * PTR_RING_R;
+
+const ptrVisible = computed(() => ptrState.value.pullPx > 2 || ptrRefreshing.value);
+const ptrProgress = computed(() => (ptrRefreshing.value ? 1 : pullProgress(ptrState.value.pullPx)));
+const ptrIndicatorStyle = computed(() => {
+  const y = ptrRefreshing.value ? 14 : Math.round(ptrState.value.pullPx - 32);
+  const opacity = ptrRefreshing.value ? 1 : Math.min(1, ptrState.value.pullPx / 28);
+  return {
+    transform: `translate3d(-50%, ${y}px, 0)`,
+    opacity: String(opacity),
+    transition: ptrState.value.engaged
+      ? "none"
+      : "transform 220ms var(--ease-product), opacity 180ms var(--ease-product)",
+  };
+});
+const ptrContentStyle = computed(() => {
+  if (ptrState.value.engaged && ptrState.value.pullPx > 0) {
+    return {
+      transform: `translate3d(0, ${Math.round(ptrState.value.pullPx * 0.42)}px, 0)`,
+      transition: "none",
+    };
+  }
+  if (ptrRefreshing.value) {
+    return {
+      transform: "translate3d(0, 44px, 0)",
+      transition: "transform 220ms var(--ease-product)",
+    };
+  }
+  if (ptrSnapping.value) {
+    return {
+      transform: "translate3d(0, 0, 0)",
+      transition: "transform 220ms var(--ease-product)",
+    };
+  }
+  return undefined;
+});
+const ptrArcOffset = computed(() => {
+  // Sweep from 10% to 82% of the circle as the user pulls to threshold.
+  const arcFraction = 0.1 + ptrProgress.value * 0.72;
+  return PTR_RING_CIRCUMFERENCE * (1 - arcFraction);
+});
+const ptrRingRotate = computed(() => `${Math.round(ptrProgress.value * 240)}deg`);
+
+function detachPtrMove() {
+  if (ptrActiveEl) {
+    ptrActiveEl.removeEventListener("touchmove", onPtrTouchMove);
+    ptrActiveEl = null;
+  }
+}
+
+function triggerPtrSnap() {
+  if (ptrSnapTimer) clearTimeout(ptrSnapTimer);
+  ptrSnapping.value = true;
+  ptrSnapTimer = setTimeout(() => {
+    ptrSnapTimer = null;
+    ptrSnapping.value = false;
+  }, 240);
+}
+
+function onPtrTouchStart(event: TouchEvent) {
+  detachPtrMove();
+  ptrStart = null;
+  if (
+    !ui.useTouchUx ||
+    ptrRefreshing.value ||
+    mail.listSwitching ||
+    mail.selectMode ||
+    event.touches.length !== 1
+  ) {
+    return;
+  }
+  const el = scrollRef.value;
+  if (!el || el.scrollTop > 0) return;
+  const touch = event.touches[0]!;
+  // Never fight the left-edge sidebar drawer gesture.
+  if (isInDrawerEdgeZone(touch.clientX, window.innerWidth)) return;
+  ptrStart = { x: touch.clientX, y: touch.clientY };
+  ptrState.value = INITIAL_PULL;
+  ptrSnapping.value = false;
+  ptrActiveEl = el;
+  el.addEventListener("touchmove", onPtrTouchMove, { passive: false });
+}
+
+function onPtrTouchMove(event: TouchEvent) {
+  if (!ptrStart || event.touches.length !== 1) {
+    detachPtrMove();
+    return;
+  }
+  const el = scrollRef.value;
+  if (!el || (!ptrState.value.engaged && el.scrollTop > 0)) {
+    ptrStart = null;
+    ptrState.value = INITIAL_PULL;
+    detachPtrMove();
+    return;
+  }
+  const touch = event.touches[0]!;
+  const dx = touch.clientX - ptrStart.x;
+  const dy = touch.clientY - ptrStart.y;
+  const prevArmed = ptrState.value.armed;
+  const next = pullMove(ptrState.value, dx, dy);
+  ptrState.value = next;
+  if (next.abandoned) {
+    detachPtrMove();
+    return;
+  }
+  if (next.engaged) {
+    if (event.cancelable) event.preventDefault();
+    if (next.armed && !prevArmed) {
+      navigator.vibrate?.(10);
+    }
+  }
+}
+
+async function commitPullRefresh() {
+  ptrRefreshing.value = true;
+  try {
+    await Promise.allSettled([mail.refresh(), accounts.refreshUnread()]);
+  } finally {
+    ptrRefreshing.value = false;
+    triggerPtrSnap();
+  }
+}
+
+function finishPtrTouch(allowCommit: boolean) {
+  detachPtrMove();
+  const state = ptrState.value;
+  ptrStart = null;
+  ptrState.value = INITIAL_PULL;
+  if (!state.engaged) return;
+  if (allowCommit && pullShouldCommit(state) && !ptrRefreshing.value) {
+    void commitPullRefresh();
+  } else {
+    triggerPtrSnap();
+  }
+}
+
+onBeforeUnmount(() => {
+  detachPtrMove();
+  if (ptrSnapTimer) {
+    clearTimeout(ptrSnapTimer);
+    ptrSnapTimer = null;
+  }
+});
 
 /* ---- WP 2.4: the quick filter — local pane state, a view over the LOADED
  *  page, never a server query. SSE refreshes re-apply it (computed). ---- */
@@ -653,15 +817,31 @@ function startListResize(event: PointerEvent) {
         class="flex min-h-12 flex-col justify-center gap-1.5 px-[var(--inset)] py-2 transition-colors"
         :class="mail.selectMode && selectAllowed ? 'bg-primary/10' : ''"
       >
-        <!-- batch bar (selection mode): two deliberate rows — select-all +
-             count + Done always reachable on row 1, the actions on row 2 —
-             so nothing wraps into an orphan at any pane width -->
+        <!-- batch bar (selection mode): Gmail-style top bar with back/exit,
+             selected count, Select all toggle, and full ≥44px touch targets
+             on every batch action -->
         <template v-if="mail.selectMode && selectAllowed">
-          <div class="flex w-full items-center gap-3">
+          <div class="flex w-full items-center gap-2">
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm btn-circle h-9 w-9 flex-none touch-target text-base-content/80 hover:text-base-content"
+              aria-label="Leave selection mode"
+              title="Leave selection mode (Esc)"
+              data-testid="select-mode-toggle"
+              @click="mail.exitSelectMode()"
+            >
+              <IconGlyph name="arrow-left" :size="17" />
+            </button>
+            <span
+              class="flex-none text-[15px] font-semibold tabular"
+              :class="mail.checkedCount > 0 ? 'text-base-content' : 'text-base-content/70'"
+              aria-live="polite"
+            >
+              {{ mail.checkedCount }} selected
+            </span>
             <!-- select-all over the LOADED rows, circular to match the
-                 row checkboxes directly below it (indeterminate when
-                 partial; the escalation link below reaches the tail) -->
-            <span class="flex w-[38px] flex-none items-center justify-center">
+                 row checkboxes below (indeterminate when partial) -->
+            <label class="ml-auto flex cursor-pointer items-center gap-2 rounded-full px-2 py-1 text-[12.5px] font-medium text-base-content/80 hover:bg-base-100/60">
               <input
                 type="checkbox"
                 class="checkbox checkbox-sm checkbox-primary !rounded-full"
@@ -672,34 +852,16 @@ function startListResize(event: PointerEvent) {
                 data-testid="select-all-visible"
                 @change="toggleAllVisible"
               />
-            </span>
-            <span
-              class="agate flex-none font-medium"
-              :class="mail.checkedCount > 0 ? 'text-base-content' : 'text-base-content/70'"
-              aria-live="polite"
-            >
-              {{ mail.checkedCount }} selected
-            </span>
-            <!-- clean Done exit button on the right (preserves
-                 select-mode-toggle + Leave selection mode contract) -->
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm ml-auto h-8 flex-none gap-1 px-2.5 text-[12.5px] font-medium text-base-content/75 hover:text-base-content"
-              aria-label="Leave selection mode"
-              title="Leave selection mode (Esc)"
-              data-testid="select-mode-toggle"
-              @click="mail.exitSelectMode()"
-            >
-              <IconGlyph name="close" :size="14" />
-              <span>Done</span>
-            </button>
+              <span>{{ allVisibleChecked ? "Clear all" : "Select all" }}</span>
+            </label>
           </div>
-          <div class="flex w-full flex-wrap items-center gap-1.5">
+          <div class="flex w-full flex-wrap items-center gap-1">
             <MoveMenu :items="mail.checkedItems" :disabled="mail.checkedCount === 0" label="Move to" />
-            <!-- batch tag editing, mirroring Move -->
-            <TagPicker :items="mail.checkedItems" :disabled="mail.checkedCount === 0 || mail.writeBusy" />
+            <!-- batch tag editing, mirroring Move (start-aligned so it never
+                 clips off the left edge of a 390px phone screen) -->
+            <TagPicker :items="mail.checkedItems" :disabled="mail.checkedCount === 0 || mail.writeBusy" align="start" />
             <button
-              class="btn btn-ghost btn-sm h-8 w-8 px-0 text-base-content/70 disabled:pointer-events-none disabled:bg-transparent disabled:opacity-35"
+              class="btn btn-ghost btn-sm h-9 w-9 px-0 touch-target [--hit-inset:-4px] text-base-content/75 disabled:pointer-events-none disabled:bg-transparent disabled:opacity-35"
               :disabled="mail.checkedCount === 0 || mail.writeBusy"
               :aria-label="allCheckedRead ? 'Mark selected unread' : 'Mark selected read'"
               :title="allCheckedRead ? 'Mark selected unread' : 'Mark selected read'"
@@ -707,12 +869,12 @@ function startListResize(event: PointerEvent) {
             >
               <IconGlyph
                 :name="allCheckedRead ? 'mail' : 'mail-open'"
-                :size="13"
+                :size="16"
                 :class="mail.checkedCount > 0 && !allCheckedRead ? 'text-primary' : ''"
               />
             </button>
             <button
-              class="btn btn-ghost btn-sm h-8 w-8 px-0 text-base-content/70 disabled:pointer-events-none disabled:bg-transparent disabled:opacity-35"
+              class="btn btn-ghost btn-sm h-9 w-9 px-0 touch-target [--hit-inset:-4px] text-base-content/75 disabled:pointer-events-none disabled:bg-transparent disabled:opacity-35"
               :disabled="mail.checkedCount === 0 || mail.writeBusy"
               :aria-label="allCheckedFlagged ? 'Unflag selected' : 'Flag selected'"
               :title="allCheckedFlagged ? 'Unflag selected' : 'Flag selected'"
@@ -720,29 +882,30 @@ function startListResize(event: PointerEvent) {
             >
               <IconGlyph
                 name="flag"
-                :size="13"
+                :size="16"
                 :class="mail.checkedCount > 0 && allCheckedFlagged ? 'text-warning' : ''"
               />
             </button>
             <!-- batch Archive — parity with the reader's Archive -->
             <button
-              class="btn btn-ghost btn-sm h-8 w-8 px-0 text-base-content/70 disabled:pointer-events-none disabled:bg-transparent disabled:opacity-35"
+              class="btn btn-ghost btn-sm h-9 w-9 px-0 touch-target [--hit-inset:-4px] text-base-content/75 disabled:pointer-events-none disabled:bg-transparent disabled:opacity-35"
               :disabled="mail.checkedCount === 0 || mail.writeBusy"
               aria-label="Archive selected — moves to the account's Archive folder"
               title="Archive selected"
               @click="mail.archiveItems(mail.checkedItems)"
             >
-              <IconGlyph name="archive" :size="13" />
+              <IconGlyph name="archive" :size="16" />
             </button>
             <!-- batch delete to Trash (undo from the slip; error tint) -->
             <button
-              class="btn btn-ghost btn-sm h-8 w-8 px-0 text-base-content/70 hover:text-error disabled:pointer-events-none disabled:bg-transparent disabled:opacity-35"
+              v-if="mail.canDelete"
+              class="btn btn-ghost btn-sm h-9 w-9 px-0 touch-target [--hit-inset:-4px] text-base-content/75 hover:text-error disabled:pointer-events-none disabled:bg-transparent disabled:opacity-35"
               :disabled="mail.checkedCount === 0 || mail.writeBusy"
               aria-label="Delete selected — moves to Trash"
               title="Delete selected — moves to Trash"
               @click="mail.deleteItems(mail.checkedItems)"
             >
-              <IconGlyph name="trash" :size="13" />
+              <IconGlyph name="trash" :size="16" />
             </button>
           </div>
         </template>
@@ -1189,10 +1352,56 @@ function startListResize(event: PointerEvent) {
       class="relative min-h-0 flex-1 overflow-y-auto overscroll-contain pb-24 lg:pb-2"
       data-testid="register-scroll"
       @scroll.passive="onScroll"
+      @touchstart.passive="onPtrTouchStart"
+      @touchend.passive="finishPtrTouch(true)"
+      @touchcancel.passive="finishPtrTouch(false)"
     >
-      <!-- loading skeleton (delayed: earned only past the 300 ms window),
-           cut to the row's own rhythm: avatar disc + three lines -->
-      <div v-if="listPending && rows.length === 0" class="space-y-5 px-[var(--inset)] py-5" aria-hidden="true" data-testid="register-skeleton">
+      <!-- floating pull-to-refresh indicator: zero flow height so WP 2.11
+           scroll stability is preserved; rotates with pull distance and
+           snaps into a gentle spin while refreshing -->
+      <div
+        v-if="ptrVisible"
+        class="pointer-events-none absolute left-1/2 top-0 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-base-300 bg-base-100 shadow-[0_2px_10px_var(--sheet-shadow)]"
+        :class="ptrState.armed || ptrRefreshing ? 'text-primary' : 'text-base-content/70'"
+        :style="ptrIndicatorStyle"
+        role="status"
+        :aria-label="ptrRefreshing ? 'Refreshing messages' : ptrState.armed ? 'Release to refresh' : 'Pull to refresh'"
+        data-testid="pull-to-refresh"
+      >
+        <svg
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+          :class="ptrRefreshing ? 'animate-spin' : ''"
+          :style="ptrRefreshing ? undefined : { transform: `rotate(${ptrRingRotate})` }"
+          aria-hidden="true"
+        >
+          <circle
+            cx="12"
+            cy="12"
+            :r="PTR_RING_R"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            :stroke-dasharray="PTR_RING_CIRCUMFERENCE"
+            :stroke-dashoffset="ptrRefreshing ? PTR_RING_CIRCUMFERENCE * 0.28 : ptrArcOffset"
+            transform="rotate(-90 12 12)"
+          />
+        </svg>
+      </div>
+
+      <!-- rubber-band pull wrapper (idle = no transform, zero layout cost) -->
+      <div :style="ptrContentStyle" class="min-h-full">
+      <!-- loading skeleton: shown IMMEDIATELY on scope/account/folder/query
+           switches so stale rows never linger under a new heading, and after
+           the 300 ms delay on cold boot; same-key refreshes keep rows visible -->
+      <div
+        v-if="(mail.listSwitching && mail.listLoading) || (listPending && rows.length === 0)"
+        class="space-y-5 px-[var(--inset)] py-5"
+        aria-hidden="true"
+        data-testid="register-skeleton"
+      >
         <div v-for="i in 7" :key="i" class="grid grid-cols-[38px_1fr] gap-x-3">
           <span class="skeleton h-[34px] w-[34px] !rounded-full" />
           <span class="space-y-1.5 pt-0.5">
@@ -1375,6 +1584,7 @@ function startListResize(event: PointerEvent) {
 
       <!-- WP 2.5: the row context menu (right-click / long-press) -->
       <RowContextMenu :target="contextTarget" @close="closeContextMenu" />
+      </div>
 
       <!-- WP 7.3: the one confirm dialog in the app — its count comes from
            a fresh countOnly call, never a stale tally. The Teleport sits

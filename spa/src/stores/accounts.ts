@@ -328,15 +328,22 @@ export const useAccountsStore = defineStore("accounts", {
       // follows: the scope rides the /f/<token> folder route, so a
       // reload restores account + inbox exactly.
       this.scopeFolder = inboxPath;
+      const mail = useMailStore();
+      if (mail.selectedId) {
+        mail.cancelMarkRead();
+        mail.selectedId = null;
+      }
       useUiStore().syncRoute("push", {
         messageId: undefined,
         viaMessage: undefined,
       });
-      await useMailStore().refresh();
+      await mail.refresh();
     },
 
     async selectScope(scope: "all" | string) {
-      this.scopeFolder = scope === "all" ? null : scope;
+      const nextScope = scope === "all" ? null : scope;
+      const scopeChanged = nextScope !== this.scopeFolder;
+      this.scopeFolder = nextScope;
       // Item 1: a scope into another account's folder tree selects that
       // account (the rail's tree follows the register's scope).
       if (this.scopeFolder) {
@@ -344,12 +351,17 @@ export const useAccountsStore = defineStore("accounts", {
         if (owner && owner !== this.selectedAccountId)
           this.selectedAccountId = owner;
       }
+      const mail = useMailStore();
+      if (scopeChanged && mail.selectedId) {
+        mail.cancelMarkRead();
+        mail.selectedId = null;
+      }
       // WP 2.1: the scope rides the URL as a folder token.
       useUiStore().syncRoute("push", {
         messageId: undefined,
         viaMessage: undefined,
       });
-      await useMailStore().refresh();
+      await mail.refresh();
     },
 
     async refreshUnread() {

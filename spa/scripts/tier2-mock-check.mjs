@@ -1173,14 +1173,14 @@ async function fireArrival(p, options = {}) {
       (els) => els.length,
     )) === 0;
 
-  // Stationary long-press opens the bottom action sheet anchored to viewport bottom
+  // Stationary long-press enters Gmail-style selection mode and checks the row
   await p.evaluate(async () => {
     const el = document.querySelector("[data-row-id]");
     const box = el.getBoundingClientRect();
     const start = new Touch({
       identifier: 12,
       target: el,
-      clientX: box.left + 120,
+      clientX: box.left + 180,
       clientY: box.top + 30,
     });
     el.dispatchEvent(
@@ -1195,22 +1195,67 @@ async function fireArrival(p, options = {}) {
       new TouchEvent("touchend", { changedTouches: [start], bubbles: true }),
     );
   });
-  await p.waitForSelector('[data-testid="row-context-menu"]', {
+  await p.waitForSelector('button[aria-label="Leave selection mode"]', {
     timeout: 3_000,
   });
-  result.steps["mobile.longPressBottomSheet"] = await p.evaluate(() => {
-    const menu = document.querySelector('[data-testid="row-context-menu"]');
-    if (!menu) return false;
-    const rect = menu.getBoundingClientRect();
-    return (
-      rect.width >= window.innerWidth - 2 &&
-      rect.bottom >= window.innerHeight - 2
+  result.steps["mobile.longPressEntersSelectMode"] = await p.evaluate(() => {
+    const exitBtn = document.querySelector(
+      'button[aria-label="Leave selection mode"]',
     );
+    const checked = document.querySelectorAll(
+      '[role="option"] input[type="checkbox"]:checked',
+    );
+    return Boolean(exitBtn) && checked.length === 1;
   });
   await p.keyboard.press("Escape");
   await p.waitForTimeout(200);
 
-  // WP 2.20: swipe right = toggle read (state, not pixels)
+  // Left-edge swipe right opens the sidebar drawer instead of triggering row swipe
+  await p.evaluate(() => {
+    const el = document.querySelector("[data-row-id]");
+    const box = el.getBoundingClientRect();
+    const y = box.top + box.height / 2;
+    const start = new Touch({
+      identifier: 15,
+      target: el,
+      clientX: 12,
+      clientY: y,
+    });
+    el.dispatchEvent(
+      new TouchEvent("touchstart", {
+        touches: [start],
+        changedTouches: [start],
+        bubbles: true,
+      }),
+    );
+    const moved = new Touch({
+      identifier: 15,
+      target: el,
+      clientX: 140,
+      clientY: y + 2,
+    });
+    el.dispatchEvent(
+      new TouchEvent("touchmove", {
+        touches: [moved],
+        changedTouches: [moved],
+        bubbles: true,
+      }),
+    );
+    el.dispatchEvent(
+      new TouchEvent("touchend", { changedTouches: [moved], bubbles: true }),
+    );
+  });
+  await p.waitForTimeout(250);
+  result.steps["mobile.leftEdgeSwipeOpensDrawer"] = await p.evaluate(() => {
+    const aside = document.querySelector(
+      'aside[aria-label="Accounts and folders"]',
+    );
+    return Boolean(aside && aside.getBoundingClientRect().width > 100);
+  });
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(200);
+
+  // WP 2.20: swipe right (from center 75%) = toggle read (state, not pixels)
   const row = p.locator("[data-row-id]").first();
   await row.waitFor({ timeout: 8_000 });
   const rowId = await row.getAttribute("data-row-id");
@@ -1226,7 +1271,7 @@ async function fireArrival(p, options = {}) {
       const el = document.querySelector(`[data-row-id="${id}"]`);
       const box = el.getBoundingClientRect();
       const y = box.top + box.height / 2;
-      const x = box.left + 20;
+      const x = box.left + 120;
       const touch = new Touch({
         identifier: 1,
         target: el,
@@ -1664,7 +1709,15 @@ async function fireArrival(p, options = {}) {
     { url: apiUrl },
   );
   await p.locator("aside button", { hasText: "Sent" }).first().click();
+  // Scope switch clears stale rows and shows the skeleton immediately (no 300ms delay)
   await p.waitForTimeout(150);
+  result.steps["load.scopeSwitchShowsSkeleton"] = await p.evaluate(
+    () =>
+      document.querySelectorAll('[data-testid="register-skeleton"]').length >
+        0 &&
+      document.querySelectorAll('[aria-label="Messages"] [role=option]')
+        .length === 0,
+  );
   result.steps["load.registerPendingDelayed"] =
     (await p.$$eval(
       '[data-testid="register-pending"]',
@@ -1674,11 +1727,6 @@ async function fireArrival(p, options = {}) {
     timeout: 5_000,
   });
   result.steps["load.registerPendingShown"] = true;
-  result.steps["load.staleRowsStay"] =
-    (await p.$$eval(
-      '[aria-label="Messages"] [role=option]',
-      (els) => els.length,
-    )) > 0;
   await p.waitForFunction(
     () =>
       document.querySelectorAll('[data-testid="register-pending"]').length ===

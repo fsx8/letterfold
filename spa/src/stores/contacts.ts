@@ -24,6 +24,10 @@ export const useContactsStore = defineStore("contacts", {
     hasMore: false,
     nextOffset: undefined as number | undefined,
     loading: false,
+    /** True while switching address books or running a new search query so
+     *  stale rows clear immediately into the skeleton. */
+    switching: false,
+    searchSeq: 0,
     appending: false,
     error: null as string | null,
 
@@ -31,6 +35,7 @@ export const useContactsStore = defineStore("contacts", {
     detailById: new Map<string, ContactDetail>(),
     detailOrder: [] as string[],
     detailLoading: false,
+    detailSeq: 0,
     detailError: null as string | null,
   }),
 
@@ -65,15 +70,24 @@ export const useContactsStore = defineStore("contacts", {
       }
     },
 
-    async search(query: string, offset = 0) {
+    async search(query: string, offset = 0, opts?: { switching?: boolean }) {
       this.error = null;
-      if (offset === 0) {
-        // Every re-file is visible: the flag stays up on a RE-search too
-        // (rows stay as the stale page; the view's delayed pending line
-        // carries the news once the wait earns it). The skeleton shows
-        // only where there is nothing to show yet.
+      const isReset = offset === 0;
+      const seq = isReset ? ++this.searchSeq : this.searchSeq;
+      if (isReset) {
+        const switching =
+          opts?.switching ??
+          (query !== this.query &&
+            (this.contacts.length > 0 || this.switching));
         this.loading = true;
+        this.switching = switching;
         this.query = query;
+        if (switching) {
+          this.contacts = [];
+          this.totalKnown = 0;
+          this.hasMore = false;
+          this.nextOffset = undefined;
+        }
       } else {
         this.appending = true;
       }
@@ -85,7 +99,8 @@ export const useContactsStore = defineStore("contacts", {
           offset,
           this.activeBook ?? undefined,
         );
-        if (offset === 0) {
+        if (seq !== this.searchSeq) return;
+        if (isReset) {
           this.contacts = result.contacts;
         } else {
           const seen = new Set(this.contacts.map((c) => c.id));
@@ -95,11 +110,15 @@ export const useContactsStore = defineStore("contacts", {
         this.nextOffset = result.nextOffset;
         this.totalKnown = this.contacts.length;
       } catch (cause) {
+        if (seq !== this.searchSeq) return;
         this.error =
           cause instanceof Error ? cause.message : "The contact search failed.";
       } finally {
-        this.loading = false;
-        this.appending = false;
+        if (seq === this.searchSeq) {
+          this.loading = false;
+          this.switching = false;
+          this.appending = false;
+        }
       }
     },
 
@@ -109,18 +128,22 @@ export const useContactsStore = defineStore("contacts", {
     },
 
     /** WP 2.18: pin (or unpin) an address book and re-run the current
-     *  query against it. */
+     *  query against it, clearing stale rows from the previous book immediately. */
     async setBook(bookId: string | null) {
       if (this.activeBook === bookId) return;
       this.activeBook = bookId;
-      await this.search(this.query, 0);
+      await this.search(this.query, 0, { switching: true });
     },
 
     async select(id: string) {
       if (this.selectedId === id) return;
+      const seq = ++this.detailSeq;
       this.selectedId = id;
       this.detailError = null;
-      if (this.detailById.has(id)) return;
+      if (this.detailById.has(id)) {
+        this.detailLoading = false;
+        return;
+      }
       this.detailLoading = true;
       try {
         const detail = await getBackend().getContact(id);
@@ -132,13 +155,14 @@ export const useContactsStore = defineStore("contacts", {
             this.detailById.delete(evicted);
         }
       } catch (cause) {
+        if (seq !== this.detailSeq) return;
         this.detailError =
           cause instanceof Error
             ? cause.message
             : "Opening the contact card failed.";
         this.selectedId = null;
       } finally {
-        this.detailLoading = false;
+        if (seq === this.detailSeq) this.detailLoading = false;
       }
     },
   },

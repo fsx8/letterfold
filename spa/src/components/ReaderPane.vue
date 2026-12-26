@@ -4,7 +4,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { marked } from "marked";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import InitialAvatar from "./ui/InitialAvatar.vue";
 import IconGlyph from "./IconGlyph.vue";
 import MoveMenu from "./MoveMenu.vue";
@@ -252,12 +252,141 @@ const bodyHtml = computed(() => {
   return html;
 });
 
+/** True when the open message body is sender-authored HTML (rendered on a
+ *  light paper surface with responsive viewport-fit scaling). Plain-text and
+ *  markdown messages keep adapting natively to the active theme. */
+const isHtmlBody = computed(() => mail.selectedDetail?.bodyFormat === "html");
+
 /** Item 8: table-heavy mail bodies escape the 68ch prose measure — the
  *  register's reading width stays for text mails (DESIGN.md). */
 const bodyHasTables = computed(() => /<table[\s>]/i.test(bodyHtml.value));
 
 /** Agate note for inline parts the raw source didn't carry. */
 const cidMissingVisible = computed(() => /<img [^>]*data-cid-missing/i.test(bodyHtml.value));
+
+/* ---- Responsive viewport-fit scaling for fixed-width HTML emails ----
+ * Marketing/HTML newsletters frequently hardcode `width="600"` or multi-column
+ * tables that overflow a 390px phone screen. Measuring the natural scrollWidth
+ * against the container's available width lets us scale wide HTML layouts down
+ * cleanly (down to MIN_HTML_FIT_SCALE, with horizontal scroll fallback beyond
+ * that) while keeping the exact scaled height so there is zero clipping and
+ * zero empty scroll tail. ResizeObserver watches ONLY the outer container width
+ * so an infinite feedback loop is impossible. */
+const MIN_HTML_FIT_SCALE = 0.5;
+const bodyContainerRef = ref<HTMLElement | null>(null);
+const proseRef = ref<HTMLElement | null>(null);
+const htmlScale = ref(1);
+const htmlNaturalWidth = ref(0);
+const htmlScaledHeight = ref(0);
+let fitRaf: number | null = null;
+let containerResizeObserver: ResizeObserver | null = null;
+
+function resetHtmlFit() {
+  htmlScale.value = 1;
+  htmlNaturalWidth.value = 0;
+  htmlScaledHeight.value = 0;
+}
+
+function measureHtmlFit() {
+  if (!isHtmlBody.value) {
+    resetHtmlFit();
+    return;
+  }
+  const container = bodyContainerRef.value;
+  const prose = proseRef.value;
+  if (!container || !prose) return;
+  const styles = window.getComputedStyle(container);
+  const padX =
+    (parseFloat(styles.paddingLeft) || 0) +
+    (parseFloat(styles.paddingRight) || 0);
+  const availW = Math.floor(container.clientWidth - padX);
+  if (availW <= 0) {
+    resetHtmlFit();
+    return;
+  }
+  // Measure unscaled natural width in the same synchronous turn (before paint).
+  const prevWidth = prose.style.width;
+  const prevTransform = prose.style.transform;
+  const prevOrigin = prose.style.transformOrigin;
+  prose.style.width = "";
+  prose.style.transform = "";
+  prose.style.transformOrigin = "";
+  const naturalW = Math.ceil(prose.scrollWidth);
+  if (naturalW > availW + 2) {
+    const scale = Math.max(MIN_HTML_FIT_SCALE, availW / naturalW);
+    prose.style.width = `${naturalW}px`;
+    const naturalH = Math.ceil(prose.scrollHeight);
+    prose.style.width = prevWidth;
+    prose.style.transform = prevTransform;
+    prose.style.transformOrigin = prevOrigin;
+    htmlScale.value = scale;
+    htmlNaturalWidth.value = naturalW;
+    htmlScaledHeight.value = Math.ceil(naturalH * scale);
+  } else {
+    prose.style.width = prevWidth;
+    prose.style.transform = prevTransform;
+    prose.style.transformOrigin = prevOrigin;
+    resetHtmlFit();
+  }
+}
+
+function scheduleMeasureHtmlFit() {
+  if (fitRaf !== null) cancelAnimationFrame(fitRaf);
+  fitRaf = requestAnimationFrame(() => {
+    fitRaf = null;
+    measureHtmlFit();
+  });
+}
+
+const htmlSizerStyle = computed(() => {
+  if (htmlScale.value >= 1 || htmlNaturalWidth.value <= 0 || htmlScaledHeight.value <= 0) {
+    return undefined;
+  }
+  return {
+    width: `${Math.ceil(htmlNaturalWidth.value * htmlScale.value)}px`,
+    height: `${htmlScaledHeight.value}px`,
+    overflow: "hidden",
+  };
+});
+
+const htmlTransformStyle = computed(() => {
+  if (htmlScale.value >= 1 || htmlNaturalWidth.value <= 0) return undefined;
+  return {
+    width: `${htmlNaturalWidth.value}px`,
+    transform: `scale(${htmlScale.value})`,
+    transformOrigin: "top left",
+  };
+});
+
+function onProseMediaSettled(event: Event) {
+  if (!isHtmlBody.value) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.tagName === "IMG") scheduleMeasureHtmlFit();
+}
+
+watch(
+  bodyContainerRef,
+  (el) => {
+    containerResizeObserver?.disconnect();
+    containerResizeObserver = null;
+    if (el && typeof ResizeObserver !== "undefined") {
+      containerResizeObserver = new ResizeObserver(() => {
+        scheduleMeasureHtmlFit();
+      });
+      containerResizeObserver.observe(el);
+    }
+    if (el) scheduleMeasureHtmlFit();
+  },
+  { flush: "post" },
+);
+
+onMounted(() => {
+  if (typeof document !== "undefined" && document.fonts?.ready) {
+    void document.fonts.ready.then(() => {
+      if (isHtmlBody.value) scheduleMeasureHtmlFit();
+    });
+  }
+});
 
 /* Pixels that only reveal their size on load (no width/height attributes)
  * are removed after the render pass — the sheet never keeps them visible. */
@@ -280,7 +409,10 @@ function stripLoadedPixels() {
 }
 
 watch(bodyHtml, () => {
-  void nextTick(stripLoadedPixels);
+  void nextTick(() => {
+    stripLoadedPixels();
+    scheduleMeasureHtmlFit();
+  });
 });
 
 const sender = computed(() => parseAddress(mail.selectedDetail?.author ?? ""));
@@ -395,6 +527,8 @@ function retryDetail() {
 }
 
 onBeforeUnmount(() => {
+  if (fitRaf !== null) cancelAnimationFrame(fitRaf);
+  containerResizeObserver?.disconnect();
   revokeCidImages();
   closePreview();
 });
@@ -863,7 +997,7 @@ function fromMore(action: () => void) {
 
     <!-- the record sheet -->
     <article v-else-if="mail.selectedDetail" ref="sheetRef" class="record-sheet flex min-h-0 min-w-0 flex-1 flex-col">
-      <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
         <!-- toolbar (2026-12-10 part 3 + R0-12): grouped — reply |
              archive/delete/move | read/flag/tags | more — with the position
              counter + prev/next together on the right. Desktop/tablet only:
@@ -1034,7 +1168,7 @@ function fromMore(action: () => void) {
                 Cc me
               </span>
             </div>
-            <div class="mt-0.5 flex min-w-0 flex-nowrap items-center gap-x-2">
+            <div class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
               <span class="min-w-0 truncate text-[12.5px] text-base-content/65" :title="`${mail.selectedDetail.recipients}${mail.selectedDetail.ccList ? `, cc ${mail.selectedDetail.ccList}` : ''}`">
                 {{ recipientsLine }}
               </span>
@@ -1128,7 +1262,7 @@ function fromMore(action: () => void) {
               <IconGlyph :name="allSealsPass ? 'check' : 'alert'" :size="13" :class="allSealsPass ? 'text-success' : 'text-warning'" aria-hidden="true" />
               {{ allSealsPass ? "Authentication passed" : authFailed ? authFailedLine : "Authentication incomplete" }}
             </p>
-            <p v-for="seal in seals" :key="seal.label" class="agate pl-5 leading-snug">
+            <p v-for="seal in seals" :key="seal.label" class="agate break-words pl-5 leading-snug">
               <span class="font-semibold">{{ seal.label }}</span>
               {{ seal.verdict }} — {{ seal.detail }}
             </p>
@@ -1155,43 +1289,67 @@ function fromMore(action: () => void) {
 
         <hr class="my-5 border-base-300/70" />
 
-        <!-- Stage 2 + item 7: the remote-image consent card. Two offers:
-             load once for this record, or remember the sender's domain
-             (exact match; tracked pixels from whitelisted senders WILL
-             load — the copy says so). -->
+        <!-- Stage 2 + item 7: the remote-image consent card. Stacked cleanly on
+             phones (icon + text on top, wrapping actions below) and inline on
+             wider viewports so narrow screens never crush text into a tower. -->
         <div
           v-if="blockedImageCount > 0"
-          class="mb-3 flex flex-wrap items-center gap-2 rounded-field border border-warning/40 bg-warning/10 px-3 py-2 print:hidden"
+          class="mb-3 flex flex-col gap-2 rounded-field border border-warning/40 bg-warning/10 px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center print:hidden"
+          data-testid="remote-images-banner"
         >
-          <IconGlyph name="image-off" :size="15" class="flex-none text-warning" />
-          <span class="min-w-0 flex-1 text-[12.5px] text-base-content/80">
-            {{ blockedImageCount }} remote {{ blockedImageCount === 1 ? "image" : "images" }} blocked — senders can track opens.
-          </span>
-          <button class="btn btn-outline btn-xs flex-none" @click="allowImages">
-            Load images
-          </button>
-          <button
-            v-if="senderDomain"
-            class="btn btn-outline btn-xs flex-none"
-            :title="`Images from ${senderDomain} load without asking from now on — exact domain match, tracked pixels included.`"
-            data-testid="whitelist-sender"
-            @click="allowSenderDomain"
-          >
-            Always allow from {{ senderDomain }}
-          </button>
+          <div class="flex min-w-0 items-start gap-2.5 sm:min-w-[220px] sm:flex-1 sm:items-center">
+            <IconGlyph name="image-off" :size="15" class="mt-0.5 flex-none text-warning sm:mt-0" />
+            <span class="min-w-0 flex-1 text-[12.5px] leading-snug text-base-content/80">
+              {{ blockedImageCount }} remote {{ blockedImageCount === 1 ? "image" : "images" }} blocked — senders can track opens.
+            </span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 pl-6 sm:flex-none sm:pl-0">
+            <button type="button" class="btn btn-outline btn-xs h-7 min-h-7 flex-none" @click="allowImages">
+              Load images
+            </button>
+            <button
+              v-if="senderDomain"
+              type="button"
+              class="btn btn-outline btn-xs h-7 min-h-7 max-w-full flex-none"
+              :title="`Images from ${senderDomain} load without asking from now on — exact domain match, tracked pixels included.`"
+              data-testid="whitelist-sender"
+              @click="allowSenderDomain"
+            >
+              <span class="truncate">Always allow from {{ senderDomain }}</span>
+            </button>
+          </div>
         </div>
 
-        <!-- body -->
-        <div class="register-prose" :class="{ 'prose-wide': bodyHasTables }" v-html="bodyHtml" />
+        <!-- body: HTML emails render on an isolated light paper surface with
+             auto-fit viewport scaling (plus horizontal-scroll fallback for
+             extreme >2× tables); plain/markdown emails adapt natively to theme. -->
+        <div
+          ref="bodyContainerRef"
+          class="min-w-0 max-w-full overflow-x-auto"
+          :class="{ 'mail-html-surface': isHtmlBody }"
+          data-testid="mail-body-frame"
+        >
+          <div class="mail-body-sizer min-w-0" :style="htmlSizerStyle">
+            <div
+              ref="proseRef"
+              class="register-prose"
+              :class="{ 'prose-wide': bodyHasTables, 'mail-html-prose': isHtmlBody }"
+              :style="htmlTransformStyle"
+              @load.capture="onProseMediaSettled"
+              @error.capture="onProseMediaSettled"
+              v-html="bodyHtml"
+            />
+          </div>
+        </div>
 
         <p v-if="cidMissingVisible" class="agate mt-2 text-base-content/65" role="note">
           Some inline images could not be recovered from this copy of the message.
         </p>
 
-        <div v-if="mail.selectedDetail.bodyTruncated" class="mt-4 flex items-center gap-2 print:hidden">
-          <p class="agate">{{ mail.bodyError ?? "This message is truncated." }}</p>
+        <div v-if="mail.selectedDetail.bodyTruncated" class="mt-4 flex flex-wrap items-center gap-2 print:hidden">
+          <p class="agate min-w-0 flex-1">{{ mail.bodyError ?? "This message is truncated." }}</p>
           <button
-            class="btn btn-outline btn-xs"
+            class="btn btn-outline btn-xs flex-none"
             :disabled="mail.loadingMoreBody"
             @click="mail.loadMoreBody()"
           >
@@ -1289,7 +1447,7 @@ function fromMore(action: () => void) {
               <!-- WP 2.7: the read-only .ics invite card -->
               <div
                 v-if="(attachment.contentType ?? '').toLowerCase() === 'text/calendar' && icsSummaries.get(attachment.name)"
-                class="w-max min-w-[300px] max-w-full rounded-field border border-base-300 bg-base-200 px-3 py-2"
+                class="w-full max-w-full rounded-field border border-base-300 bg-base-200 px-3 py-2 sm:w-max sm:min-w-[300px]"
               >
                 <div class="flex items-center gap-2">
                   <IconGlyph name="calendar" :size="15" class="flex-none text-base-content/70" />
@@ -1423,7 +1581,7 @@ function fromMore(action: () => void) {
            reading now); prev/next live in the TopBar app bar. -->
       <div
         v-if="canCompose && !isDraftRecord"
-        class="flex flex-none items-center gap-1.5 border-t border-base-300 bg-base-100 px-[var(--inset)] pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-2 print:hidden md:hidden"
+        class="flex flex-none items-center gap-1.5 border-t border-base-300 bg-base-100 pb-[max(env(safe-area-inset-bottom),0.5rem)] pl-[max(var(--inset),env(safe-area-inset-left))] pr-[max(var(--inset),env(safe-area-inset-right))] pt-2 print:hidden md:hidden"
         data-testid="reader-phone-actions"
         aria-label="Message actions"
       >

@@ -52,6 +52,9 @@ export const useAgendaStore = defineStore("agenda", {
     tasks: [] as TaskInfo[],
     eventsTruncated: false,
     loading: false,
+    /** True while paging to a different week so stale/empty-looking days swap
+     *  immediately to the skeleton instead of flashing "Nothing scheduled." */
+    switching: false,
     loadSeq: 0,
     error: null as string | null,
     loadedAt: 0,
@@ -131,7 +134,7 @@ export const useAgendaStore = defineStore("agenda", {
   },
 
   actions: {
-    async load(force = false) {
+    async load(force = false, opts?: { switching?: boolean }) {
       const backend = getBackend();
       if (!backend.listCalendars) return;
       if (this.loading && !force) return;
@@ -141,6 +144,7 @@ export const useAgendaStore = defineStore("agenda", {
         return;
       const seq = (this.loadSeq = (this.loadSeq ?? 0) + 1);
       this.loading = true;
+      this.switching = Boolean(opts?.switching);
       this.error = null;
       try {
         const { start, end } = this.weekWindow;
@@ -165,7 +169,10 @@ export const useAgendaStore = defineStore("agenda", {
             ? cause.message
             : "The agenda could not be loaded.";
       } finally {
-        if (seq === this.loadSeq) this.loading = false;
+        if (seq === this.loadSeq) {
+          this.loading = false;
+          this.switching = false;
+        }
       }
     },
 
@@ -174,19 +181,25 @@ export const useAgendaStore = defineStore("agenda", {
 
     goPrevWeek(): Promise<void> {
       this.weekOffset -= 1;
-      return this.load(true);
+      this.events = [];
+      this.eventsTruncated = false;
+      return this.load(true, { switching: true });
     },
     goNextWeek(): Promise<void> {
       if (!this.canGoNext) return Promise.resolve();
       this.weekOffset += 1;
-      return this.load(true);
+      this.events = [];
+      this.eventsTruncated = false;
+      return this.load(true, { switching: true });
     },
     goToday(): Promise<void> {
       if (this.weekOffset === 0) {
-        return this.load(true); // Today also refreshes
+        return this.load(true); // Today also refreshes in place
       }
       this.weekOffset = 0;
-      return this.load(true);
+      this.events = [];
+      this.eventsTruncated = false;
+      return this.load(true, { switching: true });
     },
   },
 });

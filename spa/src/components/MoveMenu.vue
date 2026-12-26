@@ -29,8 +29,10 @@ const props = withDefaults(
     disabled?: boolean;
     /** Whether the `m` keyboard shortcut may open this instance (false for thread-row menus). */
     shortcutTarget?: boolean;
+    /** Horizontal dropdown alignment ("start" default, "end" inside right-anchored overflow menus). */
+    align?: "start" | "end";
   }>(),
-  { shortcutTarget: true },
+  { shortcutTarget: true, align: "start" },
 );
 
 const accounts = useAccountsStore();
@@ -146,7 +148,10 @@ watch(
     ref="root"
     v-dismiss
     class="dropdown"
-    :class="disabled || items.length === 0 ? 'pointer-events-none opacity-40' : ''"
+    :class="[
+      align === 'end' ? 'dropdown-end' : 'dropdown-start',
+      disabled || items.length === 0 ? 'pointer-events-none opacity-40' : '',
+    ]"
     @toggle="onToggle"
   >
     <!-- the batch bar passes a label: its summary carries the visible
@@ -162,7 +167,12 @@ watch(
       <span v-if="label" class="text-[12.5px] font-medium">Move</span>
     </summary>
 
-    <div class="dropdown-content z-30 mt-1 max-h-[400px] w-[288px] overflow-y-auto overscroll-contain rounded-field border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]" role="menu" aria-label="Move to folder">
+    <div
+      class="dropdown-content z-30 mt-1 max-h-[400px] w-[288px] max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-field border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]"
+      :class="align === 'end' ? 'right-0 left-auto' : ''"
+      role="menu"
+      aria-label="Move to folder"
+    >
       <p class="agate px-2 pb-1 pt-0.5">
         Move {{ items.length > 1 ? `${items.length} messages` : "message" }}{{
           mixedFolders

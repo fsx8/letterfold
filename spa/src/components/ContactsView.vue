@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import IconGlyph from "./IconGlyph.vue";
 import InitialAvatar from "./ui/InitialAvatar.vue";
 import { groupCount } from "../composables/format";
@@ -55,6 +55,13 @@ function clearSearch() {
  *  the honest note points at the search field for everything beyond it. ---- */
 
 const initialFilter = ref<string | null>(null);
+
+watch(
+  () => contacts.activeBook,
+  () => {
+    initialFilter.value = null;
+  },
+);
 
 /** Review #25: the index shows the WHOLE alphabet — absent letters muted
  *  (an index, not a scratch pad of the letters that happen to exist). */
@@ -274,8 +281,14 @@ function composeTo() {
         class="min-h-0 flex-1 overflow-y-auto overscroll-contain md:w-[320px] md:flex-none lg:w-[380px]"
         :class="contacts.selectedId ? 'max-md:hidden' : ''"
       >
-        <!-- loading skeleton (delayed: earned only past the 300 ms window) -->
-        <div v-if="listPending && contacts.contacts.length === 0" class="space-y-2.5 px-3 py-3" aria-hidden="true" data-testid="contacts-skeleton">
+        <!-- loading skeleton: immediate when switching address books/queries,
+             delayed 300 ms on cold boot -->
+        <div
+          v-if="(contacts.switching && contacts.loading) || (listPending && contacts.contacts.length === 0)"
+          class="space-y-2.5 px-3 py-3"
+          aria-hidden="true"
+          data-testid="contacts-skeleton"
+        >
           <div v-for="i in 8" :key="i" class="flex items-center gap-3 px-1.5 py-1.5">
             <div class="skeleton h-[34px] w-[34px] flex-none rounded-full" />
             <div class="space-y-1.5" :style="{ width: `${40 + ((i * 11) % 35)}%` }">

@@ -7,7 +7,7 @@ import { purgeMessageCache } from "../api/body-cache";
 import type { Account } from "../api/types";
 import type { ProviderId } from "../composables/providerIcon";
 import { normalizeWhitelistDomain } from "../composables/senderDomain";
-import { resolveThemeId, themeEntry } from "../theming";
+import { resolveThemeId, syncThemeColor, themeEntry } from "../theming";
 
 /**
  * User preferences (Round 2): theme, account-label mode, list density —
@@ -485,19 +485,12 @@ export const useSettingsStore = defineStore("settings", {
       } else {
         document.documentElement.style.removeProperty("--register-prose-size");
       }
+      // Immediate sync eliminates status-bar flash; rAF follow-up reads the
+      // live computed canvas color for any of the 37 themes once painted.
+      syncThemeColor(this.resolvedThemeId);
       requestAnimationFrame(() => {
         try {
-          const styles = getComputedStyle(document.documentElement);
-          const ground =
-            styles.getPropertyValue("--color-canvas").trim() ||
-            styles.getPropertyValue("--color-base-200").trim();
-          if (ground) {
-            for (const meta of document.querySelectorAll(
-              'meta[name="theme-color"]',
-            )) {
-              meta.setAttribute("content", ground);
-            }
-          }
+          syncThemeColor(this.resolvedThemeId);
         } catch {
           /* cosmetic only */
         }

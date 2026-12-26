@@ -110,7 +110,9 @@ export default defineConfig({
         start_url: "/",
         scope: "/",
         display: "standalone",
+        display_override: ["standalone", "minimal-ui"],
         orientation: "any",
+        categories: ["productivity", "communication"],
         background_color: "#f4f4f5",
         theme_color: "#f4f4f5",
         icons: [
@@ -127,6 +129,44 @@ export default defineConfig({
             sizes: "512x512",
             type: "image/png",
             purpose: "maskable",
+          },
+        ],
+        shortcuts: [
+          {
+            name: "Compose message",
+            short_name: "Compose",
+            description: "Start a new draft",
+            url: "/?action=compose",
+            icons: [
+              { src: "pwa-192.png", sizes: "192x192", type: "image/png" },
+            ],
+          },
+          {
+            name: "Unread mail",
+            short_name: "Unread",
+            description: "Jump straight to unread messages",
+            url: "/?filter=unread",
+            icons: [
+              { src: "pwa-192.png", sizes: "192x192", type: "image/png" },
+            ],
+          },
+          {
+            name: "Agenda",
+            short_name: "Agenda",
+            description: "View your week",
+            url: "/agenda",
+            icons: [
+              { src: "pwa-192.png", sizes: "192x192", type: "image/png" },
+            ],
+          },
+          {
+            name: "Contacts",
+            short_name: "Contacts",
+            description: "Browse address books",
+            url: "/contacts",
+            icons: [
+              { src: "pwa-192.png", sizes: "192x192", type: "image/png" },
+            ],
           },
         ],
       },

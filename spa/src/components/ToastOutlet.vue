@@ -41,7 +41,7 @@ watch(
 
 <template>
   <div
-    class="toast toast-end toast-bottom z-[70] mb-16 md:mb-4"
+    class="toast toast-end toast-bottom z-[70] mb-[calc(env(safe-area-inset-bottom)+4rem)] mr-[env(safe-area-inset-right)] md:mb-[calc(env(safe-area-inset-bottom)+1rem)]"
     aria-live="polite"
     @pointerenter="hovering = true"
     @pointerleave="hovering = false"

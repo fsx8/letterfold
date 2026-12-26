@@ -25,13 +25,95 @@ export const SWIPE_ENGAGE_PX = 8;
 export const SWIPE_COMMIT_PX = 96;
 /** |dx| must beat 1.2×|dy| or the vertical scroll wins. */
 export const SWIPE_DOMINANCE = 1.2;
-/** The visual travel clamp — the row content never slides further. */
-export const SWIPE_TRAVEL_PX = 48;
-/** Stationary hold duration before a mobile long-press opens the action sheet. */
+/** The visual travel clamp — slides cleanly past the 96px commit threshold so
+ *  the opaque foreground row uncovers the full action icon + label behind it. */
+export const SWIPE_TRAVEL_PX = 108;
+/** Stationary hold duration before a mobile long-press enters selection mode. */
 export const LONG_PRESS_MS = 550;
 /** After the message list scrolls, a touch landing within this window is
  *  braking a momentum fling rather than starting an intentional long-press. */
 export const SCROLL_BRAKE_MS = 250;
+
+/** Each outer edge margin excluded from row quick-action swipes (12.5% per
+ *  side → center 75% of the viewport width). Preserves the left edge for the
+ *  sidebar drawer gesture and the right edge for OS back-swipe gestures. */
+export const ROW_SWIPE_EDGE_RATIO = 0.125;
+/** Minimum left-edge capture width (px) for the sidebar drawer swipe-open. */
+export const DRAWER_EDGE_MIN_PX = 32;
+/** Width of the mobile/tablet rail drawer (w-72 = 18rem = 288px). */
+export const DRAWER_WIDTH_PX = 288;
+/** Horizontal drag distance (px) required to commit opening the rail drawer. */
+export const DRAWER_OPEN_COMMIT_PX = 64;
+/** Horizontal drag distance (px) required to commit closing the rail drawer. */
+export const DRAWER_CLOSE_COMMIT_PX = 56;
+
+/** Row quick-action swipes only engage when touchstart lands inside the
+ *  center 75% of the viewport width. */
+export function isInRowSwipeZone(
+  clientX: number,
+  viewportWidth: number,
+): boolean {
+  if (viewportWidth <= 0) return true;
+  const edge = viewportWidth * ROW_SWIPE_EDGE_RATIO;
+  return clientX >= edge && clientX <= viewportWidth - edge;
+}
+
+/** Left-edge capture zone width for opening the sidebar drawer. */
+export function drawerEdgeZonePx(viewportWidth: number): number {
+  if (viewportWidth <= 0) return DRAWER_EDGE_MIN_PX;
+  return Math.max(DRAWER_EDGE_MIN_PX, viewportWidth * ROW_SWIPE_EDGE_RATIO);
+}
+
+/** True when touchstart is inside the left viewport edge zone that owns the
+ *  sidebar drawer swipe-open gesture. */
+export function isInDrawerEdgeZone(
+  clientX: number,
+  viewportWidth: number,
+): boolean {
+  if (viewportWidth <= 0) return false;
+  return clientX >= 0 && clientX <= drawerEdgeZonePx(viewportWidth);
+}
+
+/** State machine for dragging the mobile/tablet sidebar drawer open or closed. */
+export interface DrawerSwipeState {
+  mode: "open" | "close";
+  engaged: boolean;
+  abandoned: boolean;
+  /** Signed horizontal travel in px (clamped to [0, width] on open, [-width, 0] on close). */
+  dx: number;
+}
+
+export function initialDrawerSwipe(mode: "open" | "close"): DrawerSwipeState {
+  return { mode, engaged: false, abandoned: false, dx: 0 };
+}
+
+export function drawerSwipeMove(
+  state: DrawerSwipeState,
+  dx: number,
+  dy: number,
+  drawerWidth: number = DRAWER_WIDTH_PX,
+): DrawerSwipeState {
+  if (state.abandoned) return state;
+  const clamp = (value: number) =>
+    state.mode === "open"
+      ? Math.max(0, Math.min(drawerWidth, value))
+      : Math.max(-drawerWidth, Math.min(0, value));
+  if (state.engaged) return { ...state, dx: clamp(dx) };
+  const absX = Math.abs(dx);
+  const absY = Math.abs(dy);
+  if (absX < SWIPE_ENGAGE_PX && absY < SWIPE_ENGAGE_PX) return state;
+  const rightDirection = state.mode === "open" ? dx > 0 : dx < 0;
+  return rightDirection && absX > SWIPE_DOMINANCE * absY
+    ? { ...state, engaged: true, dx: clamp(dx) }
+    : { ...state, abandoned: true };
+}
+
+export function drawerSwipeShouldCommit(state: DrawerSwipeState): boolean {
+  if (!state.engaged) return false;
+  return state.mode === "open"
+    ? state.dx >= DRAWER_OPEN_COMMIT_PX
+    : Math.abs(state.dx) >= DRAWER_CLOSE_COMMIT_PX;
+}
 
 export const INITIAL_SWIPE: SwipeTrackerState = {
   engaged: false,

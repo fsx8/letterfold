@@ -48,6 +48,9 @@ const trap = createFocusTrap();
 const menuRef = ref<HTMLElement | null>(null);
 /** The Move… panel swaps the menu content for a compact folder list. */
 const moveOpen = ref(false);
+/** Guard against the trailing synthetic click fired when lifting a finger
+ *  after a touch long-press opens the bottom sheet. */
+let ignoreBackdropUntil = 0;
 
 const summary = computed(() => props.target?.summary ?? null);
 const senderEmail = computed(() => parseAddress(summary.value?.author ?? "").email);
@@ -79,6 +82,7 @@ watch(
       trap.release();
       return;
     }
+    if (target.phone) ignoreBackdropUntil = Date.now() + 450;
     await nextTick();
     if (menuRef.value) {
       // On touch bottom sheets, focus the sheet container so Android/iOS does
@@ -91,6 +95,11 @@ watch(
     }
   },
 );
+
+function onBackdropClick() {
+  if (Date.now() < ignoreBackdropUntil) return;
+  emit("close");
+}
 
 function run(action: () => void) {
   action();
@@ -168,7 +177,7 @@ function onMenuKeydown(event: KeyboardEvent) {
       v-if="target"
       class="fixed inset-0 z-50 print:hidden"
       :class="isPhoneSheet ? 'bg-[rgba(8,14,22,0.45)]' : ''"
-      @click.self="emit('close')"
+      @click.self="onBackdropClick"
       @contextmenu.prevent="emit('close')"
     >
       <!-- desktop: menu at the pointer · phone: full-width bottom action sheet -->

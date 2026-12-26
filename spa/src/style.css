@@ -215,6 +215,12 @@
    * brand blues in the wing itself stay; nothing else on dark may tint) */
   --mark-navy: #e8e8ea;
   --mark-sky: #3a3d42;
+  /* dark themes wrap HTML email bodies in a clean light paper sheet so
+   * sender-authored dark ink, logos and banners keep full contrast */
+  --mail-html-pad-x: 0.75rem;
+  --mail-html-pad-y: 0.875rem;
+  --mail-html-border: color-mix(in oklab, #ffffff 14%, transparent);
+  --mail-html-radius: var(--radius-box);
 }
 
 /* Letterfold Night's own ground: flat graphite canvas + barely-there panel
@@ -237,11 +243,15 @@
 
 html {
   height: 100%;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
   height: 100%;
   margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
   background-color: var(--color-canvas);
   color: var(--color-base-content);
   font-family: var(--font-sans);
@@ -250,6 +260,48 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Native-app touch chrome discipline: remove 300ms double-tap delay on
+ * interactive chrome and prevent accidental text selection on nav, headers,
+ * toolbars, buttons and tabs while keeping email content & inputs selectable. */
+button,
+a,
+summary,
+[role="button"],
+[role="tab"],
+[role="menuitem"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+header,
+nav,
+aside,
+[data-testid="register-head"],
+.btn,
+[role="tab"],
+[role="menuitem"] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"],
+.record-sheet,
+.register-prose,
+.thread-prose {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+.overflow-y-auto,
+[data-testid="register-scroll"] {
+  -webkit-overflow-scrolling: touch;
 }
 
 #app {
@@ -467,16 +519,68 @@ input[type="search"]::-webkit-search-cancel-button {
 /* phone (<768): one pane at a time, bottom nav owns the rest. The panels
  * break apart full-bleed — the frame is a desktop/tablet grammar. The rail
  * (aside) is exempt: below lg it is either hidden or the fixed drawer,
- * which keeps its floating-panel look over the scrim. */
+ * which keeps its floating-panel look over the scrim.
+ * Mail list + reader stack in cell 1/1 so opening/closing a message slides
+ * cleanly on GPU-composited translate3d while keeping list scroll intact. */
 @media (max-width: 767px) {
   .app-shell {
     grid-template-columns: minmax(0, 1fr);
+    position: relative;
+    overflow: hidden;
   }
   .app-shell > :not(aside) {
     border-radius: 0;
     border-left: none;
     border-right: none;
     box-shadow: none;
+  }
+  .phone-mail-shell > .phone-list-pane {
+    grid-column: 1;
+    grid-row: 1;
+    z-index: 1;
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    transition:
+      transform 240ms var(--ease-product),
+      opacity 240ms var(--ease-product);
+    will-change: transform;
+  }
+  .phone-mail-shell > .phone-list-pane.is-under-reader {
+    transform: translate3d(-16%, 0, 0);
+    opacity: 0.72;
+    pointer-events: none;
+  }
+  .phone-mail-shell > .phone-reader-pane {
+    grid-column: 1;
+    grid-row: 1;
+    z-index: 10;
+    transform: translate3d(0, 0, 0);
+    visibility: visible;
+    transition:
+      transform 240ms var(--ease-product),
+      visibility 0s linear 0s;
+    will-change: transform;
+  }
+  .phone-mail-shell > .phone-reader-pane.is-reader-open {
+    box-shadow: -8px 0 24px var(--sheet-shadow);
+  }
+  .phone-mail-shell > .phone-reader-pane.is-reader-closed {
+    transform: translate3d(100%, 0, 0);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      transform 240ms var(--ease-product),
+      visibility 0s linear 240ms;
+  }
+}
+
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .phone-mail-shell > .phone-list-pane,
+  .phone-mail-shell > .phone-list-pane.is-under-reader,
+  .phone-mail-shell > .phone-reader-pane,
+  .phone-mail-shell > .phone-reader-pane.is-reader-closed {
+    transform: none;
+    will-change: auto;
   }
 }
 
@@ -521,6 +625,7 @@ input[type="search"]::-webkit-search-cancel-button {
   ); /* WP 2.23: reader scale pref; only prose scales */
   line-height: 1.65;
   color: var(--color-base-content);
+  overflow-wrap: break-word;
   /* review #12: in Golos Text `ch` is the width of "0", so a bare 68ch
    * renders ~80-character lines (measured 653 px ≈ 42 em). The 34 em arm
    * is the honest measure — ~64–68 characters. */
@@ -531,8 +636,65 @@ input[type="search"]::-webkit-search-cancel-button {
  * the classic newsletter/notification design — escapes the prose
  * measure: nested email tables crush at 68ch. Text mails keep the
  * reading width; the record sheet bounds the wider render. */
-.register-prose.prose-wide {
+.register-prose.prose-wide,
+.register-prose.mail-html-prose {
   max-width: none;
+}
+
+/* HTML email paper surface (modern webmail dark-mode contract): sender-
+ * authored HTML assumes a white canvas (dark text, transparent dark logos,
+ * marketing banners). On dark themes HTML bodies sit on a crisp light
+ * paper sheet; on light themes they blend seamlessly with the light sheet.
+ * Plain-text and markdown emails never use this class and adapt natively
+ * to the active theme. */
+.mail-html-surface {
+  background-color: #ffffff;
+  color: #1a1a1a;
+  color-scheme: light;
+  border: 1px solid var(--mail-html-border, transparent);
+  border-radius: var(--mail-html-radius, 0);
+  padding: var(--mail-html-pad-y, 0) var(--mail-html-pad-x, 0);
+}
+
+@media (max-width: 767px) {
+  /* Give wide newsletters maximum horizontal room on phones (full-bleed
+   * paper surface inside the reader padding). */
+  .mail-html-surface {
+    margin-inline: calc(-1 * var(--inset));
+    border-left: none;
+    border-right: none;
+    border-radius: 0;
+    padding-inline: 0.75rem;
+  }
+}
+
+.mail-html-surface .register-prose {
+  color: #1a1a1a;
+}
+
+.mail-html-surface .register-prose a {
+  color: #0a6ce0;
+}
+
+.mail-html-surface .register-prose blockquote {
+  border-left-color: #d4d4d8;
+  color: #4a4d55;
+}
+
+.mail-html-surface .register-prose code,
+.mail-html-surface .register-prose pre {
+  background: #f4f4f5;
+  border-color: #e4e4e7;
+  color: #1a1a1a;
+}
+
+.mail-html-surface .register-prose hr {
+  border-top-color: #e4e4e7;
+}
+
+.mail-html-surface .register-prose img[data-cid-missing],
+.mail-html-surface .register-prose img[data-cid-loading] {
+  border-color: #d4d4d8;
 }
 
 .register-prose > *:first-child {
@@ -642,20 +804,24 @@ input[type="search"]::-webkit-search-cancel-button {
   line-height: 1.55;
 }
 
-.register-prose table {
+/* Markdown / plain-text data tables keep register styling. Email layout
+ * tables (.prose-wide / .mail-html-prose) stay untouched so author CSS
+ * never overrides HTML presentational attributes (cellpadding, align,
+ * border, bgcolor) or inflates nested newsletter tables. */
+.register-prose:not(.prose-wide):not(.mail-html-prose) table {
   border-collapse: collapse;
   margin: 0 0 1em;
   font-variant-numeric: tabular-nums;
 }
 
-.register-prose th,
-.register-prose td {
+.register-prose:not(.prose-wide):not(.mail-html-prose) th,
+.register-prose:not(.prose-wide):not(.mail-html-prose) td {
   border: 1px solid var(--color-base-300);
   padding: 0.35em 0.7em;
   text-align: left;
 }
 
-.register-prose th {
+.register-prose:not(.prose-wide):not(.mail-html-prose) th {
   background: var(--color-base-200);
   font-weight: 600;
 }
@@ -669,6 +835,9 @@ input[type="search"]::-webkit-search-cancel-button {
 .register-prose img {
   max-width: 100%;
   height: auto;
+}
+
+.register-prose:not(.prose-wide):not(.mail-html-prose) img {
   border: 1px solid var(--color-base-300);
   border-radius: 3px;
 }
@@ -701,29 +870,10 @@ input[type="search"]::-webkit-search-cancel-button {
   animation: skeleton-pulse 1.4s ease-in-out infinite;
 }
 
-/* Item 8: in table-mail scope the register's decorative image frame
- * steps aside — the mail's own design styles its images (the frame
- * otherwise draws boxes around every icon of the sender's layout). */
-.register-prose.prose-wide img {
-  border: none;
-  border-radius: 0;
-}
-
-/* …and so does the register's data-table dressing: email layout tables
- * carry their own inline styling; drawing the register's borders and
- * header background over them paints grid lines into the sender's
- * design. Text-mail tables keep the register styling. */
-.register-prose.prose-wide table {
-  margin: 0;
-}
-
-.register-prose.prose-wide th,
-.register-prose.prose-wide td {
-  border: none;
-}
-
-.register-prose.prose-wide th {
-  background: none;
+/* Email layout tables carry their own inline styling and HTML attributes. */
+.register-prose.prose-wide table,
+.register-prose.mail-html-prose table {
+  border-collapse: collapse;
 }
 
 /* the boot arrival stagger: visible rows rise in with a 20ms-per-row
@@ -747,6 +897,7 @@ input[type="search"]::-webkit-search-cancel-button {
   font-size: 14px;
   line-height: 1.6;
   color: var(--color-base-content);
+  overflow-wrap: break-word;
   max-width: min(68ch, 34em);
 }
 
@@ -918,6 +1069,30 @@ input[type="search"]::-webkit-search-cancel-button {
   .modal-box {
     border-radius: var(--panel-radius);
   }
+
+  /* Touch-only native ergonomics (phones & coarse-pointer tablets; desktop
+   * stays completely untouched):
+   * 1) Prevent iOS Safari viewport auto-zoom on <16px form inputs while
+   *    keeping the search operator highlight backdrop pixel-aligned.
+   * 2) Crisp active press feedback on buttons so taps feel physical. */
+  @media (hover: none) and (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    select,
+    .compose-editor .tiptap,
+    .search-pill .search-backdrop {
+      font-size: 16px;
+    }
+    .btn:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 /* tags: quiet solid chips (round 2, finding 6d) — daisyUI's badge-dash
@@ -959,6 +1134,7 @@ input[type="search"]::-webkit-search-cancel-button {
    * and long-pressing on touch devices feel crisp and never select text. */
   touch-action: pan-y;
   -webkit-touch-callout: none;
+  -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -1057,6 +1233,13 @@ input[type="search"]::-webkit-search-cancel-button {
     margin: 16mm 14mm;
   }
 
+  html,
+  body,
+  #app {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
   /* chrome away: masthead, rail, register list, phone nav, toasts, overlays */
   header,
   aside,
@@ -1077,6 +1260,8 @@ input[type="search"]::-webkit-search-cancel-button {
    * not the inner article's */
   section[aria-label="Message reader"] {
     display: block !important;
+    visibility: visible !important;
+    transform: none !important;
     min-height: 0;
     max-height: none;
     overflow: visible !important;
@@ -1109,8 +1294,24 @@ input[type="search"]::-webkit-search-cancel-button {
     display: none !important;
   }
 
+  .mail-html-surface {
+    background: #fff;
+    border: none;
+    border-radius: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .mail-body-sizer {
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
   .register-prose {
     max-width: none;
+    width: auto !important;
+    transform: none !important;
     font-size: 11.5pt;
     line-height: 1.5;
     color: #111;

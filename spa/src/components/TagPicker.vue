@@ -15,12 +15,17 @@ import { useMailStore } from "../stores/mail";
  * round-trip (optimistic, rollback via the store). Tags never ride a move.
  */
 
-const props = defineProps<{
-  /** The entries being tagged. */
-  items: MessageRef[];
-  disabled?: boolean;
-  compact?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    /** The entries being tagged. */
+    items: MessageRef[];
+    disabled?: boolean;
+    compact?: boolean;
+    /** Horizontal dropdown alignment ("end" for right-side toolbars, "start" for left-side batch bars). */
+    align?: "start" | "end";
+  }>(),
+  { align: "end" },
+);
 
 const mail = useMailStore();
 const root = ref<HTMLDetailsElement | null>(null);
@@ -65,8 +70,11 @@ function close() {
   <details
     ref="root"
     v-dismiss
-    class="dropdown dropdown-end"
-    :class="disabled || items.length === 0 ? 'pointer-events-none opacity-40' : ''"
+    class="dropdown"
+    :class="[
+      align === 'end' ? 'dropdown-end' : 'dropdown-start',
+      disabled || items.length === 0 ? 'pointer-events-none opacity-40' : '',
+    ]"
   >
     <summary
       class="btn btn-ghost btn-sm text-base-content/80"
@@ -80,7 +88,8 @@ function close() {
     </summary>
 
     <div
-      class="dropdown-content right-0 left-auto z-30 mt-1 w-56 rounded-field border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]"
+      class="dropdown-content z-30 mt-1 w-56 max-w-[calc(100vw-2rem)] rounded-field border border-base-300 bg-base-100 p-1.5 shadow-[0_8px_28px_var(--sheet-shadow)]"
+      :class="align === 'end' ? 'right-0 left-auto' : 'left-0 right-auto'"
       role="menu"
       aria-label="Tags"
     >

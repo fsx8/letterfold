@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { defineAsyncComponent, onBeforeUnmount, onMounted } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { getBackend } from "./api";
 import AgendaView from "./components/AgendaView.vue";
 import ContactsView from "./components/ContactsView.vue";
@@ -18,6 +18,14 @@ import ShortcutsHelp from "./components/ShortcutsHelp.vue";
 import SidebarPane from "./components/SidebarPane.vue";
 import ToastOutlet from "./components/ToastOutlet.vue";
 import TopBar from "./components/TopBar.vue";
+import {
+  DRAWER_WIDTH_PX,
+  drawerSwipeMove,
+  drawerSwipeShouldCommit,
+  initialDrawerSwipe,
+  isInDrawerEdgeZone,
+  type DrawerSwipeState,
+} from "./composables/swipe";
 import { useAppBadge } from "./composables/useAppBadge";
 import { useDelayedFlag } from "./composables/pending";
 import { loadBootSnapshot, persistBootSnapshot } from "./stores/boot";
@@ -45,6 +53,119 @@ useAppBadge();
 // that appears only when a register refresh genuinely outruns the
 // fast-answer window (the same 300 ms discipline as the skeletons).
 const routePending = useDelayedFlag(() => mail.listLoading);
+
+/* ---- Android/mobile hardware Back button integration for overlays ----
+ * Keeps transient overlays (drawer, selection mode, composer, command
+ * palette, shortcuts help) on the history back-stack so hardware/gesture
+ * Back pops the topmost layer instead of exiting the PWA. */
+watch(
+  () => ui.railDrawerOpen,
+  (open) => {
+    if (open) ui.pushOverlay("drawer");
+    else ui.dismissOverlay("drawer");
+  },
+);
+watch(
+  () => mail.selectMode,
+  (open) => {
+    if (open) ui.pushOverlay("select");
+    else ui.dismissOverlay("select");
+  },
+);
+watch(
+  () => compose.open && !compose.minimized,
+  (open) => {
+    if (open) ui.pushOverlay("composer");
+    else ui.dismissOverlay("composer");
+  },
+);
+watch(
+  () => ui.paletteOpen,
+  (open) => {
+    if (open) ui.pushOverlay("palette");
+    else ui.dismissOverlay("palette");
+  },
+);
+watch(
+  () => ui.shortcutsOpen,
+  (open) => {
+    if (open) ui.pushOverlay("shortcuts");
+    else ui.dismissOverlay("shortcuts");
+  },
+);
+
+/* ---- Mobile/tablet edge-swipe sidebar drawer (< lg) ----
+ * Left-edge swipe right opens the rail drawer; swiping left on the open
+ * drawer or its scrim closes it. Desktop (>= 1024px) never uses the drawer. */
+const drawerSwipe = ref<DrawerSwipeState | null>(null);
+let drawerTouchStart: { x: number; y: number } | null = null;
+
+function isDrawerBreakpoint(): boolean {
+  return typeof window !== "undefined" && !window.matchMedia("(min-width: 1024px)").matches;
+}
+
+function onDrawerTouchStart(event: TouchEvent) {
+  drawerSwipe.value = null;
+  drawerTouchStart = null;
+  if (!isDrawerBreakpoint() || event.touches.length !== 1) return;
+  if ((compose.open && !compose.minimized) || ui.paletteOpen || ui.shortcutsOpen) return;
+  const touch = event.touches[0]!;
+  if (ui.railDrawerOpen) {
+    drawerTouchStart = { x: touch.clientX, y: touch.clientY };
+    drawerSwipe.value = initialDrawerSwipe("close");
+    return;
+  }
+  // Do not hijack left-edge swipes inside the phone reader view or modal dialogs.
+  if (ui.isPhone && ui.phoneView === "reader" && ui.activeView === "mail") return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('[role="dialog"], [role="alertdialog"]')) return;
+  if (!isInDrawerEdgeZone(touch.clientX, window.innerWidth)) return;
+  drawerTouchStart = { x: touch.clientX, y: touch.clientY };
+  drawerSwipe.value = initialDrawerSwipe("open");
+}
+
+function onDrawerTouchMove(event: TouchEvent) {
+  if (!drawerSwipe.value || !drawerTouchStart || event.touches.length !== 1) return;
+  const touch = event.touches[0]!;
+  const dx = touch.clientX - drawerTouchStart.x;
+  const dy = touch.clientY - drawerTouchStart.y;
+  drawerSwipe.value = drawerSwipeMove(drawerSwipe.value, dx, dy, DRAWER_WIDTH_PX);
+}
+
+function finishDrawerTouch(committed: boolean) {
+  const state = drawerSwipe.value;
+  drawerSwipe.value = null;
+  drawerTouchStart = null;
+  if (!state || !committed || !drawerSwipeShouldCommit(state)) return;
+  if (state.mode === "open") ui.openRailDrawer();
+  else ui.closeRailDrawer();
+}
+
+function onDrawerTouchEnd() {
+  finishDrawerTouch(true);
+}
+
+function onDrawerTouchCancel() {
+  finishDrawerTouch(false);
+}
+
+const drawerDragging = computed(() => Boolean(drawerSwipe.value?.engaged));
+const drawerVisible = computed(() => ui.railDrawerOpen || drawerDragging.value);
+const drawerAsideStyle = computed(() => {
+  const state = drawerSwipe.value;
+  if (!state?.engaged) return undefined;
+  const tx = state.mode === "open" ? state.dx - DRAWER_WIDTH_PX : state.dx;
+  return { transform: `translateX(${tx}px)`, transition: "none" };
+});
+const drawerScrimStyle = computed(() => {
+  const state = drawerSwipe.value;
+  if (!state?.engaged) return undefined;
+  const progress =
+    state.mode === "open"
+      ? state.dx / DRAWER_WIDTH_PX
+      : 1 + state.dx / DRAWER_WIDTH_PX;
+  return { opacity: String(Math.max(0, Math.min(1, progress))), transition: "none" };
+});
 
 let unsubscribe: (() => void) | null = null;
 /** WP 2.12: the connection-stream subscription (unsubscribed on unmount). */
@@ -347,6 +468,10 @@ function onKeydown(event: KeyboardEvent) {
 
 onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
+  window.addEventListener("touchstart", onDrawerTouchStart, { passive: true });
+  window.addEventListener("touchmove", onDrawerTouchMove, { passive: true });
+  window.addEventListener("touchend", onDrawerTouchEnd, { passive: true });
+  window.addEventListener("touchcancel", onDrawerTouchCancel, { passive: true });
   const backend = getBackend();
   unsubscribe = backend.onMailEvent((event) => mail.onMailEvent(event));
   // WP 2.12: the honest connection state feeds the banner (real backend
@@ -411,6 +536,10 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
+  window.removeEventListener("touchstart", onDrawerTouchStart);
+  window.removeEventListener("touchmove", onDrawerTouchMove);
+  window.removeEventListener("touchend", onDrawerTouchEnd);
+  window.removeEventListener("touchcancel", onDrawerTouchCancel);
   disarmChord();
   unsubscribe?.();
   unsubscribeConnection?.();
@@ -430,50 +559,62 @@ onBeforeUnmount(() => {
 
   <div
     class="app-shell gap-[var(--shell-gap)] px-[var(--shell-gap)] pb-[var(--shell-gap)] pt-1 max-md:gap-0 max-md:p-0"
+    :class="ui.activeView === 'mail' ? 'phone-mail-shell' : ''"
     :data-rail-collapsed="settings.railCollapsed ? 'true' : undefined"
     :style="settings.listWidth ? { '--list-width': `${settings.listWidth}px` } : undefined"
   >
     <!-- Register rail: persistent pane on desktop, drawer below 1024px.
          Second edition: every pane is an elevated panel on the canvas. -->
     <aside
-      class="letterfold-panel flex min-h-0 flex-col overflow-hidden"
+      class="letterfold-panel flex min-h-0 flex-col overflow-hidden max-lg:pt-[env(safe-area-inset-top)] max-lg:pb-[env(safe-area-inset-bottom)] max-lg:pl-[env(safe-area-inset-left)] max-lg:transition-transform max-lg:duration-[220ms] max-lg:[transition-timing-function:var(--ease-product)]"
       :class="
-        ui.railDrawerOpen
+        drawerVisible
           ? 'max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:w-72 max-lg:shadow-[0_0_28px_var(--sheet-shadow)] max-lg:rounded-r-2xl'
           : settings.railCollapsed
             ? 'hidden'
             : 'max-lg:hidden lg:flex'
       "
+      :style="drawerAsideStyle"
       aria-label="Accounts and folders"
     >
       <SidebarPane />
     </aside>
 
     <div
-      v-if="ui.railDrawerOpen"
-      class="fixed inset-0 z-30 bg-[rgba(8,14,22,0.42)] lg:hidden"
+      v-if="drawerVisible"
+      class="fixed inset-0 z-30 bg-[rgba(8,14,22,0.42)] transition-opacity duration-[220ms] lg:hidden"
+      :style="drawerScrimStyle"
       aria-hidden="true"
       @click="ui.closeRailDrawer()"
     />
 
-    <!-- mail register: list + reader, each its own panel -->
+    <!-- mail register: list + reader, each its own panel. On phones (< md)
+         the two panes stack in one cell so opening/closing a message slides
+         smoothly on translate3d while keeping the list's scroll intact. -->
     <template v-if="ui.activeView === 'mail'">
-      <MessageListPane :class="ui.phoneView === 'reader' ? 'max-md:hidden' : 'flex'" class="letterfold-panel flex min-h-0 flex-col overflow-hidden" />
+      <MessageListPane
+        class="letterfold-panel phone-list-pane flex min-h-0 flex-col overflow-hidden"
+        :class="ui.phoneView === 'reader' ? 'is-under-reader' : ''"
+        :aria-hidden="ui.isPhone && ui.phoneView === 'reader' ? 'true' : undefined"
+        :inert="ui.isPhone && ui.phoneView === 'reader'"
+      />
 
       <ReaderPane
-        class="letterfold-panel min-h-0 flex-col overflow-hidden"
-        :class="ui.phoneView === 'reader' ? 'flex' : 'hidden md:flex'"
+        class="letterfold-panel phone-reader-pane flex min-h-0 flex-col overflow-hidden"
+        :class="ui.phoneView === 'reader' ? 'is-reader-open' : 'is-reader-closed'"
+        :aria-hidden="ui.isPhone && ui.phoneView !== 'reader' ? 'true' : undefined"
+        :inert="ui.isPhone && ui.phoneView !== 'reader'"
       />
     </template>
 
     <!-- contacts register: search + cards (spans list + reader columns on md+) -->
-    <ContactsView v-else-if="ui.activeView === 'contacts'" class="letterfold-panel min-h-0 flex-col overflow-hidden md:col-span-2" />
+    <ContactsView v-else-if="ui.activeView === 'contacts'" class="letterfold-panel arrive-step min-h-0 flex-col overflow-hidden md:col-span-2" />
 
     <!-- the week on one page -->
-    <AgendaView v-else-if="ui.activeView === 'agenda'" class="letterfold-panel min-h-0 flex-col overflow-hidden md:col-span-2" />
+    <AgendaView v-else-if="ui.activeView === 'agenda'" class="letterfold-panel arrive-step min-h-0 flex-col overflow-hidden md:col-span-2" />
 
     <!-- preferences (routed: /settings) -->
-    <SettingsView v-else class="letterfold-panel min-h-0 flex-col overflow-hidden md:col-span-2" />
+    <SettingsView v-else class="letterfold-panel arrive-step min-h-0 flex-col overflow-hidden md:col-span-2" />
   </div>
 
   <!-- review #27/#28: the phone nav is on every view (views only — the
@@ -490,7 +631,7 @@ onBeforeUnmount(() => {
   <button
     v-if="compose.entryVisible && !compose.open && ui.activeView === 'mail' && !(ui.isPhone && ui.phoneView === 'reader') && !ui.railDrawerOpen && !mail.selectMode"
     type="button"
-    class="btn btn-primary btn-circle fixed bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] right-4 z-20 h-14 w-14 shadow-[0_8px_24px_var(--sheet-shadow)] md:bottom-[calc(env(safe-area-inset-bottom)+1.5rem)] md:right-6 lg:hidden"
+    class="btn btn-primary btn-circle fixed bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] right-[max(1rem,env(safe-area-inset-right))] z-20 h-14 w-14 shadow-[0_8px_24px_var(--sheet-shadow)] transition-transform duration-100 active:scale-[0.94] md:bottom-[calc(env(safe-area-inset-bottom)+1.5rem)] md:right-[max(1.5rem,env(safe-area-inset-right))] lg:hidden"
     aria-label="Compose — new message"
     title="New message — saves as a draft (C)"
     @click="compose.openNew()"

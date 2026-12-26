@@ -11,6 +11,8 @@ import {
   INITIAL_SWIPE,
   LONG_PRESS_MS,
   canArmLongPress,
+  isInDrawerEdgeZone,
+  isInRowSwipeZone,
   lastRegisterScrollAt,
   onRegisterScroll,
   shouldCancelLongPress,
@@ -63,15 +65,24 @@ let snapTimer: ReturnType<typeof setTimeout> | null = null;
 let unsubscribeScroll: (() => void) | null = null;
 let lastTouchAt = 0;
 let suppressClickUntil = 0;
+let swipeAllowedForGesture = false;
 const gestureStart = ref<{ x: number; y: number } | null>(null);
 
-/** Touch gestures (swipe + long-press bottom sheet) govern on phones and
- *  touch-primary devices (tablets / landscape phones). */
+/** Touch gestures (swipe + Gmail-style long-press selection) govern on phones
+ *  and touch-primary devices (tablets / landscape phones). */
 const touchGesturesEnabled = computed(() => ui.useTouchUx);
 
+/** Whether long-press can enter Gmail-style batch selection mode here. */
+const selectAllowedForRow = computed(
+  () =>
+    !!props.summary &&
+    mail.actionsVisible &&
+    mail.listMode === "entries" &&
+    !accounts.scopeIsDiscarded,
+);
+
 /** The swipe tier needs the organize gates: actions visible, not in batch
- *  selection, on a touch surface. The long-press sheet stays outside this
- *  gate (it degrades to copy/search in read-only mode). */
+ *  selection, on a touch surface. */
 const swipeActive = computed(
   () => touchGesturesEnabled.value && !mail.selectMode && mail.actionsVisible,
 );
@@ -104,9 +115,17 @@ function onTouchStart(event: TouchEvent) {
   snappingBack.value = false;
   swipe.value = INITIAL_SWIPE;
   gestureStart.value = null;
+  swipeAllowedForGesture = false;
   if (!touchGesturesEnabled.value || event.touches.length !== 1) return;
   const touch = event.touches[0]!;
   gestureStart.value = { x: touch.clientX, y: touch.clientY };
+  // Row quick-action swipe only engages inside the center 75% of the viewport
+  // (never stealing left-edge sidebar drawer swipes or right-edge OS back swipes).
+  const vw = window.innerWidth;
+  swipeAllowedForGesture =
+    swipeActive.value &&
+    isInRowSwipeZone(touch.clientX, vw) &&
+    !isInDrawerEdgeZone(touch.clientX, vw);
   // Never arm a long-press if the user just put a finger down to brake a
   // momentum scroll — resting a thumb to read after a flick must stay inert.
   if (!canArmLongPress(lastTouchAt, lastRegisterScrollAt())) return;
@@ -114,8 +133,13 @@ function onTouchStart(event: TouchEvent) {
   unsubscribeScroll = onRegisterScroll(cancelPressTimer);
   pressTimer = setTimeout(() => {
     cancelPressTimer();
-    suppressClickUntil = Date.now() + 500;
-    navigator.vibrate?.(10);
+    suppressClickUntil = Date.now() + 700;
+    navigator.vibrate?.(15);
+    if (selectAllowedForRow.value && props.summary) {
+      if (!mail.selectMode) mail.toggleSelectMode();
+      mail.toggleChecked(props.summary.id);
+      return;
+    }
     const rect = target.getBoundingClientRect();
     emit("context", { x: rect.left + rect.width / 2, y: rect.bottom, phone: true });
   }, LONG_PRESS_MS);
@@ -133,7 +157,7 @@ function onTouchMove(event: TouchEvent) {
   // Cancel long-press on ANY movement ≥8px (vertical scroll, diagonal drift,
   // or horizontal swipe), even when swipe itself is inactive (select/read-only).
   if (shouldCancelLongPress(dx, dy)) cancelPressTimer();
-  if (!swipeActive.value) return;
+  if (!swipeAllowedForGesture || !swipeActive.value) return;
   const next = swipeMove(swipe.value, dx, dy);
   if (next.engaged && !swipe.value.engaged) {
     cancelPressTimer();
@@ -146,17 +170,18 @@ function releaseSwipe(committed: boolean) {
   lastTouchAt = Date.now();
   const state = swipe.value;
   gestureStart.value = null;
+  swipeAllowedForGesture = false;
   cancelPressTimer();
   if (state.engaged) suppressClickUntil = Date.now() + 400;
   if (state.engaged && swipeActive.value && committed && swipeShouldCommit(state.dx)) {
     commitSwipe(state.dx);
   } else if (state.engaged) {
-    // Snap back inside the motion rule (≤120 ms two-frame step).
+    // Snap back cleanly along the product ease curve.
     snappingBack.value = true;
     snapTimer = setTimeout(() => {
       snapTimer = null;
       snappingBack.value = false;
-    }, 140);
+    }, 220);
   }
   swipe.value = INITIAL_SWIPE;
 }
@@ -207,9 +232,24 @@ interface SwipeHint {
   armedTint: string;
 }
 const SWIPE_HINTS: Record<"archive" | "delete" | "read", SwipeHint> = {
-  archive: { icon: "archive", label: "Archive", tint: "bg-success/15 text-success", armedTint: "bg-success/25 text-success scale-125" },
-  delete: { icon: "trash", label: "Delete", tint: "bg-error/10 text-error", armedTint: "bg-error/20 text-error scale-125" },
-  read: { icon: "mail-open", label: "Read", tint: "bg-primary/10 text-primary", armedTint: "bg-primary/20 text-primary scale-125" },
+  archive: {
+    icon: "archive",
+    label: "Archive",
+    tint: "bg-[color-mix(in_oklab,var(--color-success)_18%,var(--color-base-100))] text-success",
+    armedTint: "bg-success text-success-content",
+  },
+  delete: {
+    icon: "trash",
+    label: "Delete",
+    tint: "bg-[color-mix(in_oklab,var(--color-error)_16%,var(--color-base-100))] text-error",
+    armedTint: "bg-error text-error-content",
+  },
+  read: {
+    icon: "mail-open",
+    label: "Read",
+    tint: "bg-[color-mix(in_oklab,var(--color-primary)_16%,var(--color-base-100))] text-primary",
+    armedTint: "bg-primary text-primary-content",
+  },
 };
 const swipeAction = computed<"archive" | "delete" | "read" | "none">(() => {
   if (!swipe.value.engaged) return "none";
@@ -347,10 +387,19 @@ function onRowMousedown(event: MouseEvent) {
  *  let the store-driven :checked paint the result. */
 let checkboxShift = false;
 function onCheckboxClick(event: MouseEvent) {
+  if (Date.now() < suppressClickUntil) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
   checkboxShift = event.shiftKey;
 }
-function onCheckboxChange() {
+function onCheckboxChange(event: Event) {
   if (!props.summary) return;
+  if (Date.now() < suppressClickUntil) {
+    (event.target as HTMLInputElement).checked = mail.checkedIds.includes(props.summary.id);
+    return;
+  }
   if (checkboxShift && mail.selectAnchorId) mail.checkRange(props.summary.id);
   else mail.toggleChecked(props.summary.id);
 }
@@ -474,7 +523,7 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
   <button
     v-if="group"
     class="register-row relative grid w-full grid-cols-[38px_1fr] gap-x-3 px-[var(--inset)] text-left transition-colors"
-    :class="selected ? 'bg-primary/10' : 'bg-transparent'"
+    :class="selected ? 'bg-[color-mix(in_oklab,var(--color-primary)_10%,var(--color-base-100))]' : 'bg-base-100 hover:bg-[color-mix(in_oklab,var(--color-base-200)_60%,var(--color-base-100))]'"
     role="option"
     :aria-selected="selected"
     @click="mail.openGroupLatest(group)"
@@ -500,32 +549,44 @@ function queuePrefetch(event: PointerEvent | FocusEvent) {
 
   <div
     v-else-if="summary"
-    class="group/row relative transition-colors"
-    :class="[
-      selected || checked
-        ? 'bg-primary/10'
-        : touchGesturesEnabled
-          ? 'bg-transparent active:bg-base-200/60'
-          : 'bg-transparent hover:bg-base-200/60',
-    ]"
+    class="group/row relative overflow-hidden select-none"
     role="option"
     :aria-selected="selected"
     :aria-label="rowAriaLabel"
   >
-    <!-- the swipe reveal (WP 2.20 / P4 item 17): a coloured action
-         background on the edge the gesture opens — archive = success tint,
-         delete = error tint, read = primary tint — with icon + label. -->
-    <span
+    <!-- static swipe reveal layer (behind the 100% opaque foreground row):
+         clipped by the row's overflow-hidden, so foreground text and
+         action icon/label never overlap or bleed through each other. -->
+    <div
       v-if="swipeHint"
-      class="absolute inset-y-0.5 z-0 flex items-center gap-1.5 rounded-field px-3 transition-colors"
-      :class="[swipe.dx > 0 ? 'left-1' : 'right-1', swipeArmed ? swipeHint.armedTint : swipeHint.tint]"
+      class="pointer-events-none absolute inset-0 z-0 flex items-center px-4 transition-colors duration-150"
+      :class="[
+        swipe.dx > 0 ? 'justify-start' : 'justify-end',
+        swipeArmed ? swipeHint.armedTint : swipeHint.tint,
+      ]"
+      data-testid="swipe-reveal"
       aria-hidden="true"
     >
-      <IconGlyph :name="swipeHint.icon" :size="16" />
-      <span class="text-[12px] font-semibold">{{ swipeHint.label }}</span>
-    </span>
+      <span
+        class="flex items-center gap-1.5 transition-transform duration-150"
+        :class="[swipe.dx < 0 ? 'flex-row-reverse' : '', swipeArmed ? 'scale-105' : '']"
+      >
+        <IconGlyph :name="swipeHint.icon" :size="16" class="flex-none" />
+        <span class="text-[12px] font-semibold">{{ swipeHint.label }}</span>
+      </span>
+    </div>
     <button
-      class="register-row relative z-[1] grid w-full grid-cols-[38px_1fr] gap-x-3 px-[var(--inset)] text-left"
+      class="register-row relative z-[1] grid w-full grid-cols-[38px_1fr] gap-x-3 px-[var(--inset)] text-left transition-colors"
+      :class="[
+        selected || checked
+          ? 'bg-[color-mix(in_oklab,var(--color-primary)_10%,var(--color-base-100))]'
+          : swipe.engaged
+            ? 'bg-base-100'
+            : touchGesturesEnabled
+              ? 'bg-base-100 active:bg-base-200 active:duration-0'
+              : 'bg-base-100 group-hover/row:bg-[color-mix(in_oklab,var(--color-base-200)_60%,var(--color-base-100))]',
+        swipe.engaged ? 'shadow-[0_0_12px_var(--sheet-shadow)]' : '',
+      ]"
       :data-row-id="summary.id"
       :data-folder-path="summary.folderPath"
       :data-sender-email="parseAddress(summary.author).email"
